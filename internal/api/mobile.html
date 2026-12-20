@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Noduno Mobile</title>
+<style>
+:root {
+  --bg: #0b0f17;
+  --card: #131926;
+  --card2: #1a2234;
+  --border: #26314a;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-bg: rgba(59,130,246,.15);
+  --ok: #22c55e;
+  --ok-bg: rgba(34,197,94,.14);
+  --bad: #ef4444;
+  --bad-bg: rgba(239,68,68,.14);
+  --warn: #f59e0b;
+  --warn-bg: rgba(245,158,11,.16);
+  --radius: 12px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px; line-height: 1.4;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+
+/* Login */
+.login-wrap {
+  min-height: 100%; display: flex; flex-direction: column; justify-content: center;
+  padding: calc(24px + var(--safe-top)) 20px calc(24px + var(--safe-bot));
+  max-width: 420px; margin: 0 auto;
+}
+.brand { font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 4px; }
+.sub { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+.field { margin-bottom: 14px; }
+.field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
+.input {
+  width: 100%; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; outline: none; font-size: 16px;
+}
+.input:focus { border-color: var(--accent); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--card2); color: var(--text);
+  border-radius: 10px; padding: 11px 14px; font-weight: 600; font-size: 14px;
+  cursor: pointer; touch-action: manipulation;
+}
+.btn:active { opacity: .82; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-danger { background: var(--bad-bg); border-color: rgba(239,68,68,.4); color: #fca5a5; }
+.btn-block { width: 100%; padding: 13px; font-size: 15px; }
+.err { color: #fca5a5; background: var(--bad-bg); border: 1px solid rgba(239,68,68,.35); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 13px; }
+.okmsg { color: #86efac; background: var(--ok-bg); border: 1px solid rgba(34,197,94,.35); padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 13px; }
+
+/* App shell */
+.app { display: flex; flex-direction: column; height: 100%; }
+.topbar {
+  padding: calc(12px + var(--safe-top)) 16px 12px;
+  background: var(--card); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.topbar h1 { margin: 0; font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px calc(18px + var(--safe-bot)); }
+.nav {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--card); border-top: 1px solid var(--border);
+  padding: 6px 8px calc(6px + var(--safe-bot));
+}
+.nav button {
+  background: transparent; border: 0; color: var(--muted);
+  padding: 8px 4px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.nav button.active { color: var(--accent); background: var(--accent-bg); }
+
+/* Chips & cards */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 10px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: 0 0 auto; padding: 6px 12px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border);
+  font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer;
+}
+.chip.active { background: var(--accent-bg); border-color: var(--accent); color: #bfdbfe; }
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 13px 14px; margin-bottom: 10px;
+}
+.dev-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.dev-card:active { background: var(--card2); }
+.dev-host { font-weight: 650; font-size: 15px; margin-bottom: 2px; word-break: break-word; }
+.dev-meta { color: var(--muted); font-size: 12.5px; }
+.badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--card2); color: var(--muted); }
+.badge.ok { background: var(--ok-bg); color: #86efac; }
+.badge.off { background: var(--bad-bg); color: #fca5a5; }
+.badge.warn { background: var(--warn-bg); color: #fcd34d; }
+
+/* Device detail */
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
+.tabs button {
+  padding: 9px 4px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--card); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(38,49,74,.6); font-size: 13.5px; }
+.kv:last-child { border-bottom: 0; }
+.kv span:first-child { color: var(--muted); }
+.kv span:last-child { text-align: right; word-break: break-all; font-weight: 500; }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(38,49,74,.6); }
+.toggle-row:last-child { border-bottom: 0; }
+.toggle-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.screen-box {
+  background: #000; border: 1px solid var(--border); border-radius: 10px;
+  overflow: hidden; min-height: 200px; display: flex; align-items: center; justify-content: center;
+  position: relative; margin-bottom: 10px;
+}
+.screen-box img { width: 100%; height: auto; display: block; touch-action: manipulation; }
+.keybar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.term-out {
+  background: #06090f; border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px; height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #dbeafe;
+  margin-bottom: 10px;
+}
+.row { display: flex; gap: 8px; }
+.row .input { flex: 1; }
+.audit-item { font-size: 13px; padding: 10px 12px; }
+.audit-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; margin-bottom: 3px; }
+.audit-meta { color: var(--muted); font-size: 12px; word-break: break-word; }
+.link-row { color: var(--accent); text-decoration: none; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="brand">Noduno</div>
+  <div class="sub">Mobile Admin Console</div>
+  <div id="loginErr" class="err hidden"></div>
+  <form id="loginForm">
+    <div class="field">
+      <label for="u">Username</label>
+      <input id="u" class="input" autocomplete="username" autocapitalize="none" required>
+    </div>
+    <div class="field">
+      <label for="p">Password</label>
+      <input id="p" class="input" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn-primary btn-block" type="submit">Sign In</button>
+  </form>
+  <p style="margin-top:20px;text-align:center"><a class="link-row" href="/web/">Open Desktop Web Console</a></p>
+</div>
+
+<div id="appView" class="app hidden">
+  <div class="topbar">
+    <h1 id="topTitle">Devices</h1>
+    <div style="display:flex;gap:8px">
+      <button id="backBtn" class="btn hidden" type="button">Back</button>
+      <button id="refreshBtn" class="btn" type="button">Refresh</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- Devices Tab -->
+    <section id="tabDevices">
+      <input id="devSearch" class="input" placeholder="Search host, IP, user, group...">
+      <div id="groupChips" class="chips"></div>
+      <div id="devList"></div>
+    </section>
+
+    <!-- Device Detail -->
+    <section id="tabDetail" class="hidden">
+      <div class="tabs">
+        <button data-dtab="overview" class="active">Info</button>
+        <button data-dtab="control">Control</button>
+        <button data-dtab="screen">Screen</button>
+        <button data-dtab="term">Term</button>
+      </div>
+      <div id="detailMsg" class="hidden"></div>
+
+      <div id="dOverview"></div>
+
+      <div id="dControl" class="hidden">
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px">Device Restrictions</div>
+          <div class="toggle-row"><span>Disable Internet</span><input type="checkbox" id="lkNet"></div>
+          <div class="toggle-row"><span>Lock Screen</span><input type="checkbox" id="lkScreen"></div>
+          <div class="toggle-row"><span>Lock Mouse &amp; Keyboard</span><input type="checkbox" id="lkInput"></div>
+          <div class="toggle-row"><span>Turn Off Monitor</span><input type="checkbox" id="lkMon"></div>
+          <div class="field" style="margin-top:10px">
+            <label for="lkMsg">Lock Message (optional)</label>
+            <input id="lkMsg" class="input" placeholder="Message shown on lock screen">
+          </div>
+          <div class="btn-grid">
+            <button id="btnApplyLock" class="btn btn-primary" type="button">Apply Locks</button>
+            <button id="btnClearLock" class="btn" type="button">Unlock All</button>
+          </div>
+        </div>
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px">Send Alert / Notification</div>
+          <div class="field">
+            <label for="popTitle">Title</label>
+            <input id="popTitle" class="input" value="Noduno Notice">
+          </div>
+          <div class="field">
+            <label for="popMsg">Message</label>
+            <textarea id="popMsg" class="input" rows="2" placeholder="Message to display on device"></textarea>
+          </div>
+          <button id="btnSendPop" class="btn btn-primary btn-block" type="button">Send Popup</button>
+        </div>
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px">Power</div>
+          <div class="btn-grid">
+            <button class="btn" data-pwr="sleep" type="button">Sleep</button>
+            <button class="btn btn-danger" data-pwr="restart" type="button">Restart</button>
+            <button class="btn btn-danger" data-pwr="shutdown" type="button">Shut Down</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="dScreen" class="hidden">
+        <div class="screen-box">
+          <img id="screenImg" alt="Remote screen" class="hidden">
+          <span id="screenStatus" style="color:var(--muted);font-size:13px;padding:16px;text-align:center">Tap Start Screen to connect</span>
+        </div>
+        <div class="btn-grid" style="margin-bottom:10px">
+          <button id="btnScreenStart" class="btn btn-primary" type="button">Start Screen</button>
+          <button id="btnScreenStop" class="btn" type="button">Stop</button>
+        </div>
+        <div class="keybar">
+          <button class="btn" data-key="Escape" type="button">Esc</button>
+          <button class="btn" data-key="Enter" type="button">Enter</button>
+          <button class="btn" data-key="Tab" type="button">Tab</button>
+          <button class="btn" data-key="Backspace" type="button">Back</button>
+          <button class="btn" data-key="ArrowUp" type="button">Up</button>
+          <button class="btn" data-key="ArrowDown" type="button">Down</button>
+        </div>
+      </div>
+
+      <div id="dTerm" class="hidden">
+        <div id="termOut" class="term-out">Not connected.</div>
+        <div class="btn-grid" style="margin-bottom:10px">
+          <button id="btnTermStart" class="btn btn-primary" type="button">Connect Terminal</button>
+          <button id="btnTermStop" class="btn" type="button">Disconnect</button>
+        </div>
+        <form id="termForm" class="row">
+          <input id="termIn" class="input" placeholder="Command..." autocomplete="off" autocapitalize="none">
+          <button class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Audit Tab -->
+    <section id="tabAudit" class="hidden">
+      <input id="auditSearch" class="input" placeholder="Filter audit events..." style="margin-bottom:10px">
+      <div id="auditList"></div>
+    </section>
+
+    <!-- Account Tab -->
+    <section id="tabAccount" class="hidden">
+      <div class="card">
+        <div class="kv"><span>Signed in as</span><span id="accUser">-</span></div>
+        <div class="kv"><span>Role</span><span id="accRole">-</span></div>
+        <div class="kv"><span>Devices loaded</span><span id="accCount">0</span></div>
+      </div>
+      <div class="card">
+        <a class="btn btn-block" href="/web/" style="text-decoration:none;margin-bottom:10px">Open Desktop Web Console</a>
+        <button id="btnLogout" class="btn btn-danger btn-block" type="button">Sign Out</button>
+      </div>
+    </section>
+  </div>
+
+  <nav class="nav">
+    <button data-nav="devices" class="active">Devices</button>
+    <button data-nav="audit">Audit</button>
+    <button data-nav="account">Account</button>
+  </nav>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const NDP_MAGIC0 = 78, NDP_MAGIC1 = 68, NDP_HDR = 24, FLAG_JSON = 8;
+  let token = sessionStorage.getItem("noduno_m_token") || "";
+  let username = sessionStorage.getItem("noduno_m_user") || localStorage.getItem("noduno_m_last_user") || "";
+  let isAdmin = sessionStorage.getItem("noduno_m_admin") === "1";
+  let inventory = { Groups: [], Devices: [] };
+  let activeGroup = "__all__";
+  let selectedDevice = null;
+  let screenWS = null, termWS = null, sysWS = null;
+  let termBuf = "";
+
+  $("u").value = username;
+
+  function showMsg(text, ok) {
+    const el = $("detailMsg");
+    el.textContent = text;
+    el.className = ok ? "okmsg" : "err";
+    clearTimeout(showMsg._t);
+    showMsg._t = setTimeout(() => el.classList.add("hidden"), 4000);
+  }
+
+  async function api(method, path, body) {
+    const headers = {};
+    if (token) headers["Authorization"] = "Bearer " + token;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    if (res.status === 401 && path !== "/login") { logoutLocal(); throw new Error("Session expired"); }
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      throw new Error(t || ("HTTP " + res.status));
+    }
+    const ct = res.headers.get("content-type") || "";
+    return ct.includes("application/json") ? res.json() : null;
+  }
+
+  function logoutLocal() {
+    closeSessions();
+    token = ""; sessionStorage.removeItem("noduno_m_token");
+    $("appView").classList.add("hidden");
+    $("loginView").classList.remove("hidden");
+  }
+
+  function closeSessions() {
+    [screenWS, termWS, sysWS].forEach(ws => { try { ws && ws.close(); } catch {} });
+    screenWS = termWS = sysWS = null;
+  }
+
+  function encodeNDP2Json(obj) {
+    const raw = new TextEncoder().encode(JSON.stringify(obj));
+    const buf = new Uint8Array(NDP_HDR + raw.length);
+    const dv = new DataView(buf.buffer);
+    buf[0] = NDP_MAGIC0; buf[1] = NDP_MAGIC1; buf[2] = 2; buf[3] = 1; buf[4] = FLAG_JSON;
+    dv.setUint32(18, raw.length, false);
+    buf.set(raw, NDP_HDR);
+    return buf;
+  }
+
+  function sendWSJson(ws, obj) {
+    if (!ws || ws.readyState !== 1) return false;
+    ws.send(encodeNDP2Json(obj));
+    return true;
+  }
+
+  function parseWSMessage(data, onJson, onBinaryMedia) {
+    if (typeof data === "string") {
+      try { onJson(JSON.parse(data)); } catch {}
+      return;
+    }
+    const u8 = new Uint8Array(data);
+    if (u8.length >= NDP_HDR && u8[0] === NDP_MAGIC0 && u8[1] === NDP_MAGIC1) {
+      const type = u8[3], flags = u8[4];
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      const len = dv.getUint32(18, false);
+      const payload = u8.subarray(NDP_HDR, Math.min(u8.length, NDP_HDR + len));
+      if ((flags & FLAG_JSON) !== 0 || type === 1) {
+        try { onJson(JSON.parse(new TextDecoder().decode(payload))); return; } catch {}
+      }
+      if (type === 8 && onBinaryMedia) onBinaryMedia(payload);
+      return;
+    }
+    if (onBinaryMedia) onBinaryMedia(u8);
+  }
+
+  async function openSession(deviceId, kind) {
+    const ticket = await api("POST", `/web/devices/${deviceId}/sessions`, { kind });
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/web/sessions/${ticket.ID}`);
+    ws.binaryType = "arraybuffer";
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = () => reject(new Error("WebSocket failed"));
+    });
+    return ws;
+  }
+
+  function bytesToB64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64ToText(b64) {
+    try {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    } catch { return ""; }
+  }
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  }
+
+  async function loadInventory() {
+    inventory = await api("GET", "/inventory");
+    if (!inventory.Groups) inventory.Groups = [];
+    if (!inventory.Devices) inventory.Devices = [];
+    $("accCount").textContent = String(inventory.Devices.length);
+    renderGroups();
+    renderDevices();
+  }
+
+  function renderGroups() {
+    const wrap = $("groupChips");
+    const items = [{ Name: "__all__", Label: "All (" + inventory.Devices.length + ")" }]
+      .concat(inventory.Groups.map(g => ({ Name: g.Name, Label: g.Name })));
+    wrap.innerHTML = items.map(g => `<button class="chip ${activeGroup===g.Name?"active":""}" data-g="${esc(g.Name)}">${esc(g.Label)}</button>`).join("");
+    wrap.querySelectorAll("button").forEach(b => b.onclick = () => { activeGroup = b.dataset.g; renderGroups(); renderDevices(); });
+  }
+
+  function renderDevices() {
+    const q = $("devSearch").value.trim().toLowerCase();
+    const list = inventory.Devices.filter(d => {
+      if (activeGroup !== "__all__" && d.Group !== activeGroup) return false;
+      if (!q) return true;
+      return `${d.Host} ${d.IP} ${d.Username} ${d.Group} ${d.OS}`.toLowerCase().includes(q);
+    });
+    const el = $("devList");
+    if (!list.length) {
+      el.innerHTML = `<div class="card" style="text-align:center;color:var(--muted)">No devices found.</div>`;
+      return;
+    }
+    el.innerHTML = list.map(d => {
+      const lock = d.Report && d.Report.LockState;
+      const locked = lock && (lock.internet_disabled || lock.screen_locked || lock.input_locked || lock.monitor_off);
+      return `<div class="card dev-card" data-id="${d.ID}">
+        <div style="min-width:0">
+          <div class="dev-host">${esc(d.Host || ("Device #" + d.ID))}</div>
+          <div class="dev-meta">${esc(d.Group)} · ${esc(d.OS)}/${esc(d.Arch)} · ${esc(d.IP || "-")}</div>
+          <div class="badges">
+            <span class="badge ${d.Online?"ok":"off"}">${d.Online?"Online":"Offline"}</span>
+            ${d.Version ? `<span class="badge">${esc(d.Version)}</span>` : ""}
+            ${locked ? `<span class="badge warn">Restricted</span>` : ""}
+            ${d.Report && d.Report.DemoActive ? `<span class="badge warn">Casting</span>` : ""}
+          </div>
+        </div>
+        <span style="color:var(--muted);font-size:20px">&rsaquo;</span>
+      </div>`;
+    }).join("");
+    el.querySelectorAll("[data-id]").forEach(card => {
+      card.onclick = () => openDevice(inventory.Devices.find(x => String(x.ID) === card.dataset.id));
+    });
+  }
+
+  function openDevice(d) {
+    if (!d) return;
+    closeSessions();
+    selectedDevice = d;
+    $("topTitle").textContent = d.Host || ("Device #" + d.ID);
+    $("backBtn").classList.remove("hidden");
+    $("tabDevices").classList.add("hidden");
+    $("tabAudit").classList.add("hidden");
+    $("tabAccount").classList.add("hidden");
+    $("tabDetail").classList.remove("hidden");
+    $("detailMsg").classList.add("hidden");
+    $("termOut").textContent = "Not connected.";
+    termBuf = "";
+    $("screenImg").classList.add("hidden");
+    $("screenStatus").classList.remove("hidden");
+    $("screenStatus").textContent = "Tap Start Screen to connect";
+
+    const lock = (d.Report && d.Report.LockState) || {};
+    $("lkNet").checked = !!lock.internet_disabled;
+    $("lkScreen").checked = !!lock.screen_locked;
+    $("lkInput").checked = !!lock.input_locked;
+    $("lkMon").checked = !!lock.monitor_off;
+    $("lkMsg").value = lock.lock_message || "";
+
+    const memGB = d.Memory ? (d.Memory / 1073741824).toFixed(1) + " GB" : "-";
+    const caps = (d.Report && d.Report.Capabilities) ? d.Report.Capabilities.join(", ") : "-";
+    $("dOverview").innerHTML = `<div class="card">
+      <div class="kv"><span>Status</span><span>${d.Online?"Online":"Offline"}</span></div>
+      <div class="kv"><span>Group</span><span>${esc(d.Group)}</span></div>
+      <div class="kv"><span>OS / Arch</span><span>${esc(d.OS)} / ${esc(d.Arch)}</span></div>
+      <div class="kv"><span>IP Address</span><span>${esc(d.IP || "-")}</span></div>
+      <div class="kv"><span>User</span><span>${esc(d.Username || "-")}</span></div>
+      <div class="kv"><span>CPU / Memory</span><span>${d.CPUs || 0} cores / ${memGB}</span></div>
+      <div class="kv"><span>Agent Version</span><span>${esc(d.Version || "-")}</span></div>
+      <div class="kv"><span>Last Seen</span><span>${esc(d.LastSeen || "-")}</span></div>
+      <div class="kv"><span>Capabilities</span><span>${esc(caps)}</span></div>
+    </div>`;
+    setDetailTab("overview");
+  }
+
+  function setDetailTab(name) {
+    document.querySelectorAll("[data-dtab]").forEach(b => b.classList.toggle("active", b.dataset.dtab === name));
+    $("dOverview").classList.toggle("hidden", name !== "overview");
+    $("dControl").classList.toggle("hidden", name !== "control");
+    $("dScreen").classList.toggle("hidden", name !== "screen");
+    $("dTerm").classList.toggle("hidden", name !== "term");
+  }
+
+  async function sysReq(payload) {
+    if (!selectedDevice) return null;
+    const ws = await openSession(selectedDevice.ID, "sysmgmt");
+    return new Promise((resolve, reject) => {
+      const id = "m-" + Date.now();
+      const timer = setTimeout(() => { ws.close(); reject(new Error("Timed out")); }, 10000);
+      ws.onmessage = ev => parseWSMessage(ev.data, obj => {
+        if (obj.id === id) {
+          clearTimeout(timer);
+          ws.close();
+          if (obj.error) reject(new Error(obj.error));
+          else resolve(obj);
+        }
+      });
+      sendWSJson(ws, Object.assign({ id }, payload));
+    });
+  }
+
+  async function loadAudit() {
+    const data = await api("GET", "/audit?limit=60");
+    const rows = Array.isArray(data) ? data : (data && data.Items ? data.Items : []);
+    const q = $("auditSearch").value.trim().toLowerCase();
+    const filtered = rows.filter(r => !q || JSON.stringify(r).toLowerCase().includes(q));
+    $("auditList").innerHTML = filtered.length ? filtered.map(r => `<div class="card audit-item">
+      <div class="audit-top"><span>${esc(r.action || r.Action || "-")}</span><span style="color:var(--muted)">${esc(r.result || r.Result || "")}</span></div>
+      <div class="audit-meta">${esc(r.at || r.At || "")} · ${esc(r.username || r.Username || "")} ${r.device ? "· dev #" + r.device : ""}</div>
+    </div>`).join("") : `<div class="card" style="text-align:center;color:var(--muted)">No audit events.</div>`;
+  }
+
+  function showMainTab(tab) {
+    closeSessions();
+    selectedDevice = null;
+    $("backBtn").classList.add("hidden");
+    $("tabDetail").classList.add("hidden");
+    $("tabDevices").classList.toggle("hidden", tab !== "devices");
+    $("tabAudit").classList.toggle("hidden", tab !== "audit");
+    $("tabAccount").classList.toggle("hidden", tab !== "account");
+    document.querySelectorAll("[data-nav]").forEach(b => b.classList.toggle("active", b.dataset.nav === tab));
+    $("topTitle").textContent = tab === "devices" ? "Devices" : tab === "audit" ? "Audit Logs" : "Account";
+    if (tab === "audit") loadAudit().catch(e => showMsg(e.message, false));
+  }
+
+  // Events
+  $("loginForm").onsubmit = async e => {
+    e.preventDefault();
+    $("loginErr").classList.add("hidden");
+    try {
+      const res = await api("POST", "/login", { username: $("u").value.trim(), password: $("p").value });
+      token = res.Token; username = $("u").value.trim(); isAdmin = !!res.Admin;
+      sessionStorage.setItem("noduno_m_token", token);
+      sessionStorage.setItem("noduno_m_user", username);
+      sessionStorage.setItem("noduno_m_admin", isAdmin ? "1" : "0");
+      localStorage.setItem("noduno_m_last_user", username);
+      enterApp();
+    } catch (err) {
+      $("loginErr").textContent = err.message;
+      $("loginErr").classList.remove("hidden");
+    }
+  };
+
+  function enterApp() {
+    $("loginView").classList.add("hidden");
+    $("appView").classList.remove("hidden");
+    $("accUser").textContent = username || "-";
+    $("accRole").textContent = isAdmin ? "Administrator" : "User";
+    showMainTab("devices");
+    loadInventory().catch(() => {});
+  }
+
+  $("btnLogout").onclick = async () => { try { await api("POST", "/logout"); } catch {} logoutLocal(); };
+  $("backBtn").onclick = () => showMainTab("devices");
+  $("refreshBtn").onclick = () => selectedDevice ? loadInventory().then(() => openDevice(inventory.Devices.find(d => d.ID === selectedDevice.ID))) : loadInventory().catch(() => {});
+  $("devSearch").oninput = renderDevices;
+  $("auditSearch").oninput = () => loadAudit().catch(() => {});
+  document.querySelectorAll("[data-nav]").forEach(b => b.onclick = () => showMainTab(b.dataset.nav));
+  document.querySelectorAll("[data-dtab]").forEach(b => b.onclick = () => setDetailTab(b.dataset.dtab));
+
+  $("btnApplyLock").onclick = async () => {
+    try {
+      await sysReq({ op: "lock.apply", lock: {
+        internet_disabled: $("lkNet").checked, screen_locked: $("lkScreen").checked,
+        input_locked: $("lkInput").checked, monitor_off: $("lkMon").checked,
+        lock_message: $("lkMsg").value
+      }});
+      showMsg("Restrictions applied.", true);
+    } catch (e) { showMsg(e.message, false); }
+  };
+  $("btnClearLock").onclick = async () => {
+    try {
+      await sysReq({ op: "lock.apply", lock: { internet_disabled:false, screen_locked:false, input_locked:false, monitor_off:false, lock_message:"" }});
+      $("lkNet").checked = $("lkScreen").checked = $("lkInput").checked = $("lkMon").checked = false;
+      $("lkMsg").value = "";
+      showMsg("All restrictions removed.", true);
+    } catch (e) { showMsg(e.message, false); }
+  };
+  $("btnSendPop").onclick = async () => {
+    try {
+      await sysReq({ op: "ui.popup", popup: { title: $("popTitle").value.trim() || "Noduno", message: $("popMsg").value }});
+      showMsg("Popup sent.", true);
+    } catch (e) { showMsg(e.message, false); }
+  };
+  document.querySelectorAll("[data-pwr]").forEach(b => b.onclick = async () => {
+    const act = b.dataset.pwr;
+    if (!confirm(`Send "${act}" to ${selectedDevice.Host}?`)) return;
+    try {
+      await sysReq({ op: "power.action", power_action: act });
+      showMsg(`Sent ${act}.`, true);
+    } catch (e) { showMsg(e.message, false); }
+  });
+
+  // Screen viewer + normalized tap control
+  let lastImgURL = null;
+  function showFrameBlob(bytes) {
+    const blob = new Blob([bytes], { type: "image/jpeg" });
+    const url = URL.createObjectURL(blob);
+    const img = $("screenImg");
+    img.src = url;
+    img.classList.remove("hidden");
+    $("screenStatus").classList.add("hidden");
+    if (lastImgURL) URL.revokeObjectURL(lastImgURL);
+    lastImgURL = url;
+  }
+  $("btnScreenStart").onclick = async () => {
+    if (!selectedDevice) return;
+    try { if (screenWS) screenWS.close(); } catch {}
+    $("screenStatus").textContent = "Connecting...";
+    try {
+      screenWS = await openSession(selectedDevice.ID, "screen");
+      sendWSJson(screenWS, { kind: "config", display: 0, fps: 12, quality: 65, scale: 0.75, compression: "jpeg", media_v2: true });
+      screenWS.onmessage = ev => parseWSMessage(ev.data, obj => {
+        if (obj.kind === "frame" && obj.data) {
+          const bin = atob(obj.data);
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          showFrameBlob(u8);
+        } else if (obj.kind === "error" && obj.error) {
+          $("screenStatus").classList.remove("hidden");
+          $("screenStatus").textContent = obj.error;
+        }
+      }, payload => {
+        if (payload.length > 37 && (payload[0] & 0x80) !== 0) showFrameBlob(payload.subarray(37));
+        else if (payload.length > 13) showFrameBlob(payload.subarray(13));
+      });
+      screenWS.onclose = () => { $("screenStatus").classList.remove("hidden"); $("screenStatus").textContent = "Disconnected."; };
+    } catch (e) { $("screenStatus").textContent = e.message; }
+  };
+  $("btnScreenStop").onclick = () => { try { screenWS && screenWS.close(); } catch {} screenWS = null; };
+  $("screenImg").onclick = e => {
+    if (!screenWS) return;
+    const rect = e.target.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    sendWSJson(screenWS, { kind: "mouse", action: "click", button: "left", x, y, display: 0 });
+  };
+  document.querySelectorAll("[data-key]").forEach(b => b.onclick = () => {
+    if (!screenWS) return;
+    sendWSJson(screenWS, { kind: "key", action: "down", key: b.dataset.key });
+  });
+
+  // Terminal
+  $("btnTermStart").onclick = async () => {
+    if (!selectedDevice) return;
+    try { if (termWS) termWS.close(); } catch {}
+    termBuf = "Connecting...\n"; $("termOut").textContent = termBuf;
+    try {
+      termWS = await openSession(selectedDevice.ID, "terminal");
+      sendWSJson(termWS, { Kind: "open", Columns: 80, Rows: 24 });
+      termWS.onmessage = ev => parseWSMessage(ev.data, obj => {
+        const k = obj.Kind || obj.kind;
+        if (k === "output" && (obj.Data || obj.data)) {
+          termBuf += b64ToText(obj.Data || obj.data);
+          if (termBuf.length > 40000) termBuf = termBuf.slice(-30000);
+          $("termOut").textContent = termBuf;
+          $("termOut").scrollTop = $("termOut").scrollHeight;
+        } else if (k === "exit") {
+          termBuf += `\n[exit ${obj.Exit ?? 0}]\n`;
+          $("termOut").textContent = termBuf;
+        } else if (k === "error") {
+          termBuf += `\n[error: ${obj.Error || obj.error}]\n`;
+          $("termOut").textContent = termBuf;
+        }
+      });
+    } catch (e) { $("termOut").textContent = "Failed: " + e.message; }
+  };
+  $("btnTermStop").onclick = () => { try { termWS && termWS.close(); } catch {} termWS = null; };
+  $("termForm").onsubmit = e => {
+    e.preventDefault();
+    if (!termWS) return;
+    const cmd = $("termIn").value;
+    sendWSJson(termWS, { Kind: "input", Data: bytesToB64(cmd + "\n") });
+    $("termIn").value = "";
+  };
+
+  if (token) enterApp();
+})();
+</script>
+</body>
+</html>

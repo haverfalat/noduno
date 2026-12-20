@@ -36,6 +36,12 @@
       position: fixed; left: 0; top: 0; width: 1px; height: 1px;
       opacity: 0.001; font-size: 16px; border: 0; padding: 0; background: transparent; color: transparent;
     }
+    #mobileSwitch {
+      display: none; position: fixed; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); right: 12px; z-index: 99998;
+      background: #3b82f6; color: #fff; text-decoration: none; font-size: 13px; font-weight: 600;
+      padding: 9px 14px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    }
+    @media (max-width: 820px) { #mobileSwitch { display: inline-flex; } }
   </style>
   <script defer src="/web/wasm_exec.js"></script>
   <script defer src="/web/boot.js"></script>
@@ -47,6 +53,7 @@
     <button id="updateReloadBtn" type="button">Update Now</button>
   </div>
   <input id="dummyEntry" type="text" tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true">
+  <a id="mobileSwitch" href="/m/">Mobile UI</a>
   <noscript>Noduno Admin requires JavaScript and WebAssembly.</noscript>
 </body>
 </html>
