@@ -171,7 +171,7 @@ func (b *dashboard) devicePlatform(d protocol.Device) string {
 
 func deviceStateCell(dev protocol.Device) cell {
 	if dev.Report == nil || !dev.Online {
-		return value("—")
+		return value("-")
 	}
 	var tags []string
 	imp := widget.MediumImportance

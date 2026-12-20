@@ -286,7 +286,7 @@ static char *nodunoListDarwinCastSources(void) {
 			if (numRef) CFNumberGetValue(numRef, kCFNumberSInt32Type, &wid);
 			if (layer != 0 || wid == 0 || !ownerRef) continue;
 			if (nameRef && CFStringGetLength(nameRef) > 0) {
-				CFStringAppendFormat(acc, NULL, CFSTR("window:%u\tWindow: %@ — %@\n"), (unsigned)wid, ownerRef, nameRef);
+				CFStringAppendFormat(acc, NULL, CFSTR("window:%u\tWindow: %@ - %@\n"), (unsigned)wid, ownerRef, nameRef);
 			} else {
 				CFStringAppendFormat(acc, NULL, CFSTR("window:%u\tApp: %@\n"), (unsigned)wid, ownerRef);
 			}

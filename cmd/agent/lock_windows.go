@@ -42,10 +42,10 @@ func applyPlatformLock(st protocol.DeviceLockState, allowedAPI []net.IP) error {
 			return fmt.Errorf("refusing to disable internet: unable to resolve Noduno API server IP")
 		}
 
-		// Layer A: Routing table — save default gateways, pin /32 host routes to API, delete 0.0.0.0/0.
+		// Layer A: Routing table - save default gateways, pin /32 host routes to API, delete 0.0.0.0/0.
 		_ = lockWindowsRoutes(allowedAPI)
 
-		// Layer B: Windows Defender Firewall — ensure all profiles are ON, then block all non-API IPs.
+		// Layer B: Windows Defender Firewall - ensure all profiles are ON, then block all non-API IPs.
 		_ = exec.Command("netsh", "advfirewall", "set", "allprofiles", "state", "on").Run()
 
 		var allowIPs []string

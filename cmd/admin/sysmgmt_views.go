@@ -768,7 +768,7 @@ func (b *dashboard) auditPage(parent fyne.Window, deviceID int64) fyne.CanvasObj
 					nextBtn.Disable()
 				}
 			}
-			status.SetText(fmt.Sprintf("%d audit records (offset %d) — Double-click any row to inspect full trace, metadata & SHA-256 hash", len(eventsList), offset))
+			status.SetText(fmt.Sprintf("%d audit records (offset %d) - Double-click any row to inspect full trace, metadata & SHA-256 hash", len(eventsList), offset))
 		})
 	}
 

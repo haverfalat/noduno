@@ -224,7 +224,7 @@ func (b *dashboard) iamPage() fyne.CanvasObject {
 					assignment := ra
 					desc := ""
 					if rDef, ok := roleByName[assignment.RoleName]; ok && rDef.Description != "" {
-						desc = " — " + rDef.Description
+						desc = " - " + rDef.Description
 					}
 					lbl := widget.NewLabel(fmt.Sprintf("%s  [%s]%s", assignment.RoleName, formatScope(assignment.ScopeType, assignment.ScopeID), desc))
 					lbl.Wrapping = fyne.TextWrapWord
@@ -325,7 +325,7 @@ func (b *dashboard) iamPage() fyne.CanvasObject {
 		permDescLbl.Wrapping = fyne.TextWrapWord
 		permSel.OnChanged = func(id string) {
 			if pDef, ok := permByID[id]; ok {
-				permDescLbl.SetText(fmt.Sprintf("[%s] %s — %s", pDef.Category, pDef.Name, pDef.Description))
+				permDescLbl.SetText(fmt.Sprintf("[%s] %s - %s", pDef.Category, pDef.Name, pDef.Description))
 			} else {
 				permDescLbl.SetText("")
 			}

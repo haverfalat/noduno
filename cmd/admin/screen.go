@@ -565,7 +565,7 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 			fullWin.RequestFocus()
 			return
 		}
-		fw := fyne.CurrentApp().NewWindow(d.Host + " — Remote Desktop")
+		fw := fyne.CurrentApp().NewWindow(d.Host + " - Remote Desktop")
 		fullWin = fw
 		fw.SetPadded(false)
 

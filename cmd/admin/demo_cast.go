@@ -311,10 +311,10 @@ func (b *dashboard) openDemoCastDialog(parent fyne.Window, initial []protocol.De
 	statusLbl.Wrapping = fyne.TextWrapWord
 
 	castModeSel := widget.NewRadioGroup([]string{
-		"Fullscreen (Locked — disables local mouse & keyboard)",
-		"Windowed (Unlocked — viewers can watch in a window)",
+		"Fullscreen (Locked - disables local mouse & keyboard)",
+		"Windowed (Unlocked - viewers can watch in a window)",
 	}, nil)
-	castModeSel.SetSelected("Fullscreen (Locked — disables local mouse & keyboard)")
+	castModeSel.SetSelected("Fullscreen (Locked - disables local mouse & keyboard)")
 
 	fpsSel := widget.NewSelect([]string{"10 FPS", "15 FPS", "30 FPS", "60 FPS"}, nil)
 	fpsSel.SetSelected("30 FPS")
@@ -447,7 +447,7 @@ func (b *dashboard) openDemoCastDialog(parent fyne.Window, initial []protocol.De
 			return
 		}
 		mode := "window"
-		if castModeSel.Selected == "Fullscreen (Locked — disables local mouse & keyboard)" {
+		if castModeSel.Selected == "Fullscreen (Locked - disables local mouse & keyboard)" {
 			mode = "fullscreen"
 		}
 		fps := 30

@@ -28,7 +28,7 @@ func main() {
 		log.Fatal(err)
 	}
 	if *admin != "" {
-		fmt.Print("New password (12–72 bytes): ")
+		fmt.Print("New password (12-72 bytes): ")
 		password, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Println()
 		if err != nil {

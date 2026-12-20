@@ -50,7 +50,7 @@ func (b *dashboard) promptAdminSelfUpdate(man adminManifest, adminStatus *widget
 					return
 				}
 				if adminStatus != nil {
-					adminStatus.SetText("Updated to " + man.Version + " — restart to apply.")
+					adminStatus.SetText("Updated to " + man.Version + " - restart to apply.")
 				}
 				dialog.ShowConfirm("Admin Updated", "Restart Noduno Admin now to launch version "+man.Version+"?", func(restart bool) {
 					if restart && relaunchAdmin() == nil {

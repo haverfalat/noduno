@@ -340,7 +340,7 @@ func (b *dashboard) updateGridCardMeta(c *deviceGridCard, d protocol.Device) {
 		c.badgeLbl.Importance = widget.DangerImportance
 		c.hintLbl.SetText("Offline")
 		c.hintLbl.Show()
-	} else if st.text != "" && st.text != "Normal" && st.text != "—" {
+	} else if st.text != "" && st.text != "Normal" && st.text != "-" {
 		c.badgeLbl.SetText(st.text)
 		c.badgeLbl.Importance = st.importance
 	} else {
@@ -359,9 +359,9 @@ func (b *dashboard) updateGridCardMeta(c *deviceGridCard, d protocol.Device) {
 
 	user := d.Username
 	if user == "" {
-		user = "—"
+		user = "-"
 	}
-	cpuStr, ramStr := "—", "—"
+	cpuStr, ramStr := "-", "-"
 	if d.Report != nil && d.Report.Metrics != nil {
 		cpuStr = fmt.Sprintf("%.0f%%", d.Report.Metrics.CPUPct)
 		ramStr = fmt.Sprintf("%.0f%%", d.Report.Metrics.MemPct)

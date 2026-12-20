@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 # Packages cmd/admin directly into native mobile apps (Android APK / iOS app/IPA)
-# using the single shared Fyne Go codebase — zero separate mobile UI to maintain.
+# using the single shared Fyne Go codebase - zero separate mobile UI to maintain.
 VER="${ADMIN_VERSION:-2026.12.45}"
 if ! command -v fyne >/dev/null 2>&1; then
   echo "Installing Fyne CLI..."
