@@ -47,6 +47,10 @@ func listCameras() []protocol.CameraDevice {
 }
 
 func streamCamera(deviceID string, reqW, reqH, fps int, quality func() int, stop <-chan struct{}, onFrame func(w, h int, data []byte, isJPEG bool) bool) error {
+	// Try zero-dependency pure-Go V4L2 capture first; fall back to ffmpeg if needed.
+	if err := streamCameraV4L2(deviceID, reqW, reqH, fps, quality, stop, onFrame); err == nil {
+		return nil
+	}
 	sizeArg := fmt.Sprintf("%dx%d", reqW, reqH)
 	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "v4l2", "-video_size", sizeArg, "-i", deviceID, "-r", fmt.Sprint(fps), "-f", "mjpeg", "-q:v", fmt.Sprint(max(2, (105-quality())/5)), "pipe:1")
 	return cameraPipe(cmd, reqW, reqH, stop, onFrame)
