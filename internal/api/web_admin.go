@@ -3,7 +3,6 @@ package api
 import (
 	"crypto/rand"
 	"crypto/subtle"
-	_ "embed"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -22,17 +21,7 @@ const (
 	webJoinLifetime  = 30 * time.Second
 )
 
-//go:embed mobile.html
-var mobileUIHTML []byte
-
 func (s server) registerWebAdmin(app *fiber.App, dir string) {
-	serveMobile := func(c fiber.Ctx) error {
-		c.Set("Cache-Control", "no-store")
-		c.Set("Content-Type", "text/html; charset=utf-8")
-		return c.Send(mobileUIHTML)
-	}
-	app.Get("/m", serveMobile)
-	app.Get("/m/", serveMobile)
 	app.Get("/web", func(c fiber.Ctx) error {
 		c.Set("Cache-Control", "no-store")
 		return c.SendFile(filepath.Join(dir, "index.html"))
