@@ -43,6 +43,19 @@ func main() {
 	lockOverlay := flag.Bool("lock-overlay", false, "internal macOS lock screen & input helper")
 	demoViewer := flag.Bool("demo-viewer", false, "internal macOS demo screen cast viewer")
 	flag.Parse()
+	if exe, err := os.Executable(); err == nil {
+		if emb, ok := deployment.ReadEmbeddedConfig(exe); ok {
+			if cfgServer == "" {
+				cfgServer = emb.Server
+			}
+			if cfgToken == "" {
+				cfgToken = emb.Token
+			}
+			if cfgVersion == "" {
+				cfgVersion = emb.Version
+			}
+		}
+	}
 	if *probe {
 		if cfgVersion == "" {
 			log.Fatal("missing release version")

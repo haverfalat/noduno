@@ -123,9 +123,47 @@ func (s server) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 	if err != nil {
 		return err
 	}
-	path, err := buildAgent(ServerURL(), secret, ServerVersion(), goos, goarch)
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+	// Prefer stamping the latest prebuilt release binary with an embedded group config trailer
+	// so new installs always get the latest GitHub Release without requiring Go on the server.
+	var path string
+	manifestPath := filepath.Join(releaseRoot(), goos+"-"+goarch+".json")
+	var rel deployment.Release
+	if err := deployment.Read(manifestPath, &rel); err == nil && rel.SHA256 != "" {
+		baseBin := filepath.Join(releaseRoot(), rel.SHA256)
+		if st, serr := os.Stat(baseBin); serr == nil && st.Size() > 0 {
+			key := "trailer|" + ServerURL() + "|" + secret + "|" + rel.SHA256 + "|" + goos + "|" + goarch
+			buildMu.Lock()
+			cached := buildCache[key]
+			buildMu.Unlock()
+			if cached != "" {
+				if _, err := os.Stat(cached); err == nil {
+					path = cached
+				}
+			}
+			if path == "" {
+				ext := ""
+				if goos == "windows" {
+					ext = ".exe"
+				}
+				out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+ext)
+				if err := deployment.WriteEmbeddedConfig(baseBin, out, deployment.EmbeddedConfig{
+					Server:  ServerURL(),
+					Token:   secret,
+					Version: rel.Version,
+				}); err == nil {
+					buildMu.Lock()
+					buildCache[key] = out
+					buildMu.Unlock()
+					path = out
+				}
+			}
+		}
+	}
+	if path == "" {
+		path, err = buildAgent(ServerURL(), secret, ServerVersion(), goos, goarch)
+		if err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		}
 	}
 	name := "noduno-agent-" + goos + "-" + goarch
 	if goos == "windows" {
