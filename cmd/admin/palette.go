@@ -56,8 +56,6 @@ func (b *dashboard) bindCommandPalette(win fyne.Window, extra func() []paletteAc
 			paletteAction{label: "Websites", run: func() { b.showWebsites(win) }},
 			paletteAction{label: "Tab, Devices", run: func() { b.tabs.SelectIndex(0) }},
 			paletteAction{label: "Tab, Groups", run: func() { b.tabs.SelectIndex(1) }},
-			paletteAction{label: "Tab, Files", run: func() { b.tabs.Select(b.filesTab.item) }},
-			paletteAction{label: "Tab, Terminal", run: func() { b.tabs.Select(b.termTab.item) }},
 			paletteAction{label: "Action, Refresh Inventory", run: b.refresh},
 			paletteAction{label: "Appearance, Density: Ultra-Compact", run: func() { _, m := loadAppearance(fyne.CurrentApp()); applyAppearance(fyne.CurrentApp(), densityUltra, m) }},
 			paletteAction{label: "Appearance, Density: Compact", run: func() {
