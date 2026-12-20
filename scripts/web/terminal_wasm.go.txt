@@ -1,0 +1,14 @@
+// The console uses Terminal.RunWithConnection. A local PTY belongs on the agent.
+package terminal
+
+import (
+	"errors"
+	"io"
+)
+
+func (t *Terminal) updatePTYSize() {}
+func (t *Terminal) hangup()        {}
+
+func (t *Terminal) startPTY() (io.WriteCloser, io.Reader, io.Closer, error) {
+	return nil, nil, nil, errors.New("local shell unavailable in the browser")
+}

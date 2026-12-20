@@ -1,0 +1,187 @@
+name: Release Noduno
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (leave empty to use VERSION file)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Linux GUI headers for cmd/admin tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+      - name: Run Go unit & architecture tests
+        run: go test -count=1 ./internal/... ./cmd/admin/... ./cmd/agent/...
+
+  build-linux-and-cross:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev gcc-mingw-w64-x86-64
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Linux, Windows, WASM, and Android artifacts
+        env:
+          ADMIN_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -eu
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
+
+          # API servers
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/api-linux-amd64 ./cmd/api
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
+
+          # Agents
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-linux-amd64 ./cmd/agent
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
+
+          # Admin Consoles
+          go build -trimpath -ldflags "-X main.adminVersion=$VER" -o dist/admin-linux-amd64 ./cmd/admin
+          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -X main.adminVersion=$VER" -o dist/admin-windows-amd64.exe ./cmd/admin
+
+          # /web WASM PWA bundle
+          sh scripts/build-web-admin.sh
+          tar -czf dist/web-admin.tar.gz -C bin/web-admin .
+
+          # Android / Android TV APK
+          if [ -d android-agent ]; then
+            if [ -x android-agent/gradlew ]; then
+              (cd android-agent && ./gradlew assembleDebug -PnodunoVersion="$VER")
+            else
+              gradle -p android-agent assembleDebug -PnodunoVersion="$VER"
+            fi
+            cp android-agent/app/build/outputs/apk/debug/app-debug.apk dist/noduno-agent-android.apk
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-cross
+          path: dist/
+
+  build-macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build macOS Agent and Admin
+        run: |
+          set -eu
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.adminVersion=$VER" -o dist/admin-darwin-arm64 ./cmd/admin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+
+  publish:
+    needs: [build-linux-and-cross, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Assemble release directory and noduno-manifest.json
+        id: rel
+        run: |
+          set -eu
+          mkdir -p release
+          cp artifacts/dist-linux-cross/* release/
+          cp artifacts/dist-macos/* release/
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VER="${{ github.event.inputs.version }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(tr -d '[:space:]' < VERSION)"
+          fi
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          python3 - "$VER" <<'PY'
+          import hashlib, json, os, sys
+          ver = sys.argv[1]
+          mapping = {
+            "api-linux-amd64": ("api", "linux", "amd64"),
+            "api-linux-arm64": ("api", "linux", "arm64"),
+            "agent-linux-amd64": ("agent", "linux", "amd64"),
+            "agent-windows-amd64.exe": ("agent", "windows", "amd64"),
+            "agent-darwin-arm64": ("agent", "darwin", "arm64"),
+            "noduno-agent-android.apk": ("agent", "android", "arm64"),
+            "admin-linux-amd64": ("admin", "linux", "amd64"),
+            "admin-windows-amd64.exe": ("admin", "windows", "amd64"),
+            "admin-darwin-arm64": ("admin", "darwin", "arm64"),
+            "web-admin.tar.gz": ("web", "all", "wasm"),
+          }
+          assets = []
+          for fname, (kind, osname, arch) in mapping.items():
+            p = os.path.join("release", fname)
+            if not os.path.isfile(p):
+              continue
+            data = open(p, "rb").read()
+            assets.append({
+              "name": fname,
+              "kind": kind,
+              "os": osname,
+              "arch": arch,
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "size": len(data),
+            })
+          with open("release/noduno-manifest.json", "w") as f:
+            json.dump({"version": ver, "assets": assets}, f, indent=2)
+          PY
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          generate_release_notes: true
+          files: release/*

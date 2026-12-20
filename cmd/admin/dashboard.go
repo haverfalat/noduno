@@ -1,0 +1,392 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"strconv"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"noduno/internal/client"
+	"noduno/internal/protocol"
+)
+
+type dashboard struct {
+	selectedDevice int64
+	fyne.Window
+	api               client.Client
+	admin             bool
+	done              chan struct{}
+	busy, pending     bool
+	data              protocol.Inventory
+	tabs              *container.AppTabs
+	devices           *deviceList
+	grid              *deviceGrid
+	groups, accounts  *grid
+	search            *widget.Entry
+	filter            *widget.Select
+	status            *widget.Label
+	details           map[int64]*computerWindow
+	filesTab, termTab *workspace
+	bulk              *bulkEngine
+	syncBulk          func()
+	collabSummary     *widget.Label
+	notifs            *notificationCenter
+	openPalette       func()
+	releases          map[string]protocol.ReleaseInfo
+	refreshUpdatesUI  func()
+	refreshIAM        func()
+	activeCast        *screenCastSession
+}
+
+func isNarrowWindow(w fyne.Window) bool {
+	if browserServer() == "" || w == nil || w.Canvas() == nil {
+		return false
+	}
+	sz := w.Canvas().Size()
+	return sz.Width > 0 && sz.Width < 760
+}
+
+func fitDialog(dlg dialog.Dialog, parent fyne.Window, w, h float32) {
+	if parent != nil && parent.Canvas() != nil {
+		sz := parent.Canvas().Size()
+		if sz.Width > 80 && w > sz.Width-16 {
+			w = sz.Width - 16
+		}
+		if sz.Height > 80 && h > sz.Height-24 {
+			h = sz.Height - 24
+		}
+	}
+	dlg.Resize(fyne.NewSize(w, h))
+}
+
+func openDashboard(w fyne.Window, c client.Client, admin bool) {
+	if w == nil {
+		w = fyne.CurrentApp().NewWindow("Noduno")
+	} else {
+		w.SetTitle("Noduno")
+	}
+	b := &dashboard{Window: w, api: c, admin: admin,
+		done: make(chan struct{}), details: make(map[int64]*computerWindow), status: widget.NewLabel("Loading…"),
+		bulk: newBulkEngine(), notifs: newNotificationCenter()}
+	b.filesTab = b.newWorkspace(nil, "files", "Files", b.filesView)
+	b.termTab = b.newWorkspace(nil, "terminal", "Terminal", b.terminalView)
+	b.filesTab.item.Icon = theme.FileIcon()
+	b.termTab.item.Icon = theme.DocumentCreateIcon()
+	lazyDash := map[*container.TabItem]func() fyne.CanvasObject{}
+	addDashLazy := func(title string, icon fyne.Resource, build func() fyne.CanvasObject) *container.TabItem {
+		item := container.NewTabItemWithIcon(title, icon, container.NewCenter(widget.NewLabel("Loading "+title+"…")))
+		lazyDash[item] = build
+		return item
+	}
+
+	b.tabs = container.NewAppTabs(
+		container.NewTabItemWithIcon("Devices", theme.ComputerIcon(), b.devicePage()),
+		container.NewTabItemWithIcon("Groups", theme.FolderIcon(), b.groupPage()),
+		b.filesTab.item,
+		b.termTab.item,
+		container.NewTabItemWithIcon("Bulk Jobs", theme.ListIcon(), b.bulkJobsPage()),
+		addDashLazy("Scheduler", theme.HistoryIcon(), b.schedulerPage),
+		addDashLazy("Exports", theme.DownloadIcon(), b.exportPage),
+		addDashLazy("Updates", theme.UploadIcon(), b.updatesPage),
+		addDashLazy("Transport", theme.SettingsIcon(), b.transportPage),
+		addDashLazy("Audit Logs", theme.DocumentIcon(), func() fyne.CanvasObject { return b.auditPage(b.Window, 0) }),
+	)
+	if browserServer() != "" && w.Canvas().Size().Width < 760 {
+		b.tabs.SetTabLocation(container.TabLocationBottom)
+	} else {
+		b.tabs.SetTabLocation(container.TabLocationLeading)
+	}
+
+	if admin {
+		b.tabs.Append(addDashLazy("IAM & Access", theme.AccountIcon(), b.iamPage))
+	}
+	b.openPalette = b.bindCommandPalette(b.Window, nil)
+
+	breadcrumb := heading("Noduno / Devices")
+	b.tabs.OnSelected = func(item *container.TabItem) {
+		breadcrumb.SetText("Noduno / " + item.Text)
+		b.logUI(0, "tab.select", item.Text, map[string]any{"tab": item.Text})
+		if build, ok := lazyDash[item]; ok {
+			delete(lazyDash, item)
+			item.Content = build()
+			b.tabs.Refresh()
+		}
+		if b.grid != nil && item.Text == "Devices" && b.grid.active.Load() {
+			b.grid.wake()
+		}
+	}
+
+	curDensity, curTheme := loadAppearance(fyne.CurrentApp())
+	densitySel := widget.NewSelect([]string{"Ultra", "Compact", "Comfortable"}, func(v string) {
+		d := densityCompact
+		switch v {
+		case "Ultra":
+			d = densityUltra
+		case "Comfortable":
+			d = densityComfortable
+		}
+		curDensity = d
+		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
+	})
+	switch curDensity {
+	case densityUltra:
+		densitySel.SetSelected("Ultra")
+	case densityComfortable:
+		densitySel.SetSelected("Comfortable")
+	default:
+		densitySel.SetSelected("Compact")
+	}
+
+	themeSel := widget.NewSelect([]string{"System", "Dark", "Light"}, func(v string) {
+		m := themeSystem
+		switch v {
+		case "Dark":
+			m = themeDark
+		case "Light":
+			m = themeLight
+		}
+		curTheme = m
+		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
+	})
+	switch curTheme {
+	case themeDark:
+		themeSel.SetSelected("Dark")
+	case themeLight:
+		themeSel.SetSelected("Light")
+	default:
+		themeSel.SetSelected("System")
+	}
+
+	websites := widget.NewButton("Websites", func() { b.showWebsites(b.Window) })
+	websites.Importance = widget.LowImportance
+	notifBtn := widget.NewButtonWithIcon("Alerts", theme.WarningIcon(), func() { b.notifs.Show(b.Window) })
+	notifBtn.Importance = widget.LowImportance
+	b.notifs.onChange = func(unread int) {
+		if unread > 0 {
+			notifBtn.SetText(fmt.Sprintf("Alerts (%d)", unread))
+			notifBtn.Importance = widget.HighImportance
+		} else {
+			notifBtn.SetText("Alerts")
+			notifBtn.Importance = widget.LowImportance
+		}
+		notifBtn.Refresh()
+	}
+
+	paletteBtn := widget.NewButtonWithIcon("⌘K", theme.SearchIcon(), func() {
+		if b.openPalette != nil {
+			b.openPalette()
+		}
+	})
+	paletteBtn.Importance = widget.LowImportance
+	helpBtn := widget.NewButtonWithIcon("?", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
+	helpBtn.Importance = widget.LowImportance
+
+	topBar := container.NewVBox(
+		container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, websites, densitySel, themeSel, notifBtn, helpBtn)),
+		b.buildCastBar(),
+		widget.NewSeparator(),
+	)
+
+	// Global keyboard shortcuts: Cmd/Ctrl+/ focuses search, Cmd/Ctrl+R refreshes.
+	focusSearch := func(fyne.Shortcut) {
+		if b.search != nil {
+			b.tabs.SelectIndex(0)
+			b.Canvas().Focus(b.search)
+		}
+	}
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierSuper}, focusSearch)
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierControl}, focusSearch)
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierSuper}, func(fyne.Shortcut) { b.refresh() })
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { b.refresh() })
+
+	refresh := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), b.refresh)
+	changePW := widget.NewButtonWithIcon("Password", theme.SettingsIcon(), b.changeOwnPassword)
+	exit := widget.NewButtonWithIcon("Sign out", theme.LogoutIcon(), func() { b.signOut(false) })
+	refresh.Importance, changePW.Importance, exit.Importance = widget.LowImportance, widget.LowImportance, widget.LowImportance
+	footer := container.NewVBox(widget.NewSeparator(), container.NewHScroll(container.NewHBox(b.status, layout.NewSpacer(), refresh, changePW, exit)))
+	b.SetContent(container.NewPadded(container.NewBorder(topBar, footer, nil, nil, b.tabs)))
+	if browserServer() == "" {
+		b.Resize(fyne.NewSize(1240, 740))
+	}
+	b.CenterOnScreen()
+	b.SetOnClosed(b.stop)
+	b.Show()
+	if browserServer() == "" && flag.Lookup("test.v") == nil {
+		maximizeWindow(b.Window)
+	}
+	b.loadReleases(nil)
+	b.refresh()
+	go b.watchInventory()
+	go b.checkAdminUpdateOnLogin()
+}
+
+func (b *dashboard) watchInventory() {
+	var version uint64
+	for {
+		select {
+		case <-b.done:
+			return
+		default:
+		}
+		var next uint64
+		err := b.api.Do("GET", "/inventory/changes?since="+strconv.FormatUint(version, 10), nil, &next)
+		if err != nil {
+			if err == client.Unauthorized {
+				fyne.Do(b.refresh)
+				return
+			}
+			select {
+			case <-b.done:
+				return
+			case <-time.After(time.Second):
+			}
+		} else {
+			version = next
+		}
+		// A timeout also updates offline states and last contact times.
+		fyne.Do(b.refresh)
+	}
+}
+
+func (b *dashboard) stop() {
+	select {
+	case <-b.done:
+		return
+	default:
+		close(b.done)
+	}
+
+	if b.filesTab != nil {
+		b.filesTab.close()
+	}
+	if b.termTab != nil {
+		b.termTab.close()
+	}
+	for _, w := range b.details {
+		w.Close()
+	}
+	go b.api.Do("POST", "/logout", nil, nil)
+}
+
+func (b *dashboard) signOut(expired bool) {
+	b.stop()
+	w := b.Window
+	if browserServer() == "" {
+		w = fyne.CurrentApp().NewWindow("Noduno")
+		w.Resize(fyne.NewSize(410, 340))
+		w.CenterOnScreen()
+		login(w)
+		w.Show()
+		b.Close()
+	} else {
+		w.SetOnClosed(nil)
+		login(w)
+	}
+	if expired {
+		dialog.ShowInformation("Session expired", "Sign in again to continue.", w)
+	}
+}
+
+func (b *dashboard) logUI(deviceID int64, action, detail string, meta map[string]any) {
+	if b == nil || b.api.Token == "" || flag.Lookup("test.v") != nil {
+		return
+	}
+	go func() {
+		_ = b.api.Do("POST", "/audit/ui", map[string]any{
+			"device_id": deviceID,
+			"action":    action,
+			"detail":    detail,
+			"metadata":  meta,
+		}, nil)
+	}()
+}
+
+func (b *dashboard) request(method, path string, in, out any, success func()) {
+	go func() {
+		err := b.api.Do(method, path, in, out)
+		fyne.Do(func() {
+			select {
+			case <-b.done:
+				return
+			default:
+			}
+			if path == "/inventory" {
+				b.busy = false
+				if b.pending {
+					b.pending = false
+					defer b.refresh()
+				}
+			}
+			if err == client.Unauthorized {
+				b.signOut(true)
+				return
+			}
+			if err != nil {
+				if b.notifs != nil {
+					b.notifs.Add("error", method+" "+path+" failed", err.Error())
+				}
+				if path == "/inventory" {
+					b.status.SetText("Refresh failed: " + err.Error())
+				} else {
+					dialog.ShowError(err, b)
+				}
+				return
+			}
+			success()
+		})
+	}()
+}
+
+func (b *dashboard) refresh() {
+	select {
+	case <-b.done:
+		return
+	default:
+	}
+	if b.busy {
+		b.pending = true
+		return
+	}
+	b.busy = true
+	var data protocol.Inventory
+	b.request("GET", "/inventory", nil, &data, func() {
+		b.data = data
+		b.updateGroups()
+		b.updateDevices()
+		if b.refreshUpdatesUI != nil {
+			b.refreshUpdatesUI()
+		}
+		b.selectDevice(b.selectedDevice)
+		if b.admin {
+			b.updateAccounts()
+			if b.refreshIAM != nil {
+				b.refreshIAM()
+			}
+		}
+		online := 0
+		live := make(map[int64]bool)
+		for _, d := range data.Devices {
+			if d.Online {
+				online++
+			}
+			live[d.ID] = true
+			if w := b.details[d.ID]; w != nil {
+				b.updateWindow(w, d)
+			}
+		}
+		for id, w := range b.details {
+			if !live[id] {
+				w.Close()
+			}
+		}
+		b.status.SetText(fmt.Sprintf("%d online / %d devices, Updated %s", online, len(data.Devices), time.Now().Format("15:04:05")))
+	})
+}

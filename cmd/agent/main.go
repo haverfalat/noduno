@@ -1,0 +1,224 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"noduno/internal/deployment"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/term"
+
+	"noduno/internal/client"
+	"noduno/internal/protocol"
+	"noduno/internal/transport"
+)
+
+var cfgServer, cfgToken, cfgVersion string
+var healthPath string
+var presenceHealthy atomic.Bool
+
+func main() {
+	server := flag.String("server", client.Local, "Noduno API URL")
+	once := flag.Bool("once", false, "report once and exit")
+	install := flag.Bool("install", false, "install the system service")
+	uninstall := flag.Bool("uninstall", false, "completely uninstall the agent and revoke credentials")
+	userMode := flag.Bool("user", false, "use user-session LaunchAgent/service (recommended on macOS for Camera/Mic/Screen)")
+	setupPerms := flag.Bool("setup-permissions", false, "request OS permissions (macOS Camera, Microphone, Screen, Accessibility)")
+	serviceMode := flag.Bool("service", false, "run the installed supervisor")
+	worker := flag.Bool("worker", false, "run the installed worker")
+	configPath := flag.String("config", "", "installed configuration")
+	health := flag.String("health", "", "supervisor health marker")
+	lease := flag.String("lease", "", "supervisor identity")
+	probe := flag.Bool("self-test", false, "verify executable compatibility")
+	sessionHelper := flag.Bool("session-helper", false, "run interactive user-session helper (Windows)")
+	ipcAddr := flag.String("ipc-addr", "", "loopback IPC address for interactive session helper")
+	repair := flag.Bool("repair", false, "repair or upgrade an existing installation in place")
+	desktopMode := flag.Bool("desktop", false, "run foreground interactive desktop session without installing the service")
+	lockOverlay := flag.Bool("lock-overlay", false, "internal macOS lock screen & input helper")
+	demoViewer := flag.Bool("demo-viewer", false, "internal macOS demo screen cast viewer")
+	flag.Parse()
+	if *probe {
+		if cfgVersion == "" {
+			log.Fatal("missing release version")
+		}
+		return
+	}
+	if *sessionHelper {
+		runSessionHelper(*ipcAddr)
+		return
+	}
+	if *lockOverlay {
+		runDarwinLockOverlay()
+		return
+	}
+	if *demoViewer {
+		runDarwinDemoViewer()
+		return
+	}
+	if *setupPerms {
+		requestPlatformPermissions()
+		return
+	}
+	if *uninstall {
+		if !*userMode {
+			if handled, err := deployment.Elevate(); handled {
+				if err != nil {
+					log.Fatal(err)
+				}
+				return
+			}
+		}
+		rep := deployment.Uninstall(*userMode)
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
+	if *serviceMode {
+		if err := deployment.RunWithMode(*userMode); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if desktopLaunch(runtime.GOOS, cfgToken, *desktopMode, *install, *worker, *userMode) {
+		runDesktop()
+		return
+	}
+	if *install || (cfgToken != "" && !*worker) {
+		// Pre-setup: on macOS user mode, prepareBundle launches NodunoAgent.app via LaunchServices
+		// so TCC attributes permissions to "Noduno Agent" instead of the parent terminal/IDE.
+		if !*userMode && os.Geteuid() != 0 {
+			requestPlatformPermissions()
+		}
+		if !*userMode {
+			if handled, err := deployment.Elevate(); handled {
+				if err != nil {
+					log.Fatal(err)
+				}
+				return
+			}
+		}
+		if cfgServer == "" || cfgToken == "" {
+			log.Fatal("Use a group-specific installer")
+		}
+		root := deployment.Root()
+		if *userMode {
+			root = deployment.UserRoot()
+		}
+		if _, err := os.Stat(filepath.Join(root, "config.json")); err == nil {
+			if *repair || cfgToken != "" {
+				log.Print("Existing installation detected; upgrading/repairing in place…")
+				_ = deployment.Uninstall(*userMode)
+			} else {
+				log.Fatal("Agent already installed (pass -repair to upgrade/repair)")
+			}
+		}
+		if err := deployment.InstallWithMode(deployment.Config{Server: cfgServer, Bootstrap: cfgToken, UID: protocol.NewID()}, *userMode); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("Noduno installed and started")
+		return
+	}
+	if *worker {
+		var config deployment.Config
+		if err := deployment.Read(*configPath, &config); err != nil {
+			log.Fatal(err)
+		}
+		healthPath = *health
+		go func() {
+			for range time.NewTicker(5 * time.Second).C {
+				stat, err := os.Stat(filepath.Join(filepath.Dir(*configPath), "supervisor.lease"))
+				identity, _ := os.ReadFile(filepath.Join(filepath.Dir(*configPath), "supervisor.lease"))
+				if err != nil || string(identity) != *lease || time.Since(stat.ModTime()) > 15*time.Second {
+					log.Fatal("Supervisor lease expired")
+				}
+			}
+		}()
+		c := client.Client{Server: config.Server, Token: config.Token}
+		info, err := machineInfo()
+		if err != nil {
+			log.Fatal(err)
+		}
+		info.UID = config.UID
+		info.Version = cfgVersion
+		for {
+			err := c.Do("POST", "/agent/machine", info, nil)
+			if err == nil {
+				break
+			}
+			if err == client.Unauthorized {
+				log.Fatal(err)
+			}
+			log.Printf("Waiting for API: %v", err)
+			time.Sleep(5 * time.Second)
+		}
+		startSessionManager()
+		startPresence(c)
+		startActivityMonitor(c)
+		report := inventory()
+		report.Audio = audioState(true)
+		reportLoop(c, report, false)
+		return
+	}
+	info, err := machineInfo()
+	if err != nil {
+		log.Fatal(err)
+	}
+	report := inventory()
+	report.Audio = audioState(!*once)
+	preview, _ := json.MarshalIndent(report, "", "  ")
+	fmt.Printf("Share %+v and the following inventory with %s\n%s\n", info, *server, preview)
+	if report.Audio.Enabled {
+		fmt.Print("\nAdministrators and group operators can adjust output and volume while connected.\n")
+	}
+	fmt.Print("Enter one-time group code: ")
+	code, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Println()
+	if err != nil {
+		log.Fatal(err)
+	}
+	c := client.Client{Server: *server, Token: string(code)}
+	var token string
+	if err = c.Do("POST", "/enroll", info, &token); err != nil {
+		log.Fatal(err)
+	}
+	c.Token = token
+	if !*once {
+		startSessionManager()
+		startPresence(c)
+		startActivityMonitor(c)
+		log.Print("Enrolled. Ctrl+C stops reporting.")
+	}
+	reportLoop(c, report, *once)
+}
+
+func desktopLaunch(goos, groupToken string, desktopMode, install, worker, userMode bool) bool {
+	return goos == "windows" && desktopMode && groupToken != "" && !install && !worker && !userMode
+}
+
+func startPresence(c client.Client) {
+	go sessionLoop(c)
+	go func() {
+		backoff := transport.NewBackoff(500*time.Millisecond, 30*time.Second)
+		for {
+			err := c.PresenceWithStatus(func(connected bool) {
+				presenceHealthy.Store(connected)
+				if connected {
+					backoff.Reset()
+				}
+			})
+			if err == client.Unauthorized {
+				log.Fatal(err)
+			}
+			transport.Global.RecordReconnect()
+			delay := backoff.Next()
+			log.Printf("Presence disconnected (%v). Reconnecting in %v…", err, delay.Round(time.Millisecond))
+			time.Sleep(delay)
+		}
+	}()
+}

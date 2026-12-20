@@ -1,0 +1,8 @@
+Website = "https://nd-b.0xf.hu"
+
+[Details]
+Icon = "cmd/admin/assets/icon.png"
+Name = "Noduno Admin"
+ID = "hu.0xf.noduno.admin"
+Version = "2026.12.45"
+Build = 45
