@@ -43,6 +43,8 @@ func TestNativeTerminal(t *testing.T) {
 	input := "printf 'native-terminal-ready\\n'; exit 7\n"
 	if runtime.GOOS == "windows" {
 		input = "Write-Output ('native-' + 'terminal-ready'); exit 7\r"
+	} else {
+		t.Setenv("SHELL", "/bin/sh")
 	}
 	conn := remoteConnection(t, nativeTerminal)
 	conn.WriteJSON(protocol.TerminalFrame{Kind: "open", Columns: 100, Rows: 30})
