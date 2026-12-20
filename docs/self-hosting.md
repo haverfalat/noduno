@@ -17,6 +17,8 @@
 | `NODUNO_SOURCE` | `.` | Go source directory used when dynamically building group installers |
 | `NODUNO_VERSION` | `dev` | Version string embedded into generated agents |
 | `NODUNO_GITHUB_REPO` | `haverfalat/noduno` | GitHub repository checked for automatic OTA updates |
+| `NODUNO_AUTO_SYNC` | `true` | Set to `false` to disable automatic GitHub Release syncing |
+| `NODUNO_SYNC_INTERVAL` | `15m` | How often to check GitHub Releases (minimum `1m`) |
 
 ## Initial Setup
 
@@ -69,7 +71,7 @@ noduno.example.com {
 
 ## Installer URLs
 
-Every device group automatically receives an enrollment secret on creation. Public installer URLs work immediately and match group names case-insensitively:
+Every device group automatically receives an enrollment secret on creation. Public installer URLs work immediately, match group names case-insensitively, and stamp the latest downloaded release binary with an embedded group config trailer (falling back to building from `NODUNO_SOURCE` only if no release binary exists yet):
 
 - `https://noduno.example.com/<group>/windows/amd64` (alias: `win`, `x64`, `x86_64`)
 - `https://noduno.example.com/<group>/darwin/arm64` (alias: `mac`, `macos`, `aarch64`)

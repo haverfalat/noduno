@@ -98,6 +98,7 @@ See [docs/releasing.md](docs/releasing.md) for local release builds and release 
 - [Architecture](docs/architecture.md) — system components, transport, IAM, and audit design
 - [Self-Hosting](docs/self-hosting.md) — deployment, environment variables, installer URLs, and GitHub OTA sync
 - [Development](docs/development.md) — repository layout, Makefile targets, testing, and contributing guidelines
+- [Contributing](CONTRIBUTING.md) — branch workflow, checks, and pull request guidelines
 - [Releasing](docs/releasing.md) — versioning, CI/CD, and release artifact format
 - [Android Agent](docs/android.md) — setup, permissions, supported operations, and OS limitations
 
