@@ -59,6 +59,7 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 		}
 	})
 	w.tabs = newScrollNav()
+	w.tabs.SetCompact(isNarrowWindow(b.Window), w.Window)
 
 	newScrollTab := func(title string, icon fyne.Resource) *container.TabItem {
 		return container.NewTabItemWithIcon(title, icon, container.NewVScroll(container.NewVBox()))

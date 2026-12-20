@@ -57,11 +57,11 @@ func isNarrowWindow(w fyne.Window) bool {
 func fitDialog(dlg dialog.Dialog, parent fyne.Window, w, h float32) {
 	if parent != nil && parent.Canvas() != nil {
 		sz := parent.Canvas().Size()
-		if sz.Width > 80 && w > sz.Width-16 {
-			w = sz.Width - 16
+		if sz.Width > 80 && w > sz.Width-12 {
+			w = sz.Width - 12
 		}
-		if sz.Height > 80 && h > sz.Height-24 {
-			h = sz.Height - 24
+		if sz.Height > 80 && h > sz.Height-28 {
+			h = sz.Height - 28
 		}
 	}
 	dlg.Resize(fyne.NewSize(w, h))
@@ -189,8 +189,44 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	helpBtn := widget.NewButtonWithIcon("?", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
 	helpBtn.Importance = widget.LowImportance
 
+	mobile := isNarrowWindow(b.Window)
+	var mobileMenuBtn *widget.Button
+	if mobile {
+		mobileMenuBtn = widget.NewButtonWithIcon("", theme.MenuIcon(), func() {
+			list := container.NewVBox()
+			var dlg dialog.Dialog
+			for i, it := range b.tabs.Items {
+				idx := i
+				item := it
+				btn := widget.NewButtonWithIcon(item.Text, item.Icon, func() {
+					b.tabs.SelectIndex(idx)
+					if dlg != nil {
+						dlg.Hide()
+					}
+				})
+				btn.Alignment = widget.ButtonAlignLeading
+				if idx == b.tabs.SelectedIndex() {
+					btn.Importance = widget.HighImportance
+				} else {
+					btn.Importance = widget.LowImportance
+				}
+				list.Add(btn)
+			}
+			dlg = dialog.NewCustom("Navigation", "Close", container.NewVScroll(list), b.Window)
+			fitDialog(dlg, b.Window, 400, 520)
+			dlg.Show()
+		})
+		mobileMenuBtn.Importance = widget.HighImportance
+	}
+
+	var topRow fyne.CanvasObject
+	if mobile {
+		topRow = container.NewBorder(nil, nil, mobileMenuBtn, container.NewHBox(paletteBtn, notifBtn), breadcrumb)
+	} else {
+		topRow = container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, websites, densitySel, themeSel, notifBtn, helpBtn))
+	}
 	topBar := container.NewVBox(
-		container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, websites, densitySel, themeSel, notifBtn, helpBtn)),
+		topRow,
 		b.buildCastBar(),
 		widget.NewSeparator(),
 	)
