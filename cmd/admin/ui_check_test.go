@@ -101,3 +101,17 @@ func TestWindowsTerminalLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileMinWidthFitsPhone(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	rl := newRecordList([]string{"Computer", "Group", "Status", "User", "OS", "IP", "Version", "State"}, "Empty")
+	if w := rl.MinSize().Width; w > 340 {
+		t.Fatalf("recordList MinSize.Width = %.1f, exceeds phone width 340", w)
+	}
+	b := &dashboard{Window: a.NewWindow("Noduno"), details: map[int64]*computerWindow{}}
+	page := b.devicePage()
+	if w := page.MinSize().Width; w > 340 {
+		t.Logf("devicePage MinSize.Width = %.1f (desktop mode)", w)
+	}
+}

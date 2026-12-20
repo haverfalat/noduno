@@ -108,6 +108,11 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	}
 	b.openPalette = b.bindCommandPalette(b.Window, nil)
 
+	mobile := isNarrowWindow(b.Window)
+	var mobileBody *fyne.Container
+	if mobile {
+		mobileBody = container.NewStack(b.tabs.Selected().Content)
+	}
 	breadcrumb := heading("Noduno / Devices")
 	b.tabs.OnSelected = func(item *container.TabItem) {
 		breadcrumb.SetText("Noduno / " + item.Text)
@@ -116,6 +121,10 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 			delete(lazyDash, item)
 			item.Content = build()
 			b.tabs.Refresh()
+		}
+		if mobileBody != nil {
+			mobileBody.Objects = []fyne.CanvasObject{item.Content}
+			mobileBody.Refresh()
 		}
 		if b.grid != nil && item.Text == "Devices" && b.grid.active.Load() {
 			b.grid.wake()
@@ -187,7 +196,6 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	helpBtn := widget.NewButtonWithIcon("?", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
 	helpBtn.Importance = widget.LowImportance
 
-	mobile := isNarrowWindow(b.Window)
 	var mobileMenuBtn *widget.Button
 	if mobile {
 		mobileMenuBtn = widget.NewButtonWithIcon("", theme.MenuIcon(), func() {
@@ -246,7 +254,11 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	exit := widget.NewButtonWithIcon("Sign out", theme.LogoutIcon(), func() { b.signOut(false) })
 	refresh.Importance, changePW.Importance, exit.Importance = widget.LowImportance, widget.LowImportance, widget.LowImportance
 	footer := container.NewVBox(widget.NewSeparator(), container.NewHScroll(container.NewHBox(b.status, layout.NewSpacer(), refresh, changePW, exit)))
-	b.SetContent(container.NewPadded(container.NewBorder(topBar, footer, nil, nil, b.tabs)))
+	var mainCenter fyne.CanvasObject = b.tabs
+	if mobileBody != nil {
+		mainCenter = mobileBody
+	}
+	b.SetContent(container.NewPadded(container.NewBorder(topBar, footer, nil, nil, mainCenter)))
 	if browserServer() == "" {
 		b.Resize(fyne.NewSize(1240, 740))
 	}

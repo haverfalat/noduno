@@ -134,6 +134,25 @@ func (r *recordRow) TappedSecondary(event *fyne.PointEvent) {
 	position := fyne.CurrentApp().Driver().AbsolutePositionForObject(r).Add(event.Position)
 	widget.NewPopUpMenu(fyne.NewMenu("", items...), fyne.CurrentApp().Driver().CanvasForObject(r)).ShowAtPosition(position)
 }
+type zeroMinWidthLayout struct{}
+
+func (zeroMinWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objects {
+		o.Move(fyne.NewPos(0, 0))
+		o.Resize(size)
+	}
+}
+
+func (zeroMinWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	var h float32
+	for _, o := range objects {
+		if mh := o.MinSize().Height; mh > h {
+			h = mh
+		}
+	}
+	return fyne.NewSize(0, h)
+}
+
 func newRecordList(headers []string, empty string) *recordList {
 	r := &recordList{empty: widget.NewLabel(empty), cursor: -1, sortColumn: -1}
 	r.list = &recordWidget{owner: r}
@@ -192,7 +211,8 @@ func newRecordList(headers []string, empty string) *recordList {
 			r.selectRow(index, 0)
 		}
 	}
-	r.Container = container.NewBorder(container.NewVBox(columns(true), widget.NewSeparator()), nil, nil, nil, container.NewStack(r.list, container.NewCenter(r.empty)))
+	headerBar := container.New(zeroMinWidthLayout{}, columns(true))
+	r.Container = container.NewBorder(container.NewVBox(headerBar, widget.NewSeparator()), nil, nil, nil, container.NewStack(r.list, container.NewCenter(r.empty)))
 	return r
 }
 func (r *recordList) keys() []string {
