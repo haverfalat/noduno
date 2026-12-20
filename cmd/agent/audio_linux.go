@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -22,6 +23,34 @@ func audioState(enabled bool) protocol.AudioState {
 	state := protocol.AudioState{Enabled: enabled}
 	sinks, err := playbackSinks()
 	if err != nil {
+		// Pure-Go ALSA fallback via /proc/asound/pcm (zero external dependencies).
+		if raw, perr := os.ReadFile("/proc/asound/pcm"); perr == nil && len(raw) > 0 {
+			for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				parts := strings.Split(line, ":")
+				if len(parts) < 3 {
+					continue
+				}
+				id := strings.TrimSpace(parts[0])
+				name := strings.TrimSpace(parts[1])
+				if name == "" {
+					name = id
+				}
+				if strings.Contains(line, "playback") {
+					state.Outputs = append(state.Outputs, protocol.Output{ID: "alsa:" + id, Name: name})
+				}
+				if strings.Contains(line, "capture") {
+					state.Inputs = append(state.Inputs, protocol.InputDevice{ID: "alsa:" + id, Name: name, Available: true, SampleRate: 44100, Channels: 2})
+				}
+			}
+			if len(state.Outputs) > 0 || len(state.Inputs) > 0 {
+				state.Message = "Detected ALSA devices via /proc/asound/pcm (install PulseAudio/PipeWire pactl for volume & live loopback control)."
+				return state
+			}
+		}
 		state.Message = "Audio requires pactl with JSON support and a running PulseAudio or PipeWire Pulse service."
 		return state
 	}

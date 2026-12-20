@@ -28,6 +28,20 @@ func linuxGUIEnv() []string {
 		}
 		return false
 	}
+	if sess, ok := activeLinuxGUISession(); ok {
+		if !has("DISPLAY") && sess.Display != "" {
+			env = append(env, "DISPLAY="+sess.Display)
+		}
+		if !has("XAUTHORITY") && sess.XAuthority != "" {
+			env = append(env, "XAUTHORITY="+sess.XAuthority)
+		}
+		if !has("XDG_RUNTIME_DIR") && sess.RuntimeDir != "" {
+			env = append(env, "XDG_RUNTIME_DIR="+sess.RuntimeDir)
+		}
+		if !has("WAYLAND_DISPLAY") && sess.WaylandDisplay != "" {
+			env = append(env, "WAYLAND_DISPLAY="+sess.WaylandDisplay)
+		}
+	}
 	if !has("DISPLAY") {
 		if socks, err := filepath.Glob("/tmp/.X11-unix/X*"); err == nil && len(socks) > 0 {
 			num := strings.TrimPrefix(filepath.Base(socks[0]), "X")

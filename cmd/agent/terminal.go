@@ -136,6 +136,11 @@ func nativeTerminal(conn *client.Stream) {
 		_ = send(protocol.TerminalFrame{Kind: "error", Error: err.Error()})
 		return
 	}
+	// On Unix (especially Linux), close the parent's copy of the slave PTY fd so
+	// master.Read returns EIO once the child exits instead of blocking forever.
+	if u, ok := terminal.(pty.UnixPty); ok {
+		_ = u.Slave().Close()
+	}
 	if identity := terminalContext(); identity != nil {
 		if err := send(protocol.TerminalFrame{Kind: "context", WindowsContext: identity}); err != nil {
 			cancel()

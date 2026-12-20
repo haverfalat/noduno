@@ -27,6 +27,7 @@ var (
 	wtsapi32 = windows.NewLazySystemDLL("wtsapi32.dll")
 	userenv  = windows.NewLazySystemDLL("userenv.dll")
 	advapi32 = windows.NewLazySystemDLL("advapi32.dll")
+	sasDLL   = windows.NewLazySystemDLL("sas.dll")
 
 	procProcessIdToSessionId          = kernel32.NewProc("ProcessIdToSessionId")
 	procWTSGetActiveConsoleSessionId  = kernel32.NewProc("WTSGetActiveConsoleSessionId")
@@ -37,7 +38,12 @@ var (
 	procCreateEnvironmentBlock        = userenv.NewProc("CreateEnvironmentBlock")
 	procDestroyEnvironmentBlock       = userenv.NewProc("DestroyEnvironmentBlock")
 	procDuplicateTokenEx              = advapi32.NewProc("DuplicateTokenEx")
+	procSetTokenInformation           = advapi32.NewProc("SetTokenInformation")
 	procCreateProcessAsUserW          = advapi32.NewProc("CreateProcessAsUserW")
+	procOpenInputDesktop              = user32.NewProc("OpenInputDesktop")
+	procSetThreadDesktop              = user32.NewProc("SetThreadDesktop")
+	procCloseDesktop                  = user32.NewProc("CloseDesktop")
+	procSendSAS                       = sasDLL.NewProc("SendSAS")
 )
 
 type wtsSessionInfo struct {
@@ -113,8 +119,13 @@ func enumerateWTSSessions() []protocol.UserSessionInfo {
 			continue
 		}
 		uname := wtsQueryString(item.SessionID, wtsUserName)
+		state := wtsStateName(item.State)
 		if uname == "" {
-			continue
+			if item.SessionID != activeID {
+				continue
+			}
+			uname = "(Login Screen)"
+			state = "login_screen"
 		}
 		domain := wtsQueryString(item.SessionID, wtsDomainName)
 		station := ""
@@ -126,7 +137,7 @@ func enumerateWTSSessions() []protocol.UserSessionInfo {
 			Username:        uname,
 			Domain:          domain,
 			Station:         station,
-			State:           wtsStateName(item.State),
+			State:           state,
 			Active:          item.SessionID == activeID && item.State == 0,
 			HelperConnected: helperSID != 0 && item.SessionID == helperSID,
 		})
@@ -301,10 +312,6 @@ func (m *sessionManager) ensureHelper() {
 	if sid == 0 || sid == 0xFFFFFFFF {
 		return
 	}
-	uname := wtsQueryString(sid, wtsUserName)
-	if uname == "" {
-		return
-	}
 	m.mu.Lock()
 	already := m.conn != nil && m.sessionID == sid
 	spawning := !m.lastLaunch.IsZero() && time.Since(m.lastLaunch) < 4*time.Second
@@ -326,22 +333,57 @@ func (m *sessionManager) ensureHelper() {
 	}
 }
 
-func launchSessionHelper(sid uint32, addr, token string) error {
-	var userToken windows.Token
-	r, _, err := procWTSQueryUserToken.Call(uintptr(sid), uintptr(unsafe.Pointer(&userToken)))
-	if r == 0 {
-		return fmt.Errorf("WTSQueryUserToken(%d): %v", sid, err)
+// attachToInputDesktop switches the calling thread onto the currently active
+// input desktop (Default, Winlogon lock/login screen, or UAC secure desktop).
+func attachToInputDesktop() func() {
+	const desktopAllAccess = 0x01FF
+	hDesk, _, _ := procOpenInputDesktop.Call(0, 0, desktopAllAccess)
+	if hDesk == 0 {
+		return func() {}
 	}
-	defer userToken.Close()
+	r, _, _ := procSetThreadDesktop.Call(hDesk)
+	if r == 0 {
+		_, _, _ = procCloseDesktop.Call(hDesk)
+		return func() {}
+	}
+	return func() {
+		_, _, _ = procCloseDesktop.Call(hDesk)
+	}
+}
+
+// sendWindowsSAS dispatches a Software Secure Attention Sequence (Ctrl+Alt+Del).
+// Requires running as a Windows service (LocalSystem) or having SoftwareSASGeneration enabled.
+func sendWindowsSAS() error {
+	if err := procSendSAS.Find(); err != nil {
+		return fmt.Errorf("sas.dll SendSAS unavailable: %w", err)
+	}
+	_, _, _ = procSendSAS.Call(0)
+	return nil
+}
+
+func launchSessionHelper(sid uint32, addr, token string) error {
+	var baseToken windows.Token
+	desktopName := `winsta0\default`
+	r, _, err := procWTSQueryUserToken.Call(uintptr(sid), uintptr(unsafe.Pointer(&baseToken)))
+	if r == 0 {
+		// No logged-in user (login screen / Winlogon): duplicate our SYSTEM token
+		// and re-target it to the active console session.
+		if tokErr := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_QUERY|windows.TOKEN_ADJUST_SESSIONID, &baseToken); tokErr != nil {
+			return fmt.Errorf("WTSQueryUserToken(%d): %v; OpenProcessToken: %v", sid, err, tokErr)
+		}
+		desktopName = `winsta0\winlogon`
+	}
+	defer baseToken.Close()
 
 	var primaryToken windows.Token
 	const (
 		tokenAllAccess = 0xF01FF
 		securityImp    = 2
 		tokenPrimary   = 1
+		tokenSessionID = 12
 	)
 	r, _, err = procDuplicateTokenEx.Call(
-		uintptr(userToken),
+		uintptr(baseToken),
 		tokenAllAccess,
 		0,
 		securityImp,
@@ -352,6 +394,14 @@ func launchSessionHelper(sid uint32, addr, token string) error {
 		return fmt.Errorf("DuplicateTokenEx: %v", err)
 	}
 	defer primaryToken.Close()
+
+	if desktopName == `winsta0\winlogon` {
+		sessID := sid
+		r, _, err = procSetTokenInformation.Call(uintptr(primaryToken), tokenSessionID, uintptr(unsafe.Pointer(&sessID)), 4)
+		if r == 0 {
+			return fmt.Errorf("SetTokenInformation(TokenSessionId=%d): %v", sid, err)
+		}
+	}
 
 	var envBlock uintptr
 	r, _, _ = procCreateEnvironmentBlock.Call(uintptr(unsafe.Pointer(&envBlock)), uintptr(primaryToken), 0)
@@ -373,7 +423,7 @@ func launchSessionHelper(sid uint32, addr, token string) error {
 	if err != nil {
 		return err
 	}
-	desktopPtr, _ := windows.UTF16PtrFromString(`winsta0\default`)
+	desktopPtr, _ := windows.UTF16PtrFromString(desktopName)
 
 	var si windows.StartupInfo
 	si.Cb = uint32(unsafe.Sizeof(si))

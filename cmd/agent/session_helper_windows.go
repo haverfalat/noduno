@@ -21,6 +21,22 @@ import (
 	"noduno/internal/transport"
 )
 
+func isCtrlAltDel(key string, mods []string) bool {
+	if key != "Delete" && key != "delete" && key != "Del" && key != "del" {
+		return false
+	}
+	var hasCtrl, hasAlt bool
+	for _, m := range mods {
+		switch m {
+		case "ctrl", "control", "Ctrl", "Control":
+			hasCtrl = true
+		case "alt", "Alt":
+			hasAlt = true
+		}
+	}
+	return hasCtrl && hasAlt
+}
+
 // runSessionHelper runs inside an interactive Windows user session (Session 1+, winsta0\default)
 // and serves desktop/input/clipboard/popup/user-exec requests over authenticated loopback IPC.
 func runSessionHelper(addr string) {
@@ -106,10 +122,20 @@ func runSessionHelper(addr string) {
 		switch req.Op {
 		case "ping":
 			resp.OK = true
+		case "sas":
+			if err := sendWindowsSAS(); err != nil {
+				resp.Error = err.Error()
+			} else {
+				resp.OK = true
+			}
 		case "displays":
+			detach := attachToInputDesktop()
 			resp.Displays = listDisplaysDirect()
+			detach()
 			resp.OK = true
 		case "capture":
+			detach := attachToInputDesktop()
+			defer detach()
 			sc := req.Scale
 			if sc <= 0 {
 				sc = 1.0
@@ -161,6 +187,8 @@ func runSessionHelper(addr string) {
 				}
 			}
 		case "input":
+			detach := attachToInputDesktop()
+			defer detach()
 			if req.ScreenFrame != nil {
 				f := *req.ScreenFrame
 				switch f.Kind {
@@ -169,7 +197,11 @@ func runSessionHelper(addr string) {
 				case "scroll":
 					screenScrollDirect(f.Display, f.X, f.Y, f.DeltaX, f.DeltaY)
 				case "key":
-					screenKeyDirect(f.Action, f.Key, f.Text, f.Modifiers)
+					if isCtrlAltDel(f.Key, f.Modifiers) {
+						_ = sendWindowsSAS()
+					} else {
+						screenKeyDirect(f.Action, f.Key, f.Text, f.Modifiers)
+					}
 				}
 			}
 			resp.OK = true
