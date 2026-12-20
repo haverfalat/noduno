@@ -61,6 +61,24 @@ func (t *gridTapArea) MouseDown(ev *desktop.MouseEvent) {
 
 func (t *gridTapArea) MouseUp(*desktop.MouseEvent) {}
 
+func (t *gridTapArea) Tapped(*fyne.PointEvent) {
+	now := time.Now()
+	if !t.lastDownAt.IsZero() && now.Sub(t.lastDownAt) < 120*time.Millisecond {
+		return
+	}
+	if !t.lastDownAt.IsZero() && now.Sub(t.lastDownAt) < 420*time.Millisecond {
+		t.lastDownAt = time.Time{}
+		if t.onDoubleTap != nil {
+			t.onDoubleTap()
+		}
+		return
+	}
+	t.lastDownAt = now
+	if t.onDown != nil {
+		t.onDown()
+	}
+}
+
 func (t *gridTapArea) Cursor() desktop.Cursor {
 	return desktop.PointerCursor
 }
@@ -85,8 +103,10 @@ func (r *responsiveGridLayout) columns(avail float32) (int, float32, float32) {
 		cols = 1
 	}
 	cw := (avail - pad*float32(cols-1)) / float32(cols)
-	if cw < 160 {
+	if cw < 160 && avail >= 160 {
 		cw = 160
+	} else if avail > 0 && cw > avail {
+		cw = avail
 	}
 	ch := cw*0.56 + 72
 	return cols, cw, ch
@@ -112,7 +132,7 @@ func (r *responsiveGridLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	cols, _, ch := r.columns(r.lastWidth)
 	rows := (len(objects) + cols - 1) / cols
 	totalH := float32(rows)*ch + float32(rows-1)*r.pad
-	return fyne.NewSize(r.minWidth, totalH)
+	return fyne.NewSize(0, totalH)
 }
 
 type deviceGridCard struct {

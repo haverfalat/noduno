@@ -15,10 +15,16 @@ type deviceList struct {
 	*recordList
 	rows     []protocol.Device
 	selected int64
+	compact  bool
 }
 
 func (b *dashboard) computerList() fyne.CanvasObject {
-	d := &deviceList{recordList: newRecordList([]string{"Computer", "Status", "State / Locks", "OS", "Agent", "CPU", "RAM", "Disk", "Group", "Last seen (UTC)"}, "No devices to display")}
+	compact := isNarrowWindow(b.Window)
+	headers := []string{"Computer", "Status", "State / Locks", "OS", "Agent", "CPU", "RAM", "Disk", "Group", "Last seen (UTC)"}
+	if compact {
+		headers = []string{"Computer", "Status", "Group"}
+	}
+	d := &deviceList{recordList: newRecordList(headers, "No devices to display"), compact: compact}
 	b.devices = d
 	d.changed = func(key string) {
 		id, _ := strconv.ParseInt(key, 10, 64)
@@ -224,20 +230,28 @@ func (b *dashboard) deviceRecords(rows []protocol.Device) []record {
 		if rel, ok := b.releaseFor(dev.OS, dev.Arch); ok && rel.Version != "" && dev.Version != rel.Version {
 			verCell = cell{text: ver + " ↑ " + rel.Version, importance: widget.WarningImportance}
 		}
-		result = append(result, record{
-			key: strconv.FormatInt(dev.ID, 10),
-			cells: []cell{
+		cells := []cell{
+			value(dev.Host),
+			connection(dev.Online),
+			deviceStateCell(dev),
+			value(b.devicePlatform(dev)),
+			verCell,
+			value(cpuStr),
+			value(ramStr),
+			value(diskStr),
+			value(dev.Group),
+			value(dev.LastSeen),
+		}
+		if b.devices != nil && b.devices.compact {
+			cells = []cell{
 				value(dev.Host),
 				connection(dev.Online),
-				deviceStateCell(dev),
-				value(b.devicePlatform(dev)),
-				verCell,
-				value(cpuStr),
-				value(ramStr),
-				value(diskStr),
 				value(dev.Group),
-				value(dev.LastSeen),
-			},
+			}
+		}
+		result = append(result, record{
+			key:      strconv.FormatInt(dev.ID, 10),
+			cells:    cells,
 			activate: func() { b.deviceDetails(dev) },
 		})
 	}

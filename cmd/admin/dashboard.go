@@ -57,11 +57,11 @@ func isNarrowWindow(w fyne.Window) bool {
 func fitDialog(dlg dialog.Dialog, parent fyne.Window, w, h float32) {
 	if parent != nil && parent.Canvas() != nil {
 		sz := parent.Canvas().Size()
-		if sz.Width > 80 && w > sz.Width-12 {
-			w = sz.Width - 12
+		if sz.Width > 80 && w > sz.Width-24 {
+			w = sz.Width - 24
 		}
-		if sz.Height > 80 && h > sz.Height-28 {
-			h = sz.Height - 28
+		if sz.Height > 100 && h > sz.Height-64 {
+			h = sz.Height - 64
 		}
 	}
 	dlg.Resize(fyne.NewSize(w, h))

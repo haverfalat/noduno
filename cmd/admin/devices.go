@@ -187,14 +187,23 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 	b.syncBulk = syncBulk
 	b.collabSummary = widget.NewLabel("Fleet state: loading…")
 	b.collabSummary.TextStyle = fyne.TextStyle{Bold: true}
-	rightControls := container.NewHBox(listBtn, gridBtn, gridControls, selAll, invertSel, b.filter)
 	var bar fyne.CanvasObject
-	if browserServer() != "" {
-		bar = container.NewVBox(b.search, container.NewHScroll(rightControls))
+	var collabRow fyne.CanvasObject
+	if isNarrowWindow(b.Window) {
+		b.collabSummary.Wrapping = fyne.TextWrapWord
+		row1 := container.NewGridWithColumns(3, listBtn, gridBtn, b.filter)
+		row2 := container.NewGridWithColumns(2, selAll, invertSel)
+		bar = container.NewVBox(b.search, row1, row2, gridControls)
+		collabRow = b.collabSummary
 	} else {
-		bar = container.NewBorder(nil, nil, nil, rightControls, b.search)
+		rightControls := container.NewHBox(listBtn, gridBtn, gridControls, selAll, invertSel, b.filter)
+		if browserServer() != "" {
+			bar = container.NewVBox(b.search, container.NewHScroll(rightControls))
+		} else {
+			bar = container.NewBorder(nil, nil, nil, rightControls, b.search)
+		}
+		collabRow = container.NewHScroll(container.NewHBox(b.collabSummary, layout.NewSpacer()))
 	}
-	collabRow := container.NewHScroll(container.NewHBox(b.collabSummary, layout.NewSpacer()))
 	top := container.NewVBox(bar, container.NewHScroll(bulkBar), collabRow)
 	return container.NewPadded(container.NewBorder(top, nil, nil, nil, bodyStack))
 }

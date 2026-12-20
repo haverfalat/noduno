@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0b0f17">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Noduno Admin</title>
   <link rel="icon" href="/web/icon.png">
@@ -16,7 +16,9 @@
     html, body {
       position: fixed; left: 0; top: 0; right: 0; bottom: 0;
       width: 100%; height: 100%; height: 100dvh;
-      margin: 0; padding: 0; overflow: hidden;
+      margin: 0; box-sizing: border-box;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      overflow: hidden;
       background: #0b0f17; color: #f8fafc;
       touch-action: none; overscroll-behavior: none;
       -webkit-user-select: none; user-select: none;
