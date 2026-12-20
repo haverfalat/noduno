@@ -57,6 +57,37 @@ func heading(text string) *widget.Label {
 	return widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 }
 
+type maxWidthLayout struct{ maxW float32 }
+
+func (l maxWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+	w := size.Width
+	if l.maxW > 0 && w > l.maxW {
+		w = l.maxW
+	}
+	minH := objects[0].MinSize().Height
+	h := minH
+	if size.Height < h {
+		h = size.Height
+	}
+	x := (size.Width - w) / 2
+	y := (size.Height - h) / 2
+	if y < 0 {
+		y = 0
+	}
+	objects[0].Move(fyne.NewPos(x, y))
+	objects[0].Resize(fyne.NewSize(w, minH))
+}
+
+func (l maxWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	if len(objects) == 0 {
+		return fyne.Size{}
+	}
+	return fyne.NewSize(0, objects[0].MinSize().Height)
+}
+
 func login(w fyne.Window) {
 	prefs := fyne.CurrentApp().Preferences()
 	user, password, server := widget.NewEntry(), widget.NewPasswordEntry(), widget.NewEntry()
@@ -165,7 +196,8 @@ func login(w fyne.Window) {
 	}
 	if origin != "" {
 		panel.Objects = append([]fyne.CanvasObject{heading("Noduno Admin")}, panel.Objects...)
-		w.SetContent(container.NewCenter(container.NewGridWrap(fyne.NewSize(380, panel.MinSize().Height), panel)))
+		padded := container.New(layout.NewCustomPaddedLayout(16, 16, 16, 16), panel)
+		w.SetContent(container.NewVScroll(container.New(maxWidthLayout{maxW: 380}, padded)))
 	} else {
 		w.SetContent(container.New(layout.NewCustomPaddedLayout(18, 18, 24, 24), panel))
 	}

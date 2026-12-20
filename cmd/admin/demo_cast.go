@@ -206,7 +206,7 @@ func (b *dashboard) buildTargetPicker(initial []protocol.Device, onlineOnly bool
 	var groupSelect *widget.Select
 	deviceChecksBox := container.NewVBox()
 	deviceScroll := container.NewVScroll(deviceChecksBox)
-	deviceScroll.SetMinSize(fyne.NewSize(520, 125))
+	deviceScroll.SetMinSize(fyne.NewSize(260, 125))
 
 	resolveTargets := func() []protocol.Device {
 		if modeSelect == nil {

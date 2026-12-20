@@ -293,7 +293,7 @@ func (b *dashboard) portForwardView(w *computerWindow) fyne.CanvasObject {
 			devChecks,
 		)
 		scopeScroll := container.NewVScroll(scopeBox)
-		scopeScroll.SetMinSize(fyne.NewSize(380, 170))
+		scopeScroll.SetMinSize(fyne.NewSize(260, 170))
 
 		items := []*widget.FormItem{
 			widget.NewFormItem("Name", nameE),
