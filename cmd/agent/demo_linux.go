@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -15,9 +16,24 @@ const linuxDemoImagePath = "/tmp/noduno_demo.jpg"
 
 var (
 	demoLinuxMu          sync.Mutex
-	demoLinuxCmd         *exec.Cmd
+	demoLinuxCmds        []*exec.Cmd
 	demoLinuxDisabledIDs []string
+	xrandrGeomRE         = regexp.MustCompile(`connected(?: primary)? (\d+x\d+\+\d+\+\d+)`)
 )
+
+func linuxMonitorGeometries() []string {
+	out, err := exec.Command("xrandr", "--query").Output()
+	if err != nil {
+		return nil
+	}
+	var geoms []string
+	for _, m := range xrandrGeomRE.FindAllStringSubmatch(string(out), -1) {
+		if len(m) == 2 && m[1] != "" {
+			geoms = append(geoms, m[1])
+		}
+	}
+	return geoms
+}
 
 func runDarwinDemoViewer() {}
 
@@ -41,6 +57,18 @@ func startDemoViewer(cfg protocol.DemoConfig) error {
 	}
 
 	if _, err := exec.LookPath("feh"); err == nil {
+		if cfg.Mode == "fullscreen" {
+			geoms := linuxMonitorGeometries()
+			if len(geoms) > 1 {
+				for _, g := range geoms {
+					cmd := exec.Command("feh", "--reload", "0.1", "--auto-zoom", "--scale-down", "-x", "-g", g, linuxDemoImagePath)
+					if err := cmd.Start(); err == nil {
+						demoLinuxCmds = append(demoLinuxCmds, cmd)
+					}
+				}
+				return nil
+			}
+		}
 		args := []string{"--reload", "0.1", "--auto-zoom", "--scale-down"}
 		if cfg.Mode == "fullscreen" {
 			args = append(args, "-F")
@@ -50,7 +78,7 @@ func startDemoViewer(cfg protocol.DemoConfig) error {
 		args = append(args, linuxDemoImagePath)
 		cmd := exec.Command("feh", args...)
 		if err := cmd.Start(); err == nil {
-			demoLinuxCmd = cmd
+			demoLinuxCmds = append(demoLinuxCmds, cmd)
 		}
 	}
 	return nil
@@ -69,15 +97,17 @@ func pushDemoFrame(jpegBytes []byte) error {
 
 func stopDemoViewer() error {
 	demoLinuxMu.Lock()
-	cmd := demoLinuxCmd
+	cmds := demoLinuxCmds
 	ids := demoLinuxDisabledIDs
-	demoLinuxCmd = nil
+	demoLinuxCmds = nil
 	demoLinuxDisabledIDs = nil
 	demoLinuxMu.Unlock()
 
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+	for _, cmd := range cmds {
+		if cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
 	}
 	for _, id := range ids {
 		_ = exec.Command("xinput", "enable", id).Run()

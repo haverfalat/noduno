@@ -27,8 +27,6 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 	preview.ScaleMode = canvas.ImageScaleFastest
 
 	status := widget.NewLabel("Connecting to camera service…")
-	notice := widget.NewLabel("Authorized institutional access, Device user is notified when camera is active.")
-	notice.Importance = widget.WarningImportance
 	deviceInfo := widget.NewLabel("No camera selected")
 
 	var mu sync.Mutex
@@ -186,7 +184,6 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 	})
 
 	toolbar := container.NewVBox(
-		notice,
 		container.NewHScroll(container.NewHBox(camSelect, resSelect, fpsSelect, qualSelect, toggleBtn, refreshBtn, layout.NewSpacer())),
 		deviceInfo,
 	)
@@ -272,7 +269,11 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 						}
 					})
 				case "notice":
-					scope.update(func() { notice.SetText(f.Notice) })
+					scope.update(func() {
+						if f.Notice != "" {
+							status.SetText(f.Notice)
+						}
+					})
 				case "error":
 					scope.update(func() {
 						streaming = false

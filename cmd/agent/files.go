@@ -91,31 +91,64 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 	case "list":
 		path := r.Path
 		if path == "" {
+			var entries []protocol.FileEntry
+			seen := map[string]bool{}
+			normKey := func(p string) string {
+				if runtime.GOOS == "windows" {
+					p = strings.TrimSpace(p)
+					if len(p) == 2 && p[1] == ':' {
+						p += `\`
+					}
+					return strings.ToUpper(filepath.Clean(p))
+				}
+				return filepath.Clean(p)
+			}
+			addEntry := func(name, p string) {
+				if p == "" {
+					return
+				}
+				if runtime.GOOS == "windows" && len(p) == 2 && p[1] == ':' {
+					p += `\`
+					name = p
+				}
+				key := normKey(p)
+				if seen[key] {
+					return
+				}
+				seen[key] = true
+				entries = append(entries, protocol.FileEntry{Name: name, Path: p, Dir: true})
+			}
+
 			home, _ := os.UserHomeDir()
-			entries := []protocol.FileEntry{{Name: "Home", Path: home, Dir: true}}
+			if home != "" {
+				// Skip Windows SYSTEM service pseudo-home (systemprofile).
+				if runtime.GOOS != "windows" || !strings.Contains(strings.ToLower(home), `\config\systemprofile`) {
+					addEntry("Home", home)
+				}
+			}
 			if runtime.GOOS == "windows" {
 				for drive := 'A'; drive <= 'Z'; drive++ {
 					root := fmt.Sprintf("%c:\\", drive)
 					if _, err := os.Stat(root); err == nil {
-						entries = append(entries, protocol.FileEntry{Name: root, Path: root, Dir: true})
+						addEntry(root, root)
 					}
 				}
 			} else {
-				entries = append(entries, protocol.FileEntry{Name: "Filesystem", Path: "/", Dir: true})
+				addEntry("Filesystem", "/")
 			}
 			if volumes, err := disk.Partitions(false); err == nil {
-				seen := map[string]bool{}
-				for _, entry := range entries {
-					seen[entry.Path] = true
-				}
 				for _, volume := range volumes {
-					if !seen[volume.Mountpoint] {
-						seen[volume.Mountpoint] = true
-						entries = append(entries, protocol.FileEntry{Name: volume.Mountpoint, Path: volume.Mountpoint, Dir: true})
+					mp := strings.TrimSpace(volume.Mountpoint)
+					if runtime.GOOS == "windows" && len(mp) == 2 && mp[1] == ':' {
+						mp += `\`
 					}
+					addEntry(mp, mp)
 				}
 			}
 			return conn.WriteJSON(protocol.FilesFrame{Entries: entries, Done: true})
+		}
+		if runtime.GOOS == "windows" && len(path) == 2 && path[1] == ':' {
+			path += `\`
 		}
 		dir, err := os.Open(path)
 		if err != nil {

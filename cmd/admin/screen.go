@@ -396,11 +396,22 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 		send(protocol.ScreenFrame{Kind: "key", Action: action, Key: string(key), Modifiers: mods})
 	}
 
+	formatDisplayLabel := func(idx int, disp protocol.Display) string {
+		name := strings.TrimSpace(disp.Name)
+		if name == "" || strings.HasPrefix(name, `\\.\DISPLAY`) {
+			name = fmt.Sprintf("Display %d", idx+1)
+		}
+		if disp.Primary {
+			return fmt.Sprintf("%s · Primary (%dx%d)", name, disp.Width, disp.Height)
+		}
+		return fmt.Sprintf("%s (%dx%d)", name, disp.Width, disp.Height)
+	}
+
 	displaySelect := widget.NewSelect([]string{"Primary"}, func(val string) {
-		for _, disp := range displays {
-			label := fmt.Sprintf("%s (%dx%d)", disp.Name, disp.Width, disp.Height)
-			if label == val {
+		for idx, disp := range displays {
+			if formatDisplayLabel(idx, disp) == val {
 				selectedDisplay = disp.ID
+				layoutVal = "single"
 				sendConfig()
 				return
 			}
@@ -450,16 +461,21 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 		switch val {
 		case "Side-by-side (All)":
 			layoutVal = "side_by_side"
+			displaySelect.Disable()
 		case "Stacked (All)":
 			layoutVal = "stacked"
+			displaySelect.Disable()
 		case "Grid (All)":
 			layoutVal = "grid"
+			displaySelect.Disable()
 		default:
 			layoutVal = "single"
+			displaySelect.Enable()
 		}
 		sendConfig()
 	})
 	layoutSelect.SetSelected("Single display")
+	layoutSelect.Hide() // shown only when the device reports multiple displays
 
 	presetSelect := widget.NewSelect([]string{"Balanced", "Ultra 60 FPS", "Crisp 60 FPS", "High quality", "Low bandwidth", "Maximum quality (PNG)"}, func(val string) {
 		userChangedFPS = true
@@ -747,11 +763,18 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 				case "displays":
 					scope.update(func() {
 						displays = f.Displays
+						if len(displays) > 1 {
+							layoutSelect.Show()
+						} else {
+							layoutSelect.Hide()
+							layoutVal = "single"
+							displaySelect.Enable()
+						}
 						selectedDisplay = f.Display
 						opts := make([]string, 0, len(displays))
 						cur := ""
-						for _, disp := range displays {
-							label := fmt.Sprintf("%s (%dx%d)", disp.Name, disp.Width, disp.Height)
+						for idx, disp := range displays {
+							label := formatDisplayLabel(idx, disp)
 							opts = append(opts, label)
 							if disp.ID == selectedDisplay {
 								cur = label

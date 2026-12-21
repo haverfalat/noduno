@@ -125,7 +125,21 @@ type dxgiCapturer struct {
 	lastScaleH int
 }
 
-var globalDXGI dxgiCapturer
+var (
+	globalDXGIMu sync.Mutex
+	globalDXGIs  = map[winRect]*dxgiCapturer{}
+)
+
+func getDXGICapturer(target winRect) *dxgiCapturer {
+	globalDXGIMu.Lock()
+	defer globalDXGIMu.Unlock()
+	if d, ok := globalDXGIs[target]; ok {
+		return d
+	}
+	d := &dxgiCapturer{displayKey: target}
+	globalDXGIs[target] = d
+	return d
+}
 
 func (d *dxgiCapturer) resetLocked() {
 	comRelease(&d.staging)
@@ -238,8 +252,9 @@ func (d *dxgiCapturer) initForRectLocked(target winRect) error {
 }
 
 // captureDXGI captures a display directly from the Windows GPU Desktop Duplication API in <2ms.
+// Uses one persistent DXGI capturer per monitor so multi-monitor compositing and switching never thrash or flash.
 func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
-	d := &globalDXGI
+	d := getDXGICapturer(target)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -365,16 +380,23 @@ func (d *dxgiCapturer) mapStagingLocked(scale float64) (*image.RGBA, error) {
 	src := unsafe.Slice((*byte)(unsafe.Pointer(mapped.PData)), d.srcH*pitch)
 	dstW := max(1, int(float64(d.srcW)*scale))
 	dstH := max(1, int(float64(d.srcH)*scale))
-	img := scaleBGRAToRGBA(src, pitch, d.srcW, d.srcH, dstW, dstH)
-	d.lastScaled = img
-	d.lastScaleW = dstW
-	d.lastScaleH = dstH
-	return img, nil
+	if d.lastScaled == nil || d.lastScaleW != dstW || d.lastScaleH != dstH {
+		d.lastScaled = image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+		d.lastScaleW = dstW
+		d.lastScaleH = dstH
+	}
+	scaleBGRAToRGBAInto(d.lastScaled, src, pitch, d.srcW, d.srcH, dstW, dstH)
+	return d.lastScaled, nil
 }
 
 // scaleBGRAToRGBA converts BGRA rows in cached RAM to *image.RGBA, downscaling in a single pass when dst < src.
 func scaleBGRAToRGBA(src []byte, srcPitch, srcW, srcH, dstW, dstH int) *image.RGBA {
 	img := nextWinCapRGBA(dstW, dstH)
+	scaleBGRAToRGBAInto(img, src, srcPitch, srcW, srcH, dstW, dstH)
+	return img
+}
+
+func scaleBGRAToRGBAInto(img *image.RGBA, src []byte, srcPitch, srcW, srcH, dstW, dstH int) {
 	if dstW == srcW && dstH == srcH {
 		rowBytes := dstW * 4
 		for y := 0; y < dstH; y++ {
@@ -393,7 +415,7 @@ func scaleBGRAToRGBA(src []byte, srcPitch, srcW, srcH, dstW, dstH int) *image.RG
 				dRow[i+3] = 255
 			}
 		}
-		return img
+		return
 	}
 
 	// Fast single-pass fixed-point 16.16 downscaler in cached system RAM (<0.8 ms for 1080p -> 75%).
@@ -414,5 +436,4 @@ func scaleBGRAToRGBA(src []byte, srcPitch, srcW, srcH, dstW, dstH int) *image.RG
 			fx += stepX
 		}
 	}
-	return img
 }

@@ -10,7 +10,7 @@ package main
 #import <CoreGraphics/CoreGraphics.h>
 #import <stdlib.h>
 
-static NSImageView *nodunoDemoImageView = nil;
+static NSMutableArray<NSImageView *> *nodunoDemoImageViews = nil;
 
 static CGEventRef nodunoDemoTapCB(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
 	if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
@@ -29,38 +29,31 @@ static void nodunoStartDarwinDemoViewer(int fullscreen, const char *titleUtf8) {
 		[app setActivationPolicy:NSApplicationActivationPolicyAccessory];
 
 		NSString *title = (titleUtf8 && titleUtf8[0]) ? [NSString stringWithUTF8String:titleUtf8] : @"Remote";
-		NSScreen *scr = [NSScreen mainScreen];
-		NSRect frame = scr ? [scr frame] : NSMakeRect(0, 0, 1280, 720);
+		nodunoDemoImageViews = [NSMutableArray array];
+		NSMutableArray<NSWindow *> *wins = [NSMutableArray array];
 
-		NSWindow *w;
 		if (fullscreen) {
-			w = [[NSWindow alloc] initWithContentRect:frame
-											styleMask:NSWindowStyleMaskBorderless
-											  backing:NSBackingStoreBuffered
-												defer:NO];
-			[w setLevel:CGShieldingWindowLevel()];
-			[w setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary];
-		} else {
-			NSRect winRect = NSMakeRect(frame.origin.x + 120, frame.origin.y + 120, 960, 560);
-			w = [[NSWindow alloc] initWithContentRect:winRect
-											styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable)
-											  backing:NSBackingStoreBuffered
-												defer:NO];
-			[w setLevel:NSFloatingWindowLevel];
-			[w setTitle:title];
-		}
-		[w setBackgroundColor:[NSColor blackColor]];
-		[w setOpaque:YES];
+			for (NSScreen *scr in [NSScreen screens]) {
+				NSRect frame = [scr frame];
+				NSWindow *w = [[NSWindow alloc] initWithContentRect:frame
+														  styleMask:NSWindowStyleMaskBorderless
+															backing:NSBackingStoreBuffered
+															  defer:NO];
+				[w setLevel:CGShieldingWindowLevel()];
+				[w setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary];
+				[w setBackgroundColor:[NSColor blackColor]];
+				[w setOpaque:YES];
 
-		NSView *cv = [w contentView];
-		NSImageView *iv = [[NSImageView alloc] initWithFrame:[cv bounds]];
-		[iv setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
-		[iv setImageScaling:NSImageScaleProportionallyUpOrDown];
-		[cv addSubview:iv];
-		nodunoDemoImageView = iv;
+				NSView *cv = [w contentView];
+				NSImageView *iv = [[NSImageView alloc] initWithFrame:[cv bounds]];
+				[iv setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+				[iv setImageScaling:NSImageScaleProportionallyUpOrDown];
+				[cv addSubview:iv];
+				[nodunoDemoImageViews addObject:iv];
 
-		[w orderFrontRegardless];
-		if (fullscreen) {
+				[w orderFrontRegardless];
+				[wins addObject:w];
+			}
 			[app activateIgnoringOtherApps:YES];
 			CFMachPortRef tap = CGEventTapCreate(
 				kCGHIDEventTap,
@@ -76,6 +69,28 @@ static void nodunoStartDarwinDemoViewer(int fullscreen, const char *titleUtf8) {
 				CGEventTapEnable(tap, true);
 				CFRelease(src);
 			}
+		} else {
+			NSScreen *scr = [NSScreen mainScreen];
+			NSRect frame = scr ? [scr frame] : NSMakeRect(0, 0, 1280, 720);
+			NSRect winRect = NSMakeRect(frame.origin.x + 120, frame.origin.y + 120, 960, 560);
+			NSWindow *w = [[NSWindow alloc] initWithContentRect:winRect
+													  styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable)
+														backing:NSBackingStoreBuffered
+														  defer:NO];
+			[w setLevel:NSFloatingWindowLevel];
+			[w setTitle:title];
+			[w setBackgroundColor:[NSColor blackColor]];
+			[w setOpaque:YES];
+
+			NSView *cv = [w contentView];
+			NSImageView *iv = [[NSImageView alloc] initWithFrame:[cv bounds]];
+			[iv setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
+			[iv setImageScaling:NSImageScaleProportionallyUpOrDown];
+			[cv addSubview:iv];
+			[nodunoDemoImageViews addObject:iv];
+
+			[w orderFrontRegardless];
+			[wins addObject:w];
 		}
 		[app run];
 	}
@@ -85,10 +100,12 @@ static void nodunoUpdateDarwinDemoFrame(const void *bytes, int length) {
 	if (!bytes || length <= 0) return;
 	NSData *data = [NSData dataWithBytes:bytes length:(NSUInteger)length];
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (nodunoDemoImageView) {
+		if (nodunoDemoImageViews && [nodunoDemoImageViews count] > 0) {
 			NSImage *img = [[NSImage alloc] initWithData:data];
 			if (img) {
-				[nodunoDemoImageView setImage:img];
+				for (NSImageView *iv in nodunoDemoImageViews) {
+					[iv setImage:img];
+				}
 			}
 		}
 	});

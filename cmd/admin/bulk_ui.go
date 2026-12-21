@@ -407,6 +407,9 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	demoBtn := widget.NewButtonWithIcon("Cast Screen", theme.MediaPlayIcon(), func() {
 		b.openDemoCastDialog(b.Window, b.targetDevices())
 	})
+	websitesBtn := widget.NewButtonWithIcon("Websites", theme.SearchIcon(), func() {
+		b.showWebsitesFor(b.Window, b.targetDevices())
+	})
 	var clearBtn *widget.Button
 	clearBtn = widget.NewButtonWithIcon("Clear", theme.CancelIcon(), func() {
 		if b.devices != nil {
@@ -422,6 +425,7 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	clearBtn.Hide()
 	bar.Add(lockBtn)
 	bar.Add(demoBtn)
+	bar.Add(websitesBtn)
 	bar.Add(clearBtn)
 
 	syncBar := func() {

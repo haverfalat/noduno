@@ -266,13 +266,9 @@ func (b *dashboard) setDevices(rows []protocol.Device) {
 		b.syncBulk()
 	}
 	if b.collabSummary != nil {
-		var onlineN, castN, netN, lockN, inputN, blackN int
+		var castN, netN, lockN, inputN, blackN int
 		for _, d := range rows {
-			if !d.Online {
-				continue
-			}
-			onlineN++
-			if d.Report == nil {
+			if !d.Online || d.Report == nil {
 				continue
 			}
 			if d.Report.DemoActive {
@@ -293,9 +289,28 @@ func (b *dashboard) setDevices(rows []protocol.Device) {
 				}
 			}
 		}
-		b.collabSummary.SetText(fmt.Sprintf(
-			"Listed: %d (%d online)  ·  Casting: %d  ·  Net Off: %d  ·  Screen Locked: %d  ·  Input Off: %d  ·  Blackout: %d",
-			len(rows), onlineN, castN, netN, lockN, inputN, blackN,
-		))
+		var parts []string
+		if castN > 0 {
+			parts = append(parts, fmt.Sprintf("%d casting", castN))
+		}
+		if netN > 0 {
+			parts = append(parts, fmt.Sprintf("%d net off", netN))
+		}
+		if lockN > 0 {
+			parts = append(parts, fmt.Sprintf("%d locked", lockN))
+		}
+		if inputN > 0 {
+			parts = append(parts, fmt.Sprintf("%d input off", inputN))
+		}
+		if blackN > 0 {
+			parts = append(parts, fmt.Sprintf("%d blackout", blackN))
+		}
+		if len(parts) == 0 {
+			b.collabSummary.SetText("")
+			b.collabSummary.Hide()
+		} else {
+			b.collabSummary.SetText("Active: " + strings.Join(parts, " · "))
+			b.collabSummary.Show()
+		}
 	}
 }

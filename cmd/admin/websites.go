@@ -14,6 +14,15 @@ import (
 )
 
 func (b *dashboard) showWebsites(parent fyne.Window) {
+	b.showWebsitesFor(parent, b.targetDevices())
+}
+
+func (b *dashboard) showWebsitesFor(parent fyne.Window, initial []protocol.Device) {
+	if parent == nil {
+		parent = b.Window
+	}
+	targetUI, resolveTargets := b.buildTargetPicker(initial, true)
+
 	name, address := widget.NewEntry(), widget.NewEntry()
 	address.SetPlaceHolder("https://")
 	var presets []protocol.UserPreset
@@ -73,7 +82,7 @@ func (b *dashboard) showWebsites(parent fyne.Window) {
 			}
 		}, parent)
 	}
-	open := widget.NewButton("Open website", func() {
+	open := widget.NewButton("Open locally", func() {
 		u, err := protocol.WebsiteURL(address.Text)
 		if err == nil {
 			err = openWebsite(u)
@@ -82,49 +91,63 @@ func (b *dashboard) showWebsites(parent fyne.Window) {
 			dialog.ShowError(err, parent)
 		}
 	})
-	open.Importance = widget.HighImportance
-	device, hasDevice := b.selected()
-	send := widget.NewButton("Send link to device", func() {
+	send := widget.NewButton("Send link to targets", func() {
 		u, err := protocol.WebsiteURL(address.Text)
 		if err != nil {
 			dialog.ShowError(err, parent)
 			return
 		}
-		sendWebsite := func(ok bool) {
+		var targets []protocol.Device
+		for _, d := range resolveTargets() {
+			if d.Online && b.available(d, "sysmgmt") && b.canManageDevice(d) {
+				targets = append(targets, d)
+			}
+		}
+		if len(targets) == 0 {
+			dialog.ShowInformation("No eligible targets", "Select at least one online device that supports system popups.", parent)
+			return
+		}
+		prompt := fmt.Sprintf("Show this website link on %d device(s)?", len(targets))
+		if len(targets) == 1 {
+			prompt = "Show this website link on " + targets[0].Host + "?"
+		}
+		dialog.ShowConfirm("Send website", prompt, func(ok bool) {
 			if !ok {
 				return
 			}
-			status.SetText("Waiting for " + device.Host)
+			status.SetText(fmt.Sprintf("Sending to %d device(s)...", len(targets)))
 			go func() {
-				resp, err := b.sysMgmtCallTimeout(device.ID, protocol.SysMgmtFrame{
-					Op: "ui.popup",
-					Popup: &protocol.PopupRequest{
-						Title: "Open website", Message: "Your administrator sent a link to " + u.Host + ".",
-						LinkText: "Open website", LinkURL: u.String(), Buttons: []string{"Dismiss"}, TimeoutSec: 60,
-					},
-				}, 75*time.Second)
-				fyne.Do(func() {
-					switch {
-					case err != nil:
-						status.SetText(err.Error())
-					case resp.PopupRes != nil && resp.PopupRes.OpenedLink:
-						status.SetText("The device user opened the website.")
-					default:
-						status.SetText("The device user did not open the website.")
+				var sent, opened, failed int
+				for _, dev := range targets {
+					resp, err := b.sysMgmtCallTimeout(dev.ID, protocol.SysMgmtFrame{
+						Op: "ui.popup",
+						Popup: &protocol.PopupRequest{
+							Title: "Open website", Message: "Your administrator sent a link to " + u.Host + ".",
+							LinkText: "Open website", LinkURL: u.String(), Buttons: []string{"Dismiss"}, TimeoutSec: 60,
+						},
+					}, 75*time.Second)
+					if err != nil {
+						failed++
+						continue
 					}
+					sent++
+					if resp.PopupRes != nil && resp.PopupRes.OpenedLink {
+						opened++
+					}
+				}
+				fyne.Do(func() {
+					status.SetText(fmt.Sprintf("Done: %d sent, %d opened, %d failed.", sent, opened, failed))
 				})
 			}()
-		}
-		dialog.ShowConfirm("Send website", "Show this website link on "+device.Host+"?", sendWebsite, parent)
+		}, parent)
 	})
-	if !hasDevice || !device.Online || !b.available(device, "sysmgmt") || !b.canManageDevice(device) {
-		send.Disable()
-	}
+	send.Importance = widget.HighImportance
 	form := widget.NewForm(widget.NewFormItem("Preset name", name), widget.NewFormItem("Website address", address))
-	buttons := container.NewHBox(open, save, remove, send)
-	body := container.NewBorder(form, container.NewVBox(container.NewHScroll(buttons), status), nil, nil, list)
+	topSection := container.NewVBox(targetUI, widget.NewSeparator(), form)
+	buttons := container.NewHBox(send, open, save, remove)
+	body := container.NewBorder(topSection, container.NewVBox(container.NewHScroll(buttons), status), nil, nil, list)
 	view := dialog.NewCustom("Websites", "Close", body, parent)
-	view.Resize(fyne.NewSize(640, 380))
+	fitDialog(view, parent, 680, 560)
 	refresh()
 	view.Show()
 }

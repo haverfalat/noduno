@@ -30,6 +30,9 @@ android {
         versionName = nodunoVersion
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
     buildTypes {
         release {
             isMinifyEnabled = false

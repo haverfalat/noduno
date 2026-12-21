@@ -210,6 +210,17 @@ class NodunoAgentService : Service() {
                 delay(3_000)
             }
         }
+        // 4. Automatic APK update check loop (20s after start, then every 15m)
+        scope.launch {
+            delay(20_000)
+            while (isActive) {
+                try {
+                    checkForAndroidUpdate()
+                } catch (_: Throwable) {
+                }
+                delay(15 * 60_000L)
+            }
+        }
         // 3. Store-and-forward activity event collector & spool flusher (every 5s)
         scope.launch {
             var prevIPs = ""
@@ -1488,6 +1499,113 @@ class NodunoAgentService : Service() {
         } finally {
             rec.stop()
             rec.release()
+        }
+    }
+
+    @Volatile
+    private var lastNotifiedUpdateVersion: String = ""
+
+    private fun checkForAndroidUpdate() {
+        val server = NodunoPrefs.server(this).trimEnd('/')
+        if (server.isEmpty()) return
+        val arch = if (Build.SUPPORTED_ABIS.any { it.contains("arm64") }) "arm64" else "amd64"
+        val manifestReq = Request.Builder()
+            .url("$server/agent/update/android/$arch")
+            .get()
+            .build()
+        val manifestBody = http.newCall(manifestReq).execute().use { resp ->
+            if (!resp.isSuccessful) return
+            resp.body?.string() ?: return
+        }
+        val obj = JSONObject(manifestBody)
+        val remoteVer = (obj.optString("Version").ifBlank { obj.optString("version") }).trim()
+        val expectedSha = (obj.optString("SHA256").ifBlank { obj.optString("sha256") }).trim().lowercase()
+        val relPath = (obj.optString("Path").ifBlank { obj.optString("path") }).trim()
+        if (remoteVer.isEmpty() || relPath.isEmpty()) return
+        if (remoteVer.removePrefix("v") == BuildConfig.VERSION_NAME.removePrefix("v")) return
+        if (remoteVer == lastNotifiedUpdateVersion) return
+
+        val dlReq = Request.Builder()
+            .url(if (relPath.startsWith("http")) relPath else "$server$relPath")
+            .get()
+            .build()
+        val apkFile = File(cacheDir, "noduno-update.apk")
+        http.newCall(dlReq).execute().use { resp ->
+            if (!resp.isSuccessful) return
+            val stream = resp.body?.byteStream() ?: return
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            FileOutputStream(apkFile).use { out ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = stream.read(buf)
+                    if (n <= 0) break
+                    digest.update(buf, 0, n)
+                    out.write(buf, 0, n)
+                }
+            }
+            if (expectedSha.isNotEmpty()) {
+                val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actualSha != expectedSha) {
+                    apkFile.delete()
+                    return
+                }
+            }
+        }
+        lastNotifiedUpdateVersion = remoteVer
+
+        // Silent install if Device Owner, otherwise post a one-tap update notification.
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+        if (dpm.isDeviceOwnerApp(packageName)) {
+            installApkSilently(apkFile)
+            return
+        }
+
+        val apkUri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val pi = android.app.PendingIntent.getActivity(
+            this,
+            9002,
+            installIntent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        val nm = getSystemService(NotificationManager::class.java)
+        val chan = "noduno_updates"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(chan) == null) {
+            nm.createNotificationChannel(NotificationChannel(chan, "Noduno Updates", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val notif = NotificationCompat.Builder(this, chan)
+            .setSmallIcon(R.drawable.ic_noduno)
+            .setContentTitle("Noduno Agent update ready (v$remoteVer)")
+            .setContentText("Tap to install the latest version.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(9002, notif)
+    }
+
+    private fun installApkSilently(apkFile: File) {
+        val pi = packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(
+            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+        )
+        val sessionId = pi.createSession(params)
+        pi.openSession(sessionId).use { session ->
+            session.openWrite("noduno-update.apk", 0, apkFile.length()).use { out ->
+                apkFile.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val intent = Intent(this, BootReceiver::class.java)
+            val pending = android.app.PendingIntent.getBroadcast(
+                this,
+                sessionId,
+                intent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            session.commit(pending.intentSender)
         }
     }
 }

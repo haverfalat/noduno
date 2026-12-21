@@ -1,11 +1,12 @@
 package main
 
 import (
+	"strings"
+
 	"noduno/internal/protocol"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -183,36 +184,64 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 	}
 	setViewMode(savedView)
 
+	stateOptions := []string{
+		"All states",
+		"Online",
+		"Offline",
+		"Restricted / Locked",
+		"Casting",
+		"Windows",
+		"macOS",
+		"Linux",
+		"Android",
+	}
+	b.stateFilter = widget.NewSelect(stateOptions, func(val string) {
+		if fyne.CurrentApp() != nil {
+			fyne.CurrentApp().Preferences().SetString("noduno.devices.stateFilter", val)
+		}
+		b.updateDevices()
+	})
+	savedState := "All states"
+	if fyne.CurrentApp() != nil {
+		savedState = fyne.CurrentApp().Preferences().StringWithFallback("noduno.devices.stateFilter", "All states")
+	}
+	b.stateFilter.SetSelected(savedState)
+
 	bulkBar, syncBulk := b.buildBulkToolbar()
 	b.syncBulk = syncBulk
-	b.collabSummary = widget.NewLabel("Fleet state: loading…")
-	b.collabSummary.TextStyle = fyne.TextStyle{Bold: true}
+	b.collabSummary = widget.NewLabel("")
+	b.collabSummary.Hide()
 	var bar fyne.CanvasObject
-	var collabRow fyne.CanvasObject
 	if isNarrowWindow(b.Window) {
 		b.collabSummary.Wrapping = fyne.TextWrapWord
-		row1 := container.NewGridWithColumns(3, listBtn, gridBtn, b.filter)
-		row2 := container.NewGridWithColumns(2, selAll, invertSel)
-		bar = container.NewVBox(b.search, row1, row2, gridControls)
-		collabRow = b.collabSummary
+		row1 := container.NewGridWithColumns(2, listBtn, gridBtn)
+		row2 := container.NewGridWithColumns(2, b.stateFilter, b.filter)
+		row3 := container.NewGridWithColumns(2, selAll, invertSel)
+		bar = container.NewVBox(b.search, row1, row2, row3, gridControls)
 	} else {
-		rightControls := container.NewHBox(listBtn, gridBtn, gridControls, selAll, invertSel, b.filter)
+		rightControls := container.NewHBox(listBtn, gridBtn, gridControls, selAll, invertSel, b.stateFilter, b.filter)
 		if browserServer() != "" {
 			bar = container.NewVBox(b.search, container.NewHScroll(rightControls))
 		} else {
 			bar = container.NewBorder(nil, nil, nil, rightControls, b.search)
 		}
-		collabRow = container.NewHScroll(container.NewHBox(b.collabSummary, layout.NewSpacer()))
 	}
-	top := container.NewVBox(bar, container.NewHScroll(bulkBar), collabRow)
+	top := container.NewVBox(bar, container.NewHScroll(bulkBar), b.collabSummary)
 	return container.NewPadded(container.NewBorder(top, nil, nil, nil, bodyStack))
 }
 
 func (b *dashboard) updateDevices() {
 	query := b.search.Text
+	state := "All states"
+	if b.stateFilter != nil && b.stateFilter.Selected != "" {
+		state = b.stateFilter.Selected
+	}
 	var rows []protocol.Device
 	for _, d := range b.data.Devices {
 		if b.filter.Selected != allGroups && b.filter.Selected != d.Group {
+			continue
+		}
+		if !matchesStateFilter(d, state) {
 			continue
 		}
 		if !matches(query, d.Host, d.Username, d.OS, b.devicePlatform(d), d.Group, d.IP) {
@@ -221,6 +250,35 @@ func (b *dashboard) updateDevices() {
 		rows = append(rows, d)
 	}
 	b.setDevices(rows)
+}
+
+func matchesStateFilter(d protocol.Device, state string) bool {
+	switch state {
+	case "", "All states":
+		return true
+	case "Online":
+		return d.Online
+	case "Offline":
+		return !d.Online
+	case "Restricted / Locked":
+		if d.Report == nil || d.Report.LockState == nil {
+			return false
+		}
+		ls := d.Report.LockState
+		return ls.InternetDisabled || ls.ScreenLocked || ls.InputLocked || ls.MonitorOff
+	case "Casting":
+		return d.Report != nil && d.Report.DemoActive
+	case "Windows":
+		return strings.EqualFold(d.OS, "windows")
+	case "macOS":
+		return strings.EqualFold(d.OS, "darwin")
+	case "Linux":
+		return strings.EqualFold(d.OS, "linux")
+	case "Android":
+		return strings.EqualFold(d.OS, "android")
+	default:
+		return true
+	}
 }
 
 func (b *dashboard) canManage(group string) bool {

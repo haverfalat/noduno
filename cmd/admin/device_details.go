@@ -324,6 +324,9 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	btnDemo := widget.NewButtonWithIcon("Cast Screen", theme.MediaPlayIcon(), func() {
 		b.openDemoCastDialog(w, []protocol.Device{d})
 	})
+	btnWebsites := widget.NewButtonWithIcon("Websites", theme.SearchIcon(), func() {
+		b.showWebsitesFor(w, []protocol.Device{d})
+	})
 
 	btnRestartAgent := widget.NewButtonWithIcon("Restart Agent", theme.ViewRefreshIcon(), func() { powerAction("Restart Agent", "agent.restart", "") })
 	btnSleep := widget.NewButtonWithIcon("Sleep", theme.MediaPauseIcon(), func() { powerAction("Sleep", "power.action", "sleep") })
@@ -338,6 +341,7 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 		btnCam.Disable()
 		btnLock.Disable()
 		btnDemo.Disable()
+		btnWebsites.Disable()
 		btnRestartAgent.Disable()
 		btnSleep.Disable()
 		btnReboot.Disable()
@@ -345,7 +349,7 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	}
 
 	actionCard := widget.NewCard("Quick Access & Power Controls", "", container.NewVBox(
-		container.NewHScroll(container.NewHBox(btnScreen, btnTerm, btnFiles, btnCam, btnAudio, btnLock, btnDemo, layout.NewSpacer(), btnRestartAgent, btnSleep, btnReboot, btnShutdown)),
+		container.NewHScroll(container.NewHBox(btnScreen, btnTerm, btnFiles, btnCam, btnAudio, btnLock, btnDemo, btnWebsites, layout.NewSpacer(), btnRestartAgent, btnSleep, btnReboot, btnShutdown)),
 	))
 
 	topSection := container.NewVBox(container.NewHScroll(chips), actionCard)

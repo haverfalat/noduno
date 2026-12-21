@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,10 @@ var healthPath string
 var presenceHealthy atomic.Bool
 
 func main() {
+	// Keep resident memory footprint low across supervisor, worker, and session helper.
+	debug.SetGCPercent(50)
+	debug.SetMemoryLimit(96 << 20)
+
 	server := flag.String("server", client.Local, "Noduno API URL")
 	once := flag.Bool("once", false, "report once and exit")
 	install := flag.Bool("install", false, "install the system service")

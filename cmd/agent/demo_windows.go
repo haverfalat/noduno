@@ -60,37 +60,41 @@ func stopDemoViewer() error {
 
 // --- Session 1+ Interactive Demo Viewer ---
 
+type demoBackBuf struct {
+	dc  uintptr
+	bmp uintptr
+	w   int32
+	h   int32
+}
+
 var (
-	pStretchDIBits      = lockG32.NewProc("StretchDIBits")
-	pSetStretchBltMode  = lockG32.NewProc("SetStretchBltMode")
-	pDemoCreateCompatDC = lockG32.NewProc("CreateCompatibleDC")
+	pStretchDIBits       = lockG32.NewProc("StretchDIBits")
+	pSetStretchBltMode   = lockG32.NewProc("SetStretchBltMode")
+	pDemoCreateCompatDC  = lockG32.NewProc("CreateCompatibleDC")
 	pDemoCreateCompatBmp = lockG32.NewProc("CreateCompatibleBitmap")
-	pDemoDeleteDC       = lockG32.NewProc("DeleteDC")
-	pDemoBitBlt         = lockG32.NewProc("BitBlt")
-	pGetClientRect      = lockU32.NewProc("GetClientRect")
-	pDemoGetWindowRect  = lockU32.NewProc("GetWindowRect")
-	pKillTimer          = lockU32.NewProc("KillTimer")
-	demoClassName, _    = syscall.UTF16PtrFromString("NodunoDemoViewerClass")
-	demoClassOnce       sync.Once
-	demoMu              sync.Mutex
-	demoThreadID        uint32
-	demoRunning         bool
-	demoHWND            uintptr
-	demoActive          bool
-	demoMode            string
-	demoTitle           string
-	demoKbdHook         uintptr
-	demoMouseHook       uintptr
-	demoFrameW          int
-	demoFrameH          int
-	demoFrameBGRA       []byte // top-down BGRA (rendered with negative biHeight)
-	demoBackDC          uintptr
-	demoBackBmp         uintptr
-	demoBackW           int32
-	demoBackH           int32
-	demoLastRect        winRECT
-	demoDecodeOnce      sync.Once
-	demoDecodeCh        = make(chan []byte, 1)
+	pDemoDeleteDC        = lockG32.NewProc("DeleteDC")
+	pDemoBitBlt          = lockG32.NewProc("BitBlt")
+	pGetClientRect       = lockU32.NewProc("GetClientRect")
+	pDemoGetWindowRect   = lockU32.NewProc("GetWindowRect")
+	pKillTimer           = lockU32.NewProc("KillTimer")
+	demoClassName, _     = syscall.UTF16PtrFromString("NodunoDemoViewerClass")
+	demoClassOnce        sync.Once
+	demoMu               sync.Mutex
+	demoThreadID         uint32
+	demoRunning          bool
+	demoHWNDs            []uintptr
+	demoWindowRects      = map[uintptr]winRECT{}
+	demoBackBufs         = map[uintptr]*demoBackBuf{}
+	demoActive           bool
+	demoMode             string
+	demoTitle            string
+	demoKbdHook          uintptr
+	demoMouseHook        uintptr
+	demoFrameW           int
+	demoFrameH           int
+	demoFrameBGRA        []byte // top-down BGRA (rendered with negative biHeight)
+	demoDecodeOnce       sync.Once
+	demoDecodeCh         = make(chan []byte, 1)
 )
 
 const (
@@ -129,23 +133,17 @@ var demoWndProcCB = syscall.NewCallback(func(hwnd uintptr, msg uint32, wParam, l
 	case 0x0113: // WM_TIMER watchdog
 		demoMu.Lock()
 		fs := demoActive && demoMode == "fullscreen"
+		r, hasRect := demoWindowRects[hwnd]
 		demoMu.Unlock()
 		if fs {
-			vx, _, _ := pGetSystemMetrics.Call(76)
-			vy, _, _ := pGetSystemMetrics.Call(77)
-			vw, _, _ := pGetSystemMetrics.Call(78)
-			vh, _, _ := pGetSystemMetrics.Call(79)
-			if vw > 0 && vh > 0 {
+			if hasRect && (r.Right-r.Left) > 0 && (r.Bottom-r.Top) > 0 {
 				var cur winRECT
 				pDemoGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&cur)))
-				if cur.Left != int32(vx) || cur.Top != int32(vy) || (cur.Right-cur.Left) != int32(vw) || (cur.Bottom-cur.Top) != int32(vh) {
-					pSetWindowPos.Call(hwnd, ^uintptr(0), vx, vy, vw, vh, 0x0010|0x0008) // SWP_NOACTIVATE | SWP_NOREDRAW
+				if cur.Left != r.Left || cur.Top != r.Top || (cur.Right-cur.Left) != (r.Right-r.Left) || (cur.Bottom-cur.Top) != (r.Bottom-r.Top) {
+					pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x0010|0x0008) // SWP_NOACTIVATE | SWP_NOREDRAW
 				}
 			}
-			fg, _, _ := pGetForegroundWindow.Call()
-			if fg != hwnd {
-				pSetForegroundWindow.Call(hwnd)
-			}
+			pSetWindowPos.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, 0x0001|0x0002|0x0010) // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
 		}
 		return 0
 	case 0x0010: // WM_CLOSE
@@ -176,22 +174,27 @@ func paintDemoFrame(hwnd, hdc uintptr) {
 	pix := demoFrameBGRA
 	demoMu.Unlock()
 
-	// Reuse a cached offscreen compatible DC/bitmap so frames never flash or reallocate GDI objects.
-	if demoBackDC == 0 {
-		demoBackDC, _, _ = pDemoCreateCompatDC.Call(hdc)
+	// Reuse a per-window offscreen compatible DC/bitmap so multi-monitor cloning never flashes or reallocates.
+	bb := demoBackBufs[hwnd]
+	if bb == nil {
+		bb = &demoBackBuf{}
+		demoBackBufs[hwnd] = bb
 	}
-	if demoBackDC != 0 && (demoBackBmp == 0 || demoBackW != cw || demoBackH != ch) {
-		if demoBackBmp != 0 {
-			pDeleteObject.Call(demoBackBmp)
-			demoBackBmp = 0
+	if bb.dc == 0 {
+		bb.dc, _, _ = pDemoCreateCompatDC.Call(hdc)
+	}
+	if bb.dc != 0 && (bb.bmp == 0 || bb.w != cw || bb.h != ch) {
+		if bb.bmp != 0 {
+			pDeleteObject.Call(bb.bmp)
+			bb.bmp = 0
 		}
-		demoBackBmp, _, _ = pDemoCreateCompatBmp.Call(hdc, uintptr(cw), uintptr(ch))
-		demoBackW = cw
-		demoBackH = ch
+		bb.bmp, _, _ = pDemoCreateCompatBmp.Call(hdc, uintptr(cw), uintptr(ch))
+		bb.w = cw
+		bb.h = ch
 	}
-	if demoBackDC != 0 && demoBackBmp != 0 {
-		oldBmp, _, _ := pSelectObject.Call(demoBackDC, demoBackBmp)
-		drawTarget := demoBackDC
+	if bb.dc != 0 && bb.bmp != 0 {
+		oldBmp, _, _ := pSelectObject.Call(bb.dc, bb.bmp)
+		drawTarget := bb.dc
 
 		blackBrush, _, _ := pCreateSolidBrush.Call(0x00000000)
 		if fw > 0 && fh > 0 && len(pix) > 0 {
@@ -241,8 +244,8 @@ func paintDemoFrame(hwnd, hdc uintptr) {
 		}
 		pDeleteObject.Call(blackBrush)
 
-		pDemoBitBlt.Call(hdc, 0, 0, uintptr(cw), uintptr(ch), demoBackDC, 0, 0, srcCopy)
-		pSelectObject.Call(demoBackDC, oldBmp)
+		pDemoBitBlt.Call(hdc, 0, 0, uintptr(cw), uintptr(ch), bb.dc, 0, 0, srcCopy)
+		pSelectObject.Call(bb.dc, oldBmp)
 		return
 	}
 }
@@ -307,21 +310,25 @@ func ensureDemoPumpThread() {
 }
 
 func destroyDemoObjects() {
-	if demoBackBmp != 0 {
-		pDeleteObject.Call(demoBackBmp)
-		demoBackBmp = 0
+	for hwnd, bb := range demoBackBufs {
+		if bb != nil {
+			if bb.bmp != 0 {
+				pDeleteObject.Call(bb.bmp)
+			}
+			if bb.dc != 0 {
+				pDemoDeleteDC.Call(bb.dc)
+			}
+		}
+		delete(demoBackBufs, hwnd)
 	}
-	if demoBackDC != 0 {
-		pDemoDeleteDC.Call(demoBackDC)
-		demoBackDC = 0
+	for _, hwnd := range demoHWNDs {
+		pKillTimer.Call(hwnd, demoWatchdogID)
+		pDestroyWindow.Call(hwnd)
 	}
-	demoBackW = 0
-	demoBackH = 0
-	if demoHWND != 0 {
-		pKillTimer.Call(demoHWND, demoWatchdogID)
-		pDestroyWindow.Call(demoHWND)
-		demoHWND = 0
-	}
+	demoMu.Lock()
+	demoHWNDs = nil
+	clear(demoWindowRects)
+	demoMu.Unlock()
 	if demoKbdHook != 0 {
 		pUnhookWindowsHookEx.Call(demoKbdHook)
 		demoKbdHook = 0
@@ -352,28 +359,36 @@ func syncDemoWindow(hInst uintptr) {
 	destroyDemoObjects()
 
 	if mode == "fullscreen" {
-		vx, _, _ := pGetSystemMetrics.Call(76)
-		vy, _, _ := pGetSystemMetrics.Call(77)
-		vw, _, _ := pGetSystemMetrics.Call(78)
-		vh, _, _ := pGetSystemMetrics.Call(79)
-		if vw <= 0 || vh <= 0 {
-			vw, _, _ = pGetSystemMetrics.Call(0)
-			vh, _, _ = pGetSystemMetrics.Call(1)
-			vx, vy = 0, 0
+		monitors := enumerateWinMonitors()
+		var created []uintptr
+		for i, mon := range monitors {
+			mw := mon.Right - mon.Left
+			mh := mon.Bottom - mon.Top
+			if mw <= 0 || mh <= 0 {
+				continue
+			}
+			hwnd, _, _ := pCreateWindowExW.Call(
+				0x00000008|0x00000080, // WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+				uintptr(unsafe.Pointer(demoClassName)),
+				uintptr(unsafe.Pointer(titlePtr)),
+				0x80000000|0x10000000, // WS_POPUP | WS_VISIBLE
+				uintptr(mon.Left), uintptr(mon.Top), uintptr(mw), uintptr(mh),
+				0, 0, hInst, 0,
+			)
+			if hwnd != 0 {
+				created = append(created, hwnd)
+				demoMu.Lock()
+				demoWindowRects[hwnd] = mon
+				demoMu.Unlock()
+				pSetTimer.Call(hwnd, demoWatchdogID, 500, 0)
+				if i == 0 {
+					pSetForegroundWindow.Call(hwnd)
+				}
+			}
 		}
-		hwnd, _, _ := pCreateWindowExW.Call(
-			0x00000008|0x00000080, // WS_EX_TOPMOST | WS_EX_TOOLWINDOW
-			uintptr(unsafe.Pointer(demoClassName)),
-			uintptr(unsafe.Pointer(titlePtr)),
-			0x80000000|0x10000000, // WS_POPUP | WS_VISIBLE
-			vx, vy, vw, vh,
-			0, 0, hInst, 0,
-		)
-		demoHWND = hwnd
-		if hwnd != 0 {
-			pSetTimer.Call(hwnd, demoWatchdogID, 500, 0)
-			pSetForegroundWindow.Call(hwnd)
-		}
+		demoMu.Lock()
+		demoHWNDs = created
+		demoMu.Unlock()
 		demoKbdHook, _, _ = pSetWindowsHookExW.Call(13, lockKbdProcCB, hInst, 0)
 		demoMouseHook, _, _ = pSetWindowsHookExW.Call(14, lockMouseProcCB, hInst, 0)
 	} else {
@@ -397,7 +412,11 @@ func syncDemoWindow(hInst uintptr) {
 			x, y, w, h,
 			0, 0, hInst, 0,
 		)
-		demoHWND = hwnd
+		if hwnd != 0 {
+			demoMu.Lock()
+			demoHWNDs = []uintptr{hwnd}
+			demoMu.Unlock()
+		}
 	}
 }
 
@@ -517,11 +536,13 @@ func decodeAndPaintDemoFrame(jpegBytes []byte) {
 	demoFrameW = w
 	demoFrameH = h
 	demoFrameBGRA = bgra
-	hwnd := demoHWND
+	hwnds := append([]uintptr(nil), demoHWNDs...)
 	demoMu.Unlock()
 
-	if hwnd != 0 {
-		pInvalidateRect.Call(hwnd, 0, 0)
+	for _, hwnd := range hwnds {
+		if hwnd != 0 {
+			pInvalidateRect.Call(hwnd, 0, 0)
+		}
 	}
 }
 

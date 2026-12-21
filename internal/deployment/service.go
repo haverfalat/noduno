@@ -82,7 +82,7 @@ func RunWithMode(userMode bool) error {
 	if userMode {
 		root = UserRoot()
 	}
-	log.SetOutput(&lumberjack.Logger{Filename: filepath.Join(root, "agent.log"), MaxSize: 10, MaxBackups: 3, MaxAge: 14})
+	log.SetOutput(&lumberjack.Logger{Filename: filepath.Join(root, "agent.log"), MaxSize: 2, MaxBackups: 1, MaxAge: 7, Compress: true})
 	log.SetFlags(log.LstdFlags | log.LUTC)
 
 	s, err := nativeWithMode(root, userMode)

@@ -3,10 +3,12 @@ package main
 import (
 	"flag"
 	"fmt"
+	"image/color"
 	"strconv"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
@@ -32,6 +34,7 @@ type dashboard struct {
 	groups, accounts  *grid
 	search            *widget.Entry
 	filter            *widget.Select
+	stateFilter       *widget.Select
 	status            *widget.Label
 	details           map[int64]*computerWindow
 	filesTab, termTab *workspace
@@ -110,8 +113,23 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 
 	mobile := isNarrowWindow(b.Window)
 	var mobileBody *fyne.Container
+	var desktopBody *fyne.Container
+	var sidebarBtns []*widget.Button
 	if mobile {
 		mobileBody = container.NewStack(b.tabs.Selected().Content)
+	} else {
+		desktopBody = container.NewStack(b.tabs.Selected().Content)
+	}
+	updateSidebarHighlight := func() {
+		sel := b.tabs.SelectedIndex()
+		for i, btn := range sidebarBtns {
+			if i == sel {
+				btn.Importance = widget.HighImportance
+			} else {
+				btn.Importance = widget.LowImportance
+			}
+			btn.Refresh()
+		}
 	}
 	breadcrumb := heading("Noduno / Devices")
 	b.tabs.OnSelected = func(item *container.TabItem) {
@@ -125,6 +143,11 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		if mobileBody != nil {
 			mobileBody.Objects = []fyne.CanvasObject{item.Content}
 			mobileBody.Refresh()
+		}
+		if desktopBody != nil {
+			desktopBody.Objects = []fyne.CanvasObject{item.Content}
+			desktopBody.Refresh()
+			updateSidebarHighlight()
 		}
 		if b.grid != nil && item.Text == "Devices" && b.grid.active.Load() {
 			b.grid.wake()
@@ -172,8 +195,6 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		themeSel.SetSelected("System")
 	}
 
-	websites := widget.NewButton("Websites", func() { b.showWebsites(b.Window) })
-	websites.Importance = widget.LowImportance
 	notifBtn := widget.NewButtonWithIcon("Alerts", theme.WarningIcon(), func() { b.notifs.Show(b.Window) })
 	notifBtn.Importance = widget.LowImportance
 	b.notifs.onChange = func(unread int) {
@@ -229,7 +250,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	if mobile {
 		topRow = container.NewBorder(nil, nil, mobileMenuBtn, container.NewHBox(paletteBtn, notifBtn), breadcrumb)
 	} else {
-		topRow = container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, websites, densitySel, themeSel, notifBtn, helpBtn))
+		topRow = container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, densitySel, themeSel, notifBtn, helpBtn))
 	}
 	topBar := container.NewVBox(
 		topRow,
@@ -257,6 +278,29 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	var mainCenter fyne.CanvasObject = b.tabs
 	if mobileBody != nil {
 		mainCenter = mobileBody
+	} else if desktopBody != nil {
+		sideCol := container.NewVBox()
+		for i, it := range b.tabs.Items {
+			idx := i
+			btn := widget.NewButtonWithIcon(it.Text, it.Icon, func() {
+				b.tabs.SelectIndex(idx)
+			})
+			btn.Alignment = widget.ButtonAlignLeading
+			if idx == b.tabs.SelectedIndex() {
+				btn.Importance = widget.HighImportance
+			} else {
+				btn.Importance = widget.LowImportance
+			}
+			sidebarBtns = append(sidebarBtns, btn)
+			sideCol.Add(btn)
+		}
+		minW := canvas.NewRectangle(color.Transparent)
+		minW.SetMinSize(fyne.NewSize(168, 1))
+		sidebar := container.NewHBox(
+			container.NewPadded(container.NewStack(minW, container.NewVScroll(sideCol))),
+			widget.NewSeparator(),
+		)
+		mainCenter = container.NewBorder(nil, nil, sidebar, nil, container.NewPadded(desktopBody))
 	}
 	b.SetContent(container.NewPadded(container.NewBorder(topBar, footer, nil, nil, mainCenter)))
 	if browserServer() == "" {

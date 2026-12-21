@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"noduno/internal/protocol"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -167,37 +169,128 @@ func restoreWindowsRoutes(allowedAPI []net.IP) {
 	_ = os.Remove(winRouteBackupPath)
 }
 
+func setRegDWORD(root registry.Key, path, name string, locked bool) {
+	if locked {
+		k, _, err := registry.CreateKey(root, path, registry.SET_VALUE)
+		if err != nil {
+			return
+		}
+		_ = k.SetDWordValue(name, 1)
+		_ = k.Close()
+		return
+	}
+	k, err := registry.OpenKey(root, path, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	_ = k.DeleteValue(name)
+	_ = k.Close()
+}
+
+func loadedUserSIDs() []string {
+	k, err := registry.OpenKey(registry.USERS, "", registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil
+	}
+	var sids []string
+	for _, n := range names {
+		if strings.HasPrefix(n, "S-1-5-21-") && !strings.HasSuffix(n, "_Classes") {
+			sids = append(sids, n)
+		}
+	}
+	return sids
+}
+
 func setWindowsLockPolicies(locked bool) {
 	if locked {
 		_ = exec.Command("taskkill", "/F", "/IM", "taskmgr.exe").Run()
-		_ = exec.Command("reg", "add", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "/v", "HideFastUserSwitching", "/t", "REG_DWORD", "/d", "1", "/f").Run()
-		// Apply DisableTaskMgr to HKCU and all loaded user SIDs in HKU.
-		ps := `
-$paths = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System')
-Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-5-21-' -and $_.PSChildName -notmatch '_Classes$' } | ForEach-Object {
-  $paths += "Registry::$($_.Name)\Software\Microsoft\Windows\CurrentVersion\Policies\System"
-}
-foreach ($p in $paths) {
-  New-Item -Path $p -Force | Out-Null
-  Set-ItemProperty -Path $p -Name DisableTaskMgr -Value 1 -Type DWord -Force
-  Set-ItemProperty -Path $p -Name DisableLockWorkstation -Value 1 -Type DWord -Force
-  Set-ItemProperty -Path $p -Name DisableChangePassword -Value 1 -Type DWord -Force
-}`
-		_ = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps).Run()
-	} else {
-		_ = exec.Command("reg", "delete", `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "/v", "HideFastUserSwitching", "/f").Run()
-		ps := `
-$paths = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System')
-Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-5-21-' -and $_.PSChildName -notmatch '_Classes$' } | ForEach-Object {
-  $paths += "Registry::$($_.Name)\Software\Microsoft\Windows\CurrentVersion\Policies\System"
-}
-foreach ($p in $paths) {
-  Remove-ItemProperty -Path $p -Name DisableTaskMgr -ErrorAction SilentlyContinue
-  Remove-ItemProperty -Path $p -Name DisableLockWorkstation -ErrorAction SilentlyContinue
-  Remove-ItemProperty -Path $p -Name DisableChangePassword -ErrorAction SilentlyContinue
-}`
-		_ = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps).Run()
 	}
+
+	const (
+		sysPol = `Software\Microsoft\Windows\CurrentVersion\Policies\System`
+		expPol = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
+	)
+
+	// Machine-wide Fast User Switching policy.
+	setRegDWORD(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "HideFastUserSwitching", locked)
+
+	// Apply Ctrl+Alt+Del SAS policies (Task Manager, Lock, Change Password, Sign out)
+	// directly via native Win32 registry APIs (no PowerShell/reg.exe subprocesses).
+	applyUser := func(root registry.Key, prefix string) {
+		setRegDWORD(root, prefix+sysPol, "DisableTaskMgr", locked)
+		setRegDWORD(root, prefix+sysPol, "DisableLockWorkstation", locked)
+		setRegDWORD(root, prefix+sysPol, "DisableChangePassword", locked)
+		setRegDWORD(root, prefix+expPol, "NoLogoff", locked)
+	}
+	applyUser(registry.CURRENT_USER, "")
+	for _, sid := range loadedUserSIDs() {
+		applyUser(registry.USERS, sid+`\`)
+	}
+
+	// Best-effort kernel-level suppression via Microsoft's built-in Keyboard Filter
+	// (available on Windows Enterprise, Education, and IoT Enterprise when Client-KeyboardFilter is enabled).
+	setWindowsKeyboardFilter(locked)
+}
+
+var (
+	winKeyboardFilterKeys = []string{
+		"Ctrl+Alt+Del",
+		"Ctrl+Shift+Esc",
+		"Alt+Tab",
+		"Alt+F4",
+		"Ctrl+Esc",
+		"LWin",
+		"RWin",
+	}
+	winKFEnableOnce sync.Once
+)
+
+// ensureWindowsKeyboardFilterEnabled enables Microsoft's built-in signed Keyboard Filter
+// optional feature automatically on Windows Enterprise/Education/IoT Enterprise without
+// requiring any manual operator command. It is a no-op if already enabled or unavailable
+// on the current edition (e.g. Home/Pro).
+func ensureWindowsKeyboardFilterEnabled() {
+	winKFEnableOnce.Do(func() {
+		go func() {
+			ps := `
+$ErrorActionPreference = 'SilentlyContinue'
+$feat = Get-WindowsOptionalFeature -Online -FeatureName 'Client-KeyboardFilter'
+if ($feat -and $feat.State -eq 'Disabled') {
+  Enable-WindowsOptionalFeature -Online -FeatureName 'Client-KeyboardFilter' -NoRestart -All | Out-Null
+}`
+			_ = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps).Run()
+		}()
+	})
+}
+
+func setWindowsKeyboardFilter(locked bool) {
+	ensureWindowsKeyboardFilterEnabled()
+	enabled := "$false"
+	if locked {
+		enabled = "$true"
+	}
+	var quoted []string
+	for _, k := range winKeyboardFilterKeys {
+		quoted = append(quoted, "'"+k+"'")
+	}
+	ps := fmt.Sprintf(`
+$ErrorActionPreference = 'SilentlyContinue'
+$ns = 'root\standardcimv2\embedded'
+$keys = @(%s)
+$existing = Get-CimInstance -Namespace $ns -ClassName WEKF_PredefinedKey
+if (-not $existing) { exit 0 }
+foreach ($id in $keys) {
+  $entry = $existing | Where-Object { $_.Id -eq $id }
+  if ($entry) {
+    Set-CimInstance -InputObject $entry -Property @{ Enabled = %s } | Out-Null
+  }
+}`, strings.Join(quoted, ","), enabled)
+	_ = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps).Run()
 }
 
 // --- Interactive Session Helper Desktop Lock (Session 1+) ---
@@ -228,6 +321,7 @@ var (
 	pDispatchMessageW    = lockU32.NewProc("DispatchMessageW")
 	pPostThreadMessageW  = lockU32.NewProc("PostThreadMessageW")
 	pPostMessageW        = lockU32.NewProc("PostMessageW")
+	pEnumDisplayMonitors = lockU32.NewProc("EnumDisplayMonitors")
 	pSetWindowsHookExW   = lockU32.NewProc("SetWindowsHookExW")
 	pUnhookWindowsHookEx = lockU32.NewProc("UnhookWindowsHookEx")
 	pCallNextHookEx      = lockU32.NewProc("CallNextHookEx")
@@ -293,16 +387,43 @@ type msLLHookStruct struct {
 }
 
 var (
-	helperLockMu       sync.Mutex
-	helperLockState    protocol.DeviceLockState
-	helperLockThreadID uint32
-	helperLockRunning  bool
-	helperOverlayHWND  uintptr
-	helperKbdHook      uintptr
-	helperMouseHook    uintptr
-	helperClassOnce    sync.Once
-	helperClassName, _ = syscall.UTF16PtrFromString("NodunoLockOverlayClass")
+	helperLockMu        sync.Mutex
+	helperLockState     protocol.DeviceLockState
+	helperLockThreadID  uint32
+	helperLockRunning   bool
+	helperOverlayHWNDs  []uintptr
+	helperOverlayRects  = map[uintptr]winRECT{}
+	helperKbdHook       uintptr
+	helperMouseHook     uintptr
+	helperClassOnce     sync.Once
+	helperClassName, _  = syscall.UTF16PtrFromString("NodunoLockOverlayClass")
+	enumMonMu           sync.Mutex
+	enumMonResults      []winRECT
+	enumMonitorsCB      = syscall.NewCallback(func(hMonitor, hdcMonitor uintptr, lprcMonitor *winRECT, dwData uintptr) uintptr {
+		if lprcMonitor != nil {
+			enumMonResults = append(enumMonResults, *lprcMonitor)
+		}
+		return 1
+	})
 )
+
+func enumerateWinMonitors() []winRECT {
+	enumMonMu.Lock()
+	defer enumMonMu.Unlock()
+	enumMonResults = enumMonResults[:0]
+	pEnumDisplayMonitors.Call(0, 0, enumMonitorsCB, 0)
+	if len(enumMonResults) == 0 {
+		sw, _, _ := pGetSystemMetrics.Call(0)
+		sh, _, _ := pGetSystemMetrics.Call(1)
+		if sw > 0 && sh > 0 {
+			return []winRECT{{Left: 0, Top: 0, Right: int32(sw), Bottom: int32(sh)}}
+		}
+		return []winRECT{{Left: 0, Top: 0, Right: 1280, Bottom: 720}}
+	}
+	out := make([]winRECT, len(enumMonResults))
+	copy(out, enumMonResults)
+	return out
+}
 
 const (
 	wmAppSyncLock     = 0x8001
@@ -326,14 +447,11 @@ var (
 		case 0x0113: // WM_TIMER watchdog
 			helperLockMu.Lock()
 			st := helperLockState
+			r, hasRect := helperOverlayRects[hwnd]
 			helperLockMu.Unlock()
 			if st.ScreenLocked || st.MonitorOff {
-				vx, _, _ := pGetSystemMetrics.Call(76)
-				vy, _, _ := pGetSystemMetrics.Call(77)
-				vw, _, _ := pGetSystemMetrics.Call(78)
-				vh, _, _ := pGetSystemMetrics.Call(79)
-				if vw > 0 && vh > 0 {
-					pSetWindowPos.Call(hwnd, ^uintptr(0), vx, vy, vw, vh, 0x0040)
+				if hasRect && (r.Right-r.Left) > 0 && (r.Bottom-r.Top) > 0 {
+					pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), 0x0040)
 				}
 				pSetForegroundWindow.Call(hwnd)
 			}
@@ -509,42 +627,55 @@ func syncHelperLockObjects(hInst uintptr) {
 	st := helperLockState
 	helperLockMu.Unlock()
 
-	// Show topmost overlay for either ScreenLocked OR MonitorOff (MonitorOff renders pitch black).
+	// Show one topmost overlay window per monitor so each display renders centered at its own resolution.
 	if st.ScreenLocked || st.MonitorOff {
-		vx, _, _ := pGetSystemMetrics.Call(76)
-		vy, _, _ := pGetSystemMetrics.Call(77)
-		vw, _, _ := pGetSystemMetrics.Call(78)
-		vh, _, _ := pGetSystemMetrics.Call(79)
-		if vw <= 0 || vh <= 0 {
-			vw, _, _ = pGetSystemMetrics.Call(0)
-			vh, _, _ = pGetSystemMetrics.Call(1)
-			vx, vy = 0, 0
+		monitors := enumerateWinMonitors()
+		for _, h := range helperOverlayHWNDs {
+			pDestroyWindow.Call(h)
 		}
-		if helperOverlayHWND == 0 {
-			title, _ := syscall.UTF16PtrFromString("Noduno Screen Lock")
+		helperOverlayHWNDs = nil
+		helperLockMu.Lock()
+		clear(helperOverlayRects)
+		helperLockMu.Unlock()
+
+		title, _ := syscall.UTF16PtrFromString("Noduno Screen Lock")
+		for i, mon := range monitors {
+			mw := mon.Right - mon.Left
+			mh := mon.Bottom - mon.Top
+			if mw <= 0 || mh <= 0 {
+				continue
+			}
 			hwnd, _, _ := pCreateWindowExW.Call(
-				0x00000008|0x00000080,
+				0x00000008|0x00000080, // WS_EX_TOPMOST | WS_EX_TOOLWINDOW
 				uintptr(unsafe.Pointer(helperClassName)),
 				uintptr(unsafe.Pointer(title)),
-				0x80000000|0x10000000,
-				vx, vy, vw, vh,
+				0x80000000|0x10000000, // WS_POPUP | WS_VISIBLE
+				uintptr(mon.Left), uintptr(mon.Top), uintptr(mw), uintptr(mh),
 				0, 0, hInst, 0,
 			)
-			helperOverlayHWND = hwnd
 			if hwnd != 0 {
-				pSetTimer.Call(hwnd, winLockWatchdogID, 500, 0)
+				helperOverlayHWNDs = append(helperOverlayHWNDs, hwnd)
+				helperLockMu.Lock()
+				helperOverlayRects[hwnd] = mon
+				helperLockMu.Unlock()
+				if i == 0 {
+					pSetTimer.Call(hwnd, winLockWatchdogID, 500, 0)
+					pSetForegroundWindow.Call(hwnd)
+				} else {
+					pSetTimer.Call(hwnd, winLockWatchdogID, 500, 0)
+				}
+				pShowWindow.Call(hwnd, 5)
+				pInvalidateRect.Call(hwnd, 0, 1)
 			}
-		} else {
-			pSetWindowPos.Call(helperOverlayHWND, ^uintptr(0), vx, vy, vw, vh, 0x0040)
-			pShowWindow.Call(helperOverlayHWND, 5)
-			pInvalidateRect.Call(helperOverlayHWND, 0, 1)
 		}
-		if helperOverlayHWND != 0 {
-			pSetForegroundWindow.Call(helperOverlayHWND)
+	} else if len(helperOverlayHWNDs) > 0 {
+		for _, h := range helperOverlayHWNDs {
+			pDestroyWindow.Call(h)
 		}
-	} else if helperOverlayHWND != 0 {
-		pDestroyWindow.Call(helperOverlayHWND)
-		helperOverlayHWND = 0
+		helperOverlayHWNDs = nil
+		helperLockMu.Lock()
+		clear(helperOverlayRects)
+		helperLockMu.Unlock()
 	}
 
 	// Lock physical input when InputLocked OR MonitorOff is active so student cannot wake/bypass.
