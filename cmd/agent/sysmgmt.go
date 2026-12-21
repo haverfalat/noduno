@@ -198,7 +198,7 @@ func nativeSysMgmt(conn *client.Stream) {
 		case "ui.popup":
 			if req.Popup == nil {
 				reply.Error = "missing popup request"
-			} else if req.Popup.AutoOpen {
+			} else if req.Popup.AutoOpen && runtime.GOOS != "windows" {
 				rawURL := strings.TrimSpace(req.Popup.LinkURL)
 				if rawURL == "" {
 					rawURL = strings.TrimSpace(req.Popup.ActionURL)

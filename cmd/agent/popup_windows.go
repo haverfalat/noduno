@@ -30,7 +30,30 @@ func showNativePopup(req protocol.PopupRequest) (protocol.PopupResult, error) {
 	return showNativePopupDirect(req)
 }
 
+func openWinURLDirect(rawURL string) error {
+	u, err := protocol.WebsiteURL(rawURL)
+	if err != nil {
+		return err
+	}
+	// explorer.exe delegates to the logged-in user's shell in Session 1+,
+	// so it opens the user's default browser even when invoked from a SYSTEM session helper.
+	if err := exec.Command("explorer.exe", u.String()).Start(); err == nil {
+		return nil
+	}
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", u.String()).Start()
+}
+
 func showNativePopupDirect(req protocol.PopupRequest) (protocol.PopupResult, error) {
+	if req.AutoOpen {
+		rawURL := strings.TrimSpace(req.LinkURL)
+		if rawURL == "" {
+			rawURL = strings.TrimSpace(req.ActionURL)
+		}
+		if err := openWinURLDirect(rawURL); err != nil {
+			return protocol.PopupResult{}, err
+		}
+		return protocol.PopupResult{Clicked: "Open", OpenedLink: true}, nil
+	}
 	if req.Title == "" {
 		req.Title = "Noduno"
 	}
@@ -60,7 +83,7 @@ if ($cfg.link_url -and ($cfg.link_url.StartsWith('http://') -or $cfg.link_url.St
   $link = New-Object System.Windows.Forms.LinkLabel
   $link.Text = if ($cfg.link_text) { $cfg.link_text } else { $cfg.link_url }
   $link.Left = 18; $link.Top = $y; $link.AutoSize = $true
-  $link.Add_LinkClicked({ try { Start-Process $cfg.link_url -ErrorAction Stop; $script:opened = $true } catch {} })
+  $link.Add_LinkClicked({ try { Start-Process 'explorer.exe' -ArgumentList $cfg.link_url -ErrorAction Stop; $script:opened = $true } catch { try { Start-Process $cfg.link_url -ErrorAction Stop; $script:opened = $true } catch {} } })
   $form.Controls.Add($link)
   $y += 28
 }
@@ -90,7 +113,7 @@ if ($cfg.timeout_sec -gt 0) {
 }
 [void]$form.ShowDialog()
 if ($cfg.action_url -and ($cfg.action_url.StartsWith('http://') -or $cfg.action_url.StartsWith('https://')) -and ($script:clicked -eq $cfg.buttons[0] -or $script:clicked -ieq 'ok')) {
-  try { Start-Process $cfg.action_url -ErrorAction Stop; $script:opened = $true } catch {}
+  try { Start-Process 'explorer.exe' -ArgumentList $cfg.action_url -ErrorAction Stop; $script:opened = $true } catch { try { Start-Process $cfg.action_url -ErrorAction Stop; $script:opened = $true } catch {} }
 }
 $inp = if ($tb -ne $null) { $tb.Text } else { '' }
 @{ clicked = $script:clicked; input = $inp; opened_link = $script:opened } | ConvertTo-Json -Compress
