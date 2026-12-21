@@ -278,7 +278,7 @@ class MainActivity : AppCompatActivity() {
                     put("CPUs", Runtime.getRuntime().availableProcessors())
                     put("Memory", mi.totalMem)
                     put("Username", "android")
-                    put("Version", "2026.12.46")
+                    put("Version", BuildConfig.VERSION_NAME)
                 }
                 val req = Request.Builder()
                     .url("$srv/enroll")
@@ -344,7 +344,12 @@ class MainActivity : AppCompatActivity() {
         val scr = NodunoPrefs.mediaProjectionData != null
 
         fun yn(b: Boolean) = if (b) "OK" else "Missing"
-        statusText.text = if (NodunoPrefs.token(this).isNotBlank()) "Enrolled · Service Active" else "Not enrolled yet"
+        statusText.text = when {
+            NodunoPrefs.token(this).isBlank() -> "Not enrolled yet (v${BuildConfig.VERSION_NAME})"
+            NodunoAgentService.presenceOnline -> "Online · Connected (v${BuildConfig.VERSION_NAME})"
+            NodunoAgentService.lastConnError.isNotBlank() -> "Enrolled · Reconnecting: ${NodunoAgentService.lastConnError}"
+            else -> "Enrolled · Connecting… (v${BuildConfig.VERSION_NAME})"
+        }
         permSummary.text = """
             Camera: ${yn(cam)}  |  Mic: ${yn(mic)}  |  GPS: ${yn(gps)}
             Battery Exempt: ${yn(bat)}  |  Overlay: ${yn(ovl)}  |  Files: ${yn(files)}

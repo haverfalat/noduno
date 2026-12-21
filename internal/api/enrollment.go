@@ -49,7 +49,20 @@ func (s server) enroll(c fiber.Ctx) error {
  select name from groups where token=? limit 1
  )
  insert into devices(uid,team,digest,host,os,arch,cpus,username,memory,version,lastip)
- select nullif(?,''),team,?,?,?,?,?,?,?,?,? from allowed`,
+ select nullif(?,''),team,?,?,?,?,?,?,?,?,? from allowed
+ on conflict (uid) where uid is not null do update set
+  team=excluded.team,
+  digest=excluded.digest,
+  host=excluded.host,
+  os=excluded.os,
+  arch=excluded.arch,
+  cpus=excluded.cpus,
+  username=excluded.username,
+  memory=excluded.memory,
+  version=excluded.version,
+  lastip=excluded.lastip,
+  revoked_at=null,
+  seen=now()`,
 		bearer(c), bearer(c), m.UID, digest(token), m.Host, m.OS, m.Arch, m.CPUs, m.Username, m.Memory, m.Version, c.IP())
 	if err := changed(result, fiber.ErrUnauthorized); err != nil {
 		return err

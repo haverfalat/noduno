@@ -62,6 +62,8 @@ class NodunoAgentService : Service() {
     companion object {
         private val pendingEventsLock = Any()
         private val pendingEvents = mutableListOf<JSONObject>()
+        @Volatile var presenceOnline: Boolean = false
+        @Volatile var lastConnError: String = ""
 
         fun enqueueEvent(action: String, category: String, severity: String, detail: String) {
             val ev = JSONObject().apply {
@@ -190,6 +192,10 @@ class NodunoAgentService : Service() {
     }
 
     private suspend fun runLoops() {
+        // 0. Sync machine metadata (version, OS, CPU, RAM) on startup so APK upgrades show the new version immediately.
+        scope.launch {
+            try { sendMachineInfo() } catch (_: Throwable) {}
+        }
         // 1. Report loop (every 4s for responsive audio/telemetry updates)
         scope.launch {
             while (isActive) {
@@ -521,7 +527,7 @@ class NodunoAgentService : Service() {
             put("Volumes", vols)
             put("Audio", buildAudioState())
             put("LockState", lockJson())
-            put("DemoActive", demoOverlayView != null)
+            put("demo_active", demoOverlayView != null)
             put("Metrics", JSONObject().apply {
                 put("cpu_pct", cpuPct)
                 put("mem_pct", memPct)
@@ -570,10 +576,38 @@ class NodunoAgentService : Service() {
         }
     }
 
+    private fun sendMachineInfo() {
+        val server = NodunoPrefs.server(this)
+        val token = NodunoPrefs.token(this)
+        if (server.isBlank() || token.isBlank()) return
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val rawAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"
+        val goArch = if (rawAbi.contains("x86_64")) "amd64" else "arm64"
+        val payload = JSONObject().apply {
+            put("UID", NodunoPrefs.uid(this@NodunoAgentService))
+            put("Host", "${Build.MANUFACTURER} ${Build.MODEL}")
+            put("OS", "android")
+            put("Arch", goArch)
+            put("CPUs", Runtime.getRuntime().availableProcessors())
+            put("Memory", mi.totalMem)
+            put("Username", "android")
+            put("Version", BuildConfig.VERSION_NAME)
+        }
+        val req = Request.Builder()
+            .url("$server/agent/machine")
+            .header("Authorization", "Bearer $token")
+            .post(payload.toString().toRequestBody(jsonMedia))
+            .build()
+        http.newCall(req).execute().use { _ -> }
+    }
+
     private suspend fun connectPresence() {
         val server = NodunoPrefs.server(this)
         val token = NodunoPrefs.token(this)
         if (server.isBlank() || token.isBlank()) {
+            presenceOnline = false
             delay(3_000)
             return
         }
@@ -585,12 +619,18 @@ class NodunoAgentService : Service() {
             .build()
         val ws = wsHttp.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                presenceOnline = true
+                lastConnError = ""
                 webSocket.send(ByteString.EMPTY)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                presenceOnline = false
+                if (reason.isNotBlank()) lastConnError = "closed ($code): $reason"
                 done.complete(Unit)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                presenceOnline = false
+                lastConnError = if (response != null) "HTTP ${response.code}" else (t.message ?: "connection failed")
                 done.complete(Unit)
             }
         })
