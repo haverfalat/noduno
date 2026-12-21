@@ -74,6 +74,12 @@ Manage hundreds of endpoints from a compact, keyboard-driven interface. Switch b
 Press `Cmd/Ctrl+K` from anywhere to jump to any device, tab, or bulk action.
 
 <p align="center">
+  <img src="docs/screenshots/11-devices-grid.png" alt="Noduno Live Thumbnail Grid" width="100%">
+  <br>
+  <em>Live Thumbnail Grid view with adjustable tile size slider, refresh interval, State/Group filters, compact active restriction counts, and illustrative desktop preview thumbnails.</em>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/10-command-palette.png" alt="Noduno Global Command Palette" width="100%">
   <br>
   <em>Global Command Palette (Cmd/Ctrl+K) searching across devices, views, and bulk actions without leaving the keyboard.</em>

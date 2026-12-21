@@ -15,7 +15,7 @@ object NodunoPrefs {
 
     fun server(ctx: Context): String =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .getString("server", "https://nd-b.0xf.hu") ?: "https://nd-b.0xf.hu"
+            .getString("server", "") ?: ""
 
     fun setServer(ctx: Context, url: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)

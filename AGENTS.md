@@ -270,7 +270,7 @@ The file benchmark delays credit availability by 40 ms on loopback. The image be
 - **Agent & Admin Client Releases (`internal/api/releases.go`, `cmd/admin/admin_updater.go`, `cmd/admin/updates_view.go`):**
   - `PUT /releases/:os/:arch?version=<ver>&kind=agent|admin` publishes both Agent OTA updates (`windows`, `darwin`, `linux`, `android`) and Admin Client updates.
   - Public Admin endpoints: `GET /admin/update/:os/:arch` (manifest), `GET /admin/release/:os/:arch` (binary), `GET /admin/installer/:os/:arch` (normal Admin installer download).
-  - Production server (`10.0.0.9`, Caddy proxy at `https://nd-b.0xf.hu`): deploy `/opt/noduno/api` + `bin/web-admin/` + restart `noduno-api.service` **before** publishing new agent/admin releases. See [DEPLOYMENT.md](DEPLOYMENT.md).
+  - Production server (reverse proxy at `https://noduno.example.com`): deploy `/opt/noduno/api` + `bin/web-admin/` + restart `noduno-api.service` **before** publishing new agent/admin releases. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 16. Device Restrictions, Android/Android TV Agent & Unified Release Workflow (2026.12.45-2026.12.51+)
 

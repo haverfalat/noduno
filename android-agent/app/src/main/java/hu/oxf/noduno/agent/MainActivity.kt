@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
         ))
 
         val title = TextView(this).apply {
-            text = "Noduno Agent (Android & Android TV)"
+            text = "Noduno Agent"
             textSize = 22f
             setTextColor(Color.WHITE)
         }
@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         serverInput = EditText(this).apply {
-            hint = "Server URL (e.g. https://nd-b.0xf.hu)"
+            hint = "Server URL (e.g. https://noduno.example.com)"
             setText(NodunoPrefs.server(this@MainActivity))
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)

@@ -306,11 +306,19 @@ func (b *dashboard) setDevices(rows []protocol.Device) {
 			parts = append(parts, fmt.Sprintf("%d blackout", blackN))
 		}
 		if len(parts) == 0 {
+			wasVisible := b.collabSummary.Visible()
 			b.collabSummary.SetText("")
 			b.collabSummary.Hide()
+			if wasVisible && b.devicesTop != nil {
+				b.devicesTop.Refresh()
+			}
 		} else {
+			wasHidden := !b.collabSummary.Visible()
 			b.collabSummary.SetText("Active: " + strings.Join(parts, " · "))
 			b.collabSummary.Show()
+			if wasHidden && b.devicesTop != nil {
+				b.devicesTop.Refresh()
+			}
 		}
 	}
 }

@@ -109,7 +109,7 @@ func login(w fyne.Window) {
 	origin := browserServer()
 	server.SetText(origin)
 	if origin == "" {
-		server.SetText(prefs.StringWithFallback("server", "https://nd-b.0xf.hu"))
+		server.SetText(prefs.StringWithFallback("server", ""))
 	}
 	submit := widget.NewButton("Sign in", nil)
 	submit.Importance = widget.HighImportance

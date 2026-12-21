@@ -1373,12 +1373,42 @@ class NodunoAgentService : Service() {
         }
     }
 
+    @Volatile
+    private var activeMediaProjection: MediaProjection? = null
+
     @SuppressLint("WrongConstant")
     private suspend fun streamScreen(ws: WebSocket) {
         val code = NodunoPrefs.mediaProjectionResultCode
-        val data = NodunoPrefs.mediaProjectionData ?: return
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val mp: MediaProjection = mpm.getMediaProjection(code, data) ?: return
+        val data = NodunoPrefs.mediaProjectionData ?: run {
+            ws.send(JSONObject().put("kind", "error").put("error", "Screen capture permission not granted on Android device").toString())
+            return
+        }
+        try {
+            // Android 14+ requires foreground service with MEDIA_PROJECTION type before calling getMediaProjection.
+            startForegroundCompat()
+        } catch (_: Throwable) {}
+
+        val mp: MediaProjection = activeMediaProjection ?: try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val created = mpm.getMediaProjection(code, data) ?: return
+            // Android 14+ (API 34) throws IllegalStateException if createVirtualDisplay is called without a registered callback!
+            created.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    activeMediaProjection = null
+                    NodunoPrefs.mediaProjectionData = null
+                    NodunoPrefs.mediaProjectionResultCode = 0
+                }
+            }, Handler(Looper.getMainLooper()))
+            activeMediaProjection = created
+            created
+        } catch (t: Throwable) {
+            activeMediaProjection = null
+            NodunoPrefs.mediaProjectionData = null
+            NodunoPrefs.mediaProjectionResultCode = 0
+            ws.send(JSONObject().put("kind", "error").put("error", "Screen capture unavailable: ${t.message}").toString())
+            return
+        }
+
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -1386,11 +1416,17 @@ class NodunoAgentService : Service() {
         val w = (dm.widthPixels / 2).coerceAtLeast(360)
         val h = (dm.heightPixels / 2).coerceAtLeast(240)
         val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        val vd: VirtualDisplay = mp.createVirtualDisplay(
-            "NodunoScreen", w, h, dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface, null, null
-        )
+        val vd: VirtualDisplay = try {
+            mp.createVirtualDisplay(
+                "NodunoScreen", w, h, dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface, null, Handler(Looper.getMainLooper())
+            )
+        } catch (t: Throwable) {
+            reader.close()
+            ws.send(JSONObject().put("kind", "error").put("error", "VirtualDisplay failed: ${t.message}").toString())
+            return
+        }
         try {
             val out = ByteArrayOutputStream()
             while (currentCoroutineContext().isActive) {

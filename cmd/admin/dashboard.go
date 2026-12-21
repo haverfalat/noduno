@@ -41,6 +41,7 @@ type dashboard struct {
 	bulk              *bulkEngine
 	syncBulk          func()
 	collabSummary     *widget.Label
+	devicesTop        *fyne.Container
 	notifs            *notificationCenter
 	openPalette       func()
 	releases          map[string]protocol.ReleaseInfo

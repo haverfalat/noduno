@@ -4,7 +4,7 @@ Updated December 13, 2026.
 
 ## Browser admin console
 
-The current deployment serves [Noduno Admin](https://nd-b.0xf.hu/web/) through the existing Noduno API. Operators sign in with their existing Noduno accounts.
+The current deployment serves [Noduno Admin](https://noduno.example.com/web/) through the existing Noduno API. Operators sign in with their existing Noduno accounts.
 
 ### Build and run locally
 
@@ -29,9 +29,9 @@ Rebuild with `sh scripts/build-web-admin.sh` and publish the contents of `bin/we
 
 ```sh
 systemctl is-active noduno-api
-curl -fsS -o /dev/null https://nd-b.0xf.hu/web/
-curl -fsSI https://nd-b.0xf.hu/web/noduno.wasm
-curl -sS -o /dev/null -w '%{http_code}\n' https://nd-b.0xf.hu/inventory
+curl -fsS -o /dev/null https://noduno.example.com/web/
+curl -fsSI https://noduno.example.com/web/noduno.wasm
+curl -sS -o /dev/null -w '%{http_code}\n' https://noduno.example.com/inventory
 ```
 
 Expect HTTP 200 for the console and its assets, and HTTP 401 for inventory without a login. Compare the served WASM checksum with the staged artifact. Sign in with an authorized account and open a live session on an approved device to verify production authentication and WebSocket relaying.
@@ -119,7 +119,7 @@ sh scripts/package-admin.sh
 CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=/opt/homebrew/bin/x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -X main.adminVersion=$VER" -o bin/admin-windows-amd64.exe ./cmd/admin
 ```
 
-### Production Server Deployment (`https://nd-b.0xf.hu` / `10.0.0.9`)
+### Production Server Deployment (`https://noduno.example.com`)
 Always build and deploy `/opt/noduno/api` + `bin/web-admin/` **before** publishing new agent/admin releases (`api` decodes JSON with `DisallowUnknownFields`):
 1. Run `sh scripts/release.sh <version>` to run tests and build `bin/api-linux-amd64`, `bin/web-admin/`, all agents (`windows/amd64`, `darwin/arm64`, `linux/amd64`, `bin/noduno-agent-android.apk`), and desktop admins.
 2. Copy `bin/api-linux-amd64` to `/opt/noduno/api` and `bin/web-admin/.` to `/opt/noduno/web-admin-5WlsIjDN/` on `10.0.0.9`.
@@ -130,8 +130,8 @@ Always build and deploy `/opt/noduno/api` + `bin/web-admin/` **before** publishi
 5. For Android / Android TV updates over ADB without interrupting foreground playback: `adb -s <ip>:5555 install -r bin/noduno-agent-android.apk`.
 
 ### Installers & Auto-Update Endpoints
-- **Agent public group installers:** `GET /{groupid}/{platform}/{arch}` (e.g. `https://nd-b.0xf.hu/1/win/amd64`, `https://nd-b.0xf.hu/1/mac/arm64`, `https://nd-b.0xf.hu/1/android/arm64`).
-- **Admin client normal installers:** `GET /admin/installer/{platform}/{arch}` (e.g. `https://nd-b.0xf.hu/admin/installer/win/amd64`, `https://nd-b.0xf.hu/admin/installer/mac/arm64`).
+- **Agent public group installers:** `GET /{groupid}/{platform}/{arch}` (e.g. `https://noduno.example.com/1/win/amd64`, `https://noduno.example.com/1/mac/arm64`, `https://noduno.example.com/1/android/arm64`).
+- **Admin client normal installers:** `GET /admin/installer/{platform}/{arch}` (e.g. `https://noduno.example.com/admin/installer/win/amd64`, `https://noduno.example.com/admin/installer/mac/arm64`).
 - **Admin client self-update manifest:** `GET /admin/update/{os}/{arch}` + `GET /admin/release/{os}/{arch}` (used by **Updates -> Check & Update Admin** in Noduno Desktop).
 
 Installed agent supervisors check `/agent/update/{os}/{arch}` after 15 seconds, then every 30 seconds. The supervisor downloads to a temporary file while the current worker keeps running, pins the manifest checksum, verifies SHA-256 and `-self-test`, journals the pending candidate, runs a 60-second health trial, and automatically rolls back on failure.

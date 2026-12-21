@@ -16,7 +16,7 @@ func TestEmbeddedConfigRoundTrip(t *testing.T) {
 	if _, ok := ReadEmbeddedConfig(src); ok {
 		t.Fatal("expected no embedded config in plain binary")
 	}
-	want := EmbeddedConfig{Server: "https://nd-b.0xf.hu", Token: "secret-123", Version: "1.0.0"}
+	want := EmbeddedConfig{Server: "https://noduno.example.com", Token: "secret-123", Version: "1.0.0"}
 	if err := WriteEmbeddedConfig(src, dst, want); err != nil {
 		t.Fatal(err)
 	}

@@ -227,6 +227,7 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 		}
 	}
 	top := container.NewVBox(bar, container.NewHScroll(bulkBar), b.collabSummary)
+	b.devicesTop = top
 	return container.NewPadded(container.NewBorder(top, nil, nil, nil, bodyStack))
 }
 
