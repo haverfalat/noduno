@@ -136,6 +136,14 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
         if (NodunoPrefs.token(this).isNotBlank()) {
             startAgentService()
+        } else {
+            val embSrv = NodunoPrefs.server(this)
+            val embTok = NodunoPrefs.embeddedBootstrapToken(this)
+            if (embSrv.isNotBlank() && embTok.isNotBlank()) {
+                serverInput.setText(embSrv)
+                tokenInput.setText(embTok)
+                enrollAndStart()
+            }
         }
     }
 

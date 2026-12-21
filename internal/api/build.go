@@ -104,7 +104,8 @@ func (s server) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		return fiber.ErrBadRequest
 	}
 	if goos == "android" {
-		if _, err := s.groupSecret(team); err != nil {
+		secret, err := s.groupSecret(team)
+		if err != nil {
 			return err
 		}
 		path := filepath.Join(releaseRoot(), "android-"+goarch+".json")
@@ -115,9 +116,35 @@ func (s server) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 				return fiber.NewError(fiber.StatusNotFound, "Android APK release has not been uploaded yet")
 			}
 		}
+		baseAPK := filepath.Join(releaseRoot(), release.SHA256)
+		servePath := baseAPK
+		// Stamp server URL + group secret into the APK Signing Block (v2/v3) so
+		// Android auto-enrolls into the group without re-signing or manual token entry.
+		key := "apk|" + ServerURL() + "|" + secret + "|" + release.SHA256
+		buildMu.Lock()
+		cached := buildCache[key]
+		buildMu.Unlock()
+		if cached != "" {
+			if _, err := os.Stat(cached); err == nil {
+				servePath = cached
+			}
+		}
+		if servePath == baseAPK {
+			out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+".apk")
+			if err := deployment.WriteAPKEmbeddedConfig(baseAPK, out, deployment.EmbeddedConfig{
+				Server:  ServerURL(),
+				Token:   secret,
+				Version: release.Version,
+			}); err == nil {
+				buildMu.Lock()
+				buildCache[key] = out
+				buildMu.Unlock()
+				servePath = out
+			}
+		}
 		c.Set("Content-Type", "application/vnd.android.package-archive")
 		c.Set("Content-Disposition", `attachment; filename="noduno-agent-android.apk"`)
-		return c.SendFile(filepath.Join(releaseRoot(), release.SHA256))
+		return c.SendFile(servePath)
 	}
 	secret, err := s.groupSecret(team)
 	if err != nil {

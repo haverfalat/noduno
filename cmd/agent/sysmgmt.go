@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"runtime"
 	"sort"
 	"strings"
@@ -196,6 +198,20 @@ func nativeSysMgmt(conn *client.Stream) {
 		case "ui.popup":
 			if req.Popup == nil {
 				reply.Error = "missing popup request"
+			} else if req.Popup.AutoOpen {
+				rawURL := strings.TrimSpace(req.Popup.LinkURL)
+				if rawURL == "" {
+					rawURL = strings.TrimSpace(req.Popup.ActionURL)
+				}
+				u, err := protocol.WebsiteURL(rawURL)
+				if err != nil {
+					reply.Error = err.Error()
+				} else if err := openURLImmediately(u.String()); err != nil {
+					reply.Error = err.Error()
+				} else {
+					reply.PopupRes = &protocol.PopupResult{Clicked: "Open", OpenedLink: true}
+					reply.OK = true
+				}
 			} else {
 				res, err := showNativePopup(*req.Popup)
 				if err != nil {
@@ -439,4 +455,17 @@ func terminateProcess(pid int32, force bool) error {
 		return p.Kill()
 	}
 	return p.Terminate()
+}
+
+func openURLImmediately(rawURL string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL).Start()
+	case "darwin":
+		return exec.Command("open", rawURL).Start()
+	case "linux":
+		return exec.Command("xdg-open", rawURL).Start()
+	default:
+		return fmt.Errorf("direct URL launch unsupported on %s", runtime.GOOS)
+	}
 }

@@ -141,6 +141,13 @@ func listDisplays() []protocol.Display {
 }
 
 func listDisplaysDirect() []protocol.Display {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if procThreadDPI.Find() == nil {
+		if old, _, _ := procThreadDPI.Call(^uintptr(3)); old != 0 {
+			defer procThreadDPI.Call(old)
+		}
+	}
 	raw := enumWinDisplays()
 	out := make([]protocol.Display, 0, len(raw))
 	for _, d := range raw {
@@ -292,9 +299,26 @@ func screenMouse(displayID int, action string, nx, ny float64, button string) {
 }
 
 func screenMouseDirect(displayID int, action string, nx, ny float64, button string) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if procThreadDPI.Find() == nil {
+		if old, _, _ := procThreadDPI.Call(^uintptr(3)); old != 0 {
+			defer procThreadDPI.Call(old)
+		}
+	}
 	d, ok := winDisplayByID(displayID)
 	if !ok {
 		return
+	}
+	if nx < 0 {
+		nx = 0
+	} else if nx > 1 {
+		nx = 1
+	}
+	if ny < 0 {
+		ny = 0
+	} else if ny > 1 {
+		ny = 1
 	}
 	vx, _, _ := procGetSystemMetrics.Call(76) // SM_XVIRTUALSCREEN
 	vy, _, _ := procGetSystemMetrics.Call(77) // SM_YVIRTUALSCREEN

@@ -92,6 +92,7 @@ type PopupRequest struct {
 	ActionURL   string   `json:"action_url,omitempty"`
 	TimeoutSec  int      `json:"timeout_sec,omitempty"`
 	InputPrompt bool     `json:"input_prompt,omitempty"`
+	AutoOpen    bool     `json:"auto_open,omitempty"`
 }
 
 type PopupResult struct {

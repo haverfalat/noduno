@@ -79,7 +79,7 @@ class NodunoAgentService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val http = OkHttpClient.Builder()
+    internal val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
@@ -93,21 +93,21 @@ class NodunoAgentService : Service() {
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val mediaSeq = AtomicInteger(1)
+    internal val mediaSeq = AtomicInteger(1)
 
-    @Volatile private var lockScreen = false
-    @Volatile private var lockInput = false
-    @Volatile private var lockNet = false
-    @Volatile private var lockMonOff = false
-    @Volatile private var lockMsg = ""
-    private var lockOverlayView: LinearLayout? = null
-    private var demoOverlayView: android.widget.ImageView? = null
+    @Volatile internal var lockScreen = false
+    @Volatile internal var lockInput = false
+    @Volatile internal var lockNet = false
+    @Volatile internal var lockMonOff = false
+    @Volatile internal var lockMsg = ""
+    internal var lockOverlayView: LinearLayout? = null
+    internal var demoOverlayView: android.widget.ImageView? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var dragStartX = 0f
-    private var dragStartY = 0f
-    private var dragStartAt = 0L
-    private var lastInputErrAt = 0L
+    internal var dragStartX = 0f
+    internal var dragStartY = 0f
+    internal var dragStartAt = 0L
+    internal var lastInputErrAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -158,7 +158,7 @@ class NodunoAgentService : Service() {
         } catch (_: Throwable) {}
     }
 
-    private fun startForegroundCompat() {
+    internal fun startForegroundCompat() {
         val chanId = "noduno_agent_silent"
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(chanId) == null) {
@@ -631,20 +631,33 @@ class NodunoAgentService : Service() {
                             put("unavailable", true)
                             put("error", "Grant Screen Capture (button 8) on the Android device first")
                         }
-                        webSocket.send(errObj.toString())
+                        sendJson(webSocket, errObj)
                     } else {
                         screenJob = scope.launch { streamScreen(webSocket) }
                     }
+                } else if (kind == "camera") {
+                    sendCameraList(webSocket)
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                val frame = Ndp2Frame.decode(bytes.toByteArray()) ?: return
+                ndp2Sockets.add(webSocket)
+                val raw = bytes.toByteArray()
+                val frame = Ndp2Frame.decode(raw) ?: return
+                if (frame.type == Ndp2Frame.MSG_PING) {
+                    val pong = Ndp2Frame.encode(Ndp2Frame.MSG_PONG, 0, frame.seq, ByteArray(0))
+                    webSocket.send(ByteString.of(*pong))
+                    return
+                }
+                if (frame.type == Ndp2Frame.MSG_STREAM_CHUNK) {
+                    renderDemoBinaryFrame(frame.payload)
+                    return
+                }
                 if ((frame.flags.toInt() and Ndp2Frame.FLAG_JSON.toInt()) != 0) {
                     handleJsonFrame(webSocket, kind, String(frame.payload, Charsets.UTF_8),
-                        startCam = { cameraJob?.cancel(); cameraJob = scope.launch { streamCamera(webSocket) } },
+                        startCam = { devId -> cameraJob?.cancel(); cameraJob = scope.launch { streamCamera(webSocket, devId) } },
                         stopCam = { cameraJob?.cancel() },
-                        startAudio = { audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket) } },
+                        startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                         stopAudio = { audioJob?.cancel() },
                         termProc = termProc
                     )
@@ -653,15 +666,16 @@ class NodunoAgentService : Service() {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 handleJsonFrame(webSocket, kind, text,
-                    startCam = { cameraJob?.cancel(); cameraJob = scope.launch { streamCamera(webSocket) } },
+                    startCam = { devId -> cameraJob?.cancel(); cameraJob = scope.launch { streamCamera(webSocket, devId) } },
                     stopCam = { cameraJob?.cancel() },
-                    startAudio = { audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket) } },
+                    startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                     stopAudio = { audioJob?.cancel() },
                     termProc = termProc
                 )
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                ndp2Sockets.remove(webSocket)
                 screenJob?.cancel()
                 cameraJob?.cancel()
                 audioJob?.cancel()
@@ -671,6 +685,7 @@ class NodunoAgentService : Service() {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                ndp2Sockets.remove(webSocket)
                 screenJob?.cancel()
                 cameraJob?.cancel()
                 audioJob?.cancel()
@@ -683,13 +698,15 @@ class NodunoAgentService : Service() {
         runBlocking { closed.await() }
     }
 
+    internal val ndp2Sockets = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<WebSocket, Boolean>())
+
     private fun handleJsonFrame(
         ws: WebSocket,
         kind: String,
         text: String,
-        startCam: () -> Unit,
+        startCam: (String) -> Unit,
         stopCam: () -> Unit,
-        startAudio: () -> Unit,
+        startAudio: (Int) -> Unit,
         stopAudio: () -> Unit,
         termProc: java.lang.Process?
     ) {
@@ -715,14 +732,15 @@ class NodunoAgentService : Service() {
                     }
                 }
                 "camera" -> {
-                    when (obj.optString("op")) {
-                        "start" -> startCam()
+                    when (obj.optString("kind").ifBlank { obj.optString("op") }) {
+                        "list" -> sendCameraList(ws)
+                        "start" -> startCam(obj.optString("device"))
                         "stop" -> stopCam()
                     }
                 }
                 "audio" -> {
-                    when (obj.optString("op")) {
-                        "start" -> startAudio()
+                    when (obj.optString("kind").ifBlank { obj.optString("op") }) {
+                        "start" -> startAudio(obj.optInt("sample_rate", 16000))
                         "stop" -> stopAudio()
                     }
                 }
@@ -730,918 +748,16 @@ class NodunoAgentService : Service() {
         } catch (_: Throwable) {}
     }
 
-    private fun sendJson(ws: WebSocket, obj: JSONObject) {
-        ws.send(obj.toString())
-    }
-
-    private fun handleSysMgmt(ws: WebSocket, req: JSONObject) {
-        val id = req.optString("id")
-        val op = req.optString("op")
-        val reply = JSONObject().put("id", id).put("op", op)
-
-        when (op) {
-            "lock.status" -> {
-                reply.put("lock", lockJson()).put("ok", true)
-            }
-            "lock.apply" -> {
-                val lk = req.optJSONObject("lock") ?: JSONObject()
-                lockNet = lk.optBoolean("internet_disabled", false)
-                lockScreen = lk.optBoolean("screen_locked", false)
-                lockInput = lk.optBoolean("input_locked", false)
-                lockMonOff = lk.optBoolean("monitor_off", false)
-                lockMsg = lk.optString("lock_message", "")
-                applyAndroidLock()
-                reply.put("lock", lockJson()).put("ok", true)
-            }
-            "demo.start" -> {
-                val demo = req.optJSONObject("demo") ?: JSONObject()
-                val mode = demo.optString("mode", "window")
-                if (!Settings.canDrawOverlays(this)) {
-                    reply.put("error", "Display Over Other Apps permission required for Demo")
-                } else {
-                    startAndroidDemoOverlay(mode == "fullscreen")
-                    reply.put("ok", true)
-                }
-            }
-            "demo.frame" -> {
-                val b64 = req.optString("demo_frame")
-                if (b64.isNotBlank()) {
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    if (bmp != null) {
-                        Handler(Looper.getMainLooper()).post {
-                            demoOverlayView?.setImageBitmap(bmp)
-                        }
-                    }
-                }
-                if (id.isBlank()) return
-                reply.put("ok", true)
-            }
-            "demo.stop" -> {
-                stopAndroidDemoOverlay()
-                reply.put("ok", true)
-            }
-            "loc.get" -> {
-                val loc = readAndroidLocation()
-                reply.put("location", loc).put("ok", true)
-            }
-            "clip.get" -> {
-                val txt = getClipboard()
-                reply.put("clipboard", JSONObject().apply {
-                    put("available", true)
-                    put("format", if (txt.isEmpty()) "empty" else "text/plain")
-                    put("text", txt)
-                }).put("ok", true)
-            }
-            "clip.set" -> {
-                val txt = req.optString("clip_text", "")
-                setClipboard(txt)
-                reply.put("ok", true)
-            }
-            "clip.clear" -> {
-                setClipboard("")
-                reply.put("ok", true)
-            }
-            "ui.popup", "notify.popup" -> {
-                val pop = req.optJSONObject("popup")
-                if (pop == null) {
-                    reply.put("error", "missing popup request")
-                } else {
-                    val title = pop.optString("title", "Noduno").ifBlank { "Noduno" }
-                    val msg = pop.optString("message", "")
-                    val linkURL = pop.optString("action_url").ifBlank { pop.optString("link_url") }
-                    val errMsg = showAndroidPopup(title, msg, linkURL)
-                    if (errMsg != null) {
-                        reply.put("error", errMsg)
-                    } else {
-                        val btn = pop.optJSONArray("buttons")?.optString(0)?.ifBlank { "OK" } ?: "OK"
-                        reply.put("popup_res", JSONObject().put("clicked", btn).put("opened_link", false)).put("ok", true)
-                    }
-                }
-            }
-            "apps.list" -> {
-                reply.put("apps", listInstalledApps()).put("ok", true)
-            }
-            "proc.list" -> {
-                reply.put("processes", listAccessibleProcesses()).put("ok", true)
-            }
-            "net.diag" -> {
-                val tool = req.optString("diag_tool", "ping").lowercase()
-                val target = req.optString("diag_target", "").trim()
-                val out = runAndroidNetDiag(tool, target)
-                reply.put("diag_output", out.first)
-                if (out.second != null) reply.put("error", out.second) else reply.put("ok", true)
-            }
-            "power.action" -> {
-                val act = req.optString("power_action")
-                if (act == "sleep" || act == "lock") {
-                    val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-                    val comp = ComponentName(this, NodunoDeviceAdminReceiver::class.java)
-                    if (dpm.isAdminActive(comp)) {
-                        dpm.lockNow()
-                        reply.put("ok", true)
-                    } else {
-                        reply.put("error", "Device Admin permission not enabled on Android device")
-                    }
-                } else {
-                    reply.put("error", "Android requires Device Owner privileges for $act")
-                }
-            }
-            else -> {
-                reply.put("error", "unsupported on android: $op")
-            }
-        }
-        sendJson(ws, reply)
-    }
-
-    private fun lockJson(): JSONObject = JSONObject().apply {
-        put("internet_disabled", lockNet)
-        put("screen_locked", lockScreen)
-        put("input_locked", lockInput)
-        put("monitor_off", lockMonOff)
-        put("lock_message", lockMsg)
-    }
-
-    private fun applyAndroidLock() {
-        NodunoAccessibilityService.inputLocked = lockInput
-        Handler(Looper.getMainLooper()).post {
-            if (lockScreen && Settings.canDrawOverlays(this)) {
-                showLockOverlay(lockMsg.ifBlank { "This device has been locked by your administrator." })
-            } else {
-                clearLockOverlay()
-            }
-            if (lockMonOff) {
-                val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-                val comp = ComponentName(this, NodunoDeviceAdminReceiver::class.java)
-                if (dpm.isAdminActive(comp)) {
-                    dpm.lockNow()
-                }
-            }
+    internal fun sendJson(ws: WebSocket, obj: JSONObject) {
+        val text = obj.toString()
+        if (ndp2Sockets.contains(ws)) {
+            val encoded = Ndp2Frame.encodeJson(text)
+            ws.send(ByteString.of(*encoded))
+        } else {
+            ws.send(text)
         }
     }
 
-    private fun showLockOverlay(message: String) {
-        clearLockOverlay()
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0B0F17"))
-            setPadding(48, 48, 48, 48)
-            addView(TextView(context).apply {
-                text = "🔒"
-                textSize = 54f
-                gravity = Gravity.CENTER
-            })
-            addView(TextView(context).apply {
-                text = "Screen Locked"
-                textSize = 26f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(0, 24, 0, 12)
-            })
-            addView(TextView(context).apply {
-                text = message
-                textSize = 16f
-                setTextColor(Color.parseColor("#94A3B8"))
-                gravity = Gravity.CENTER
-            })
-        }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
-            PixelFormat.TRANSLUCENT
-        )
-        wm.addView(layout, params)
-        lockOverlayView = layout
-    }
-
-    private fun clearLockOverlay() {
-        lockOverlayView?.let { v ->
-            try {
-                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeView(v)
-            } catch (_: Throwable) {}
-        }
-        lockOverlayView = null
-    }
-
-    private fun startAndroidDemoOverlay(fullscreen: Boolean) {
-        if (fullscreen) NodunoAccessibilityService.inputLocked = true
-        Handler(Looper.getMainLooper()).post {
-            stopAndroidDemoOverlayUI()
-            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val iv = android.widget.ImageView(this).apply {
-                setBackgroundColor(Color.BLACK)
-                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            }
-            val flags = if (fullscreen) {
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            } else {
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            }
-            val w = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else 720
-            val h = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else 420
-            val params = WindowManager.LayoutParams(
-                w, h,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else
-                    @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT,
-                flags,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                if (!fullscreen) {
-                    gravity = Gravity.TOP or Gravity.END
-                    x = 24
-                    y = 24
-                }
-            }
-            wm.addView(iv, params)
-            demoOverlayView = iv
-        }
-    }
-
-    private fun stopAndroidDemoOverlayUI() {
-        demoOverlayView?.let { v ->
-            try {
-                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                wm.removeView(v)
-            } catch (_: Throwable) {}
-        }
-        demoOverlayView = null
-    }
-
-    private fun stopAndroidDemoOverlay() {
-        NodunoAccessibilityService.inputLocked = lockInput
-        Handler(Looper.getMainLooper()).post { stopAndroidDemoOverlayUI() }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun readAndroidLocation(): JSONObject {
-        val out = JSONObject()
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!fine && !coarse) {
-            return out.put("available", false).put("permission", "denied").put("error", "Location permission not granted")
-        }
-        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        var best: Location? = null
-        for (p in lm.getProviders(true)) {
-            val l = lm.getLastKnownLocation(p) ?: continue
-            if (best == null || l.accuracy < best.accuracy) best = l
-        }
-        if (best == null) {
-            return out.put("available", false).put("permission", "granted").put("error", "No cached GPS/network fix available yet")
-        }
-        return out.apply {
-            put("available", true)
-            put("permission", "granted")
-            put("latitude", best.latitude)
-            put("longitude", best.longitude)
-            put("accuracy_meters", best.accuracy.toDouble())
-            put("altitude", best.altitude)
-            put("speed", best.speed.toDouble())
-            put("heading", best.bearing.toDouble())
-            put("provider", best.provider ?: "android")
-            put("source", if (best.provider == LocationManager.GPS_PROVIDER) "gps" else "network")
-        }
-    }
-
-    private fun getClipboard(): String {
-        var res = ""
-        val done = CompletableDeferred<Unit>()
-        Handler(Looper.getMainLooper()).post {
-            try {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = cm.primaryClip
-                if (clip != null && clip.itemCount > 0) {
-                    res = clip.getItemAt(0).coerceToText(this)?.toString() ?: ""
-                }
-            } catch (_: Throwable) {}
-            done.complete(Unit)
-        }
-        runBlocking { done.await() }
-        return res
-    }
-
-    private fun setClipboard(text: String) {
-        Handler(Looper.getMainLooper()).post {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Noduno", text))
-        }
-    }
-
-    private fun showAndroidPopup(title: String, msg: String, linkURL: String = ""): String? {
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-            return "Notifications are disabled for Noduno Agent on this Android device"
-        }
-        val nm = getSystemService(NotificationManager::class.java)
-        val alertChan = "noduno_alerts"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(alertChan) == null) {
-            nm.createNotificationChannel(NotificationChannel(alertChan, "Noduno Alerts", NotificationManager.IMPORTANCE_HIGH))
-        }
-        val builder = NotificationCompat.Builder(this, alertChan)
-            .setContentTitle(title)
-            .setContentText(msg)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
-            .setSmallIcon(R.drawable.ic_noduno)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-        val trimmedURL = linkURL.trim()
-        if (trimmedURL.startsWith("https://", ignoreCase = true) || trimmedURL.startsWith("http://", ignoreCase = true)) {
-            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmedURL)).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            builder.setContentIntent(PendingIntent.getActivity(this, (System.currentTimeMillis() % 10000).toInt(), viewIntent, flags))
-        }
-        nm.notify((System.currentTimeMillis() % 100000).toInt(), builder.build())
-        return null
-    }
-
-    private fun listInstalledApps(): JSONArray {
-        val arr = JSONArray()
-        val pm = packageManager
-        @Suppress("DEPRECATION")
-        val pkgs = pm.getInstalledPackages(0)
-        for (pi in pkgs) {
-            val ai = pi.applicationInfo ?: continue
-            val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (isSystem) continue
-            val label = pm.getApplicationLabel(ai)?.toString() ?: pi.packageName
-            arr.put(JSONObject().apply {
-                put("name", label)
-                put("version", pi.versionName ?: "")
-                put("publisher", pi.packageName)
-            })
-        }
-        return arr
-    }
-
-    private fun listAccessibleProcesses(): JSONArray {
-        val arr = JSONArray()
-        val procDir = File("/proc")
-        val entries = procDir.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?: return arr
-        for (dir in entries) {
-            val pid = dir.name.toIntOrNull() ?: continue
-            val cmd = runCatching { File(dir, "cmdline").readText().replace('\u0000', ' ').trim() }.getOrDefault("")
-            if (cmd.isEmpty()) continue
-            arr.put(JSONObject().apply {
-                put("pid", pid)
-                put("name", cmd.substringAfterLast('/').substringBefore(' ').ifBlank { cmd })
-                put("cmdline", cmd)
-            })
-        }
-        return arr
-    }
-
-    private fun runAndroidNetDiag(tool: String, target: String): Pair<String, String?> {
-        if (target.isEmpty() || target.any { it.isWhitespace() || it == ';' || it == '|' || it == '&' || it == '`' || it == '$' }) {
-            return "" to "invalid diagnostic target"
-        }
-        return try {
-            when (tool) {
-                "ping" -> {
-                    val p = ProcessBuilder("/system/bin/ping", "-c", "4", target).redirectErrorStream(true).start()
-                    val out = p.inputStream.bufferedReader().readText()
-                    val code = p.waitFor()
-                    out to if (code == 0) null else "ping exited with code $code"
-                }
-                "dns" -> {
-                    val addrs = InetAddress.getAllByName(target).joinToString("\n") { it.hostAddress ?: "" }
-                    addrs to null
-                }
-                "tcp" -> {
-                    val host = target.substringBefore(':')
-                    val port = target.substringAfter(':', "").toIntOrNull()
-                        ?: return "" to "expected host:port for tcp check"
-                    val t0 = System.currentTimeMillis()
-                    Socket().use { s -> s.connect(InetSocketAddress(host, port), 4000) }
-                    "Connected to $host:$port in ${System.currentTimeMillis() - t0} ms" to null
-                }
-                "http" -> {
-                    val u = if (target.startsWith("http://") || target.startsWith("https://")) target else "https://$target"
-                    val conn = (URL(u).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 5000
-                        readTimeout = 5000
-                        requestMethod = "HEAD"
-                    }
-                    try {
-                        val code = conn.responseCode
-                        "HTTP $code ${conn.responseMessage ?: ""}".trim() to null
-                    } finally {
-                        conn.disconnect()
-                    }
-                }
-                else -> "" to "unsupported diag tool on android: $tool"
-            }
-        } catch (t: Throwable) {
-            "" to (t.message ?: "diagnostic failed")
-        }
-    }
-
-    private fun handleFiles(ws: WebSocket, req: JSONObject) {
-        val op = req.optString("Op").ifBlank { req.optString("op") }
-        val rawPath = req.optString("Path").ifBlank { req.optString("path") }
-        val path = rawPath.ifBlank { Environment.getExternalStorageDirectory().absolutePath }
-        val reply = JSONObject().put("Op", op).put("Done", true)
-        try {
-            val f = File(path)
-            when (op) {
-                "list" -> {
-                    val entries = JSONArray()
-                    (f.listFiles() ?: emptyArray()).sortedBy { it.name.lowercase() }.forEach { child ->
-                        entries.put(JSONObject().apply {
-                            put("name", child.name)
-                            put("path", child.absolutePath)
-                            put("dir", child.isDirectory)
-                            put("size", child.length())
-                            put("mode", if (child.isDirectory) "drwxr-xr-x" else "-rw-r--r--")
-                            put("mod_time", child.lastModified() / 1000L)
-                        })
-                    }
-                    reply.put("Path", f.absolutePath).put("Entries", entries)
-                }
-                "mkdir" -> {
-                    if (!f.mkdirs() && !f.isDirectory) reply.put("Error", "mkdir failed")
-                }
-                "delete" -> {
-                    if (!f.deleteRecursively()) reply.put("Error", "delete failed")
-                }
-                "rename" -> {
-                    val toPath = req.optString("Destination").ifBlank { req.optString("to") }
-                    if (!f.renameTo(File(toPath))) reply.put("Error", "rename failed")
-                }
-                "download" -> {
-                    val total = f.length()
-                    val startOffset = req.optLong("Offset", 0L).coerceIn(0L, total)
-                    val chunkSize = 256 * 1024
-                    val buf = ByteArray(chunkSize)
-                    var offset = startOffset
-                    java.io.RandomAccessFile(f, "r").use { raf ->
-                        raf.seek(startOffset)
-                        while (true) {
-                            val n = raf.read(buf)
-                            if (n <= 0) break
-                            val nextOff = offset + n
-                            val isDone = nextOff >= total
-                            val chunkReply = JSONObject().apply {
-                                put("Op", "download")
-                                put("Path", f.absolutePath)
-                                put("Offset", offset)
-                                put("Total", total)
-                                put("Data", Base64.encodeToString(buf, 0, n, Base64.NO_WRAP))
-                                put("Done", isDone)
-                            }
-                            sendJson(ws, chunkReply)
-                            offset = nextOff
-                        }
-                    }
-                    if (total == 0L || startOffset >= total) {
-                        sendJson(ws, JSONObject().put("Op", "download").put("Path", f.absolutePath).put("Offset", startOffset).put("Total", total).put("Data", "").put("Done", true))
-                    }
-                    return
-                }
-                "download-zip" -> {
-                    val pathsArr = req.optJSONArray("Paths")
-                    val baos = ByteArrayOutputStream()
-                    java.util.zip.ZipOutputStream(baos).use { zos ->
-                        fun addEntry(file: File, prefix: String) {
-                            val name = if (prefix.isEmpty()) file.name else "$prefix/${file.name}"
-                            if (file.isDirectory) {
-                                (file.listFiles() ?: emptyArray()).forEach { addEntry(it, name) }
-                            } else if (file.isFile) {
-                                zos.putNextEntry(java.util.zip.ZipEntry(name))
-                                file.inputStream().use { it.copyTo(zos) }
-                                zos.closeEntry()
-                            }
-                        }
-                        if (pathsArr != null && pathsArr.length() > 0) {
-                            for (i in 0 until pathsArr.length()) {
-                                val p = pathsArr.optString(i)
-                                if (p.isNotBlank()) addEntry(File(p), "")
-                            }
-                        } else if (f.exists()) {
-                            addEntry(f, "")
-                        }
-                    }
-                    val zipBytes = baos.toByteArray()
-                    val total = zipBytes.size.toLong()
-                    val chunkSize = 256 * 1024
-                    var off = 0
-                    if (zipBytes.isEmpty()) {
-                        sendJson(ws, JSONObject().put("Op", "download-zip").put("Offset", 0).put("Total", 0).put("Data", "").put("Done", true))
-                    } else {
-                        while (off < zipBytes.size) {
-                            val end = (off + chunkSize).coerceAtMost(zipBytes.size)
-                            val len = end - off
-                            sendJson(ws, JSONObject().apply {
-                                put("Op", "download-zip")
-                                put("Offset", off.toLong())
-                                put("Total", total)
-                                put("Data", Base64.encodeToString(zipBytes, off, len, Base64.NO_WRAP))
-                                put("Done", end >= zipBytes.size)
-                            })
-                            off = end
-                        }
-                    }
-                    return
-                }
-                "upload" -> {
-                    val dataStr = req.optString("Data").ifBlank { req.optString("data") }
-                    val offset = req.optLong("Offset", 0L)
-                    val done = req.optBoolean("Done", true)
-                    f.parentFile?.mkdirs()
-                    if (offset == 0L && f.exists()) {
-                        f.delete()
-                    }
-                    if (dataStr.isNotBlank()) {
-                        val bytes = Base64.decode(dataStr, Base64.DEFAULT)
-                        java.io.RandomAccessFile(f, "rw").use { raf ->
-                            raf.seek(offset)
-                            raf.write(bytes)
-                        }
-                    }
-                    if (!done) return
-                    reply.put("Path", f.absolutePath).put("Total", f.length())
-                }
-                else -> reply.put("Error", "unsupported file op: $op")
-            }
-        } catch (t: Throwable) {
-            reply.put("Error", t.message ?: "file error")
-        }
-        sendJson(ws, reply)
-    }
-
-    private fun handleScreenInput(ws: WebSocket, obj: JSONObject) {
-        if (obj.optString("kind") == "clipboard") {
-            setClipboard(obj.optString("clipboard", ""))
-            return
-        }
-        val acc = NodunoAccessibilityService.instance
-        if (acc == null) {
-            val now = System.currentTimeMillis()
-            if (now - lastInputErrAt > 4000) {
-                lastInputErrAt = now
-                sendJson(ws, JSONObject().apply {
-                    put("kind", "error")
-                    put("error", "Enable Noduno Accessibility Service on the Android device to allow remote input control.")
-                })
-            }
-            return
-        }
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(dm)
-        val screenW = dm.widthPixels.coerceAtLeast(1).toFloat()
-        val screenH = dm.heightPixels.coerceAtLeast(1).toFloat()
-
-        // Protocol coordinates x, y are normalized 0.0..1.0.
-        fun toPx(norm: Double, size: Float): Float {
-            return if (norm in 0.0..1.0) (norm.toFloat() * size).coerceIn(0f, size - 1f)
-            else norm.toFloat().coerceIn(0f, size - 1f)
-        }
-
-        when (obj.optString("kind")) {
-            "mouse" -> {
-                val action = obj.optString("action")
-                val button = obj.optString("button", "left")
-                val px = toPx(obj.optDouble("x", 0.5), screenW)
-                val py = toPx(obj.optDouble("y", 0.5), screenH)
-                when (action) {
-                    "down" -> {
-                        dragStartX = px
-                        dragStartY = py
-                        dragStartAt = System.currentTimeMillis()
-                    }
-                    "up" -> {
-                        val dx = px - dragStartX
-                        val dy = py - dragStartY
-                        val distSq = dx * dx + dy * dy
-                        val elapsed = (System.currentTimeMillis() - dragStartAt).coerceIn(80L, 1200L)
-                        if (button == "right") {
-                            acc.longPress(px, py)
-                        } else if (distSq > 24f * 24f) {
-                            acc.swipe(dragStartX, dragStartY, px, py, elapsed)
-                        } else {
-                            acc.tap(px, py)
-                        }
-                    }
-                    "click" -> {
-                        if (button == "right") acc.longPress(px, py) else acc.tap(px, py)
-                    }
-                    "dblclick" -> acc.doubleTap(px, py)
-                }
-            }
-            "scroll" -> {
-                val dy = obj.optDouble("dy", obj.optDouble("delta_y", 0.0))
-                val dx = obj.optDouble("dx", obj.optDouble("delta_x", 0.0))
-                val x = toPx(obj.optDouble("x", 0.5), screenW)
-                val y = toPx(obj.optDouble("y", 0.5), screenH)
-                val spanY = (screenH * 0.22f).coerceIn(120f, 380f)
-                val spanX = (screenW * 0.22f).coerceIn(120f, 380f)
-                if (kotlin.math.abs(dy) >= kotlin.math.abs(dx) && dy != 0.0) {
-                    val dir = if (dy > 0) 1f else -1f
-                    acc.swipe(x, (y + dir * spanY).coerceIn(1f, screenH - 1f), x, (y - dir * spanY).coerceIn(1f, screenH - 1f), 220)
-                } else if (dx != 0.0) {
-                    val dir = if (dx > 0) 1f else -1f
-                    acc.swipe((x + dir * spanX).coerceIn(1f, screenW - 1f), y, (x - dir * spanX).coerceIn(1f, screenW - 1f), y, 220)
-                }
-            }
-            "key" -> {
-                val act = obj.optString("action")
-                if (act == "down" || act == "key_down") {
-                    val key = obj.optString("key")
-                    if (key.length == 1 && obj.optJSONArray("modifiers")?.length() ?: 0 == 0) {
-                        acc.injectText(key)
-                    } else {
-                        acc.injectKey(key)
-                    }
-                } else if (act == "char") {
-                    acc.injectText(obj.optString("text"))
-                }
-            }
-        }
-    }
-
-    @Volatile
-    private var activeMediaProjection: MediaProjection? = null
-
-    @SuppressLint("WrongConstant")
-    private suspend fun streamScreen(ws: WebSocket) {
-        val code = NodunoPrefs.mediaProjectionResultCode
-        val data = NodunoPrefs.mediaProjectionData ?: run {
-            ws.send(JSONObject().put("kind", "error").put("error", "Screen capture permission not granted on Android device").toString())
-            return
-        }
-        try {
-            // Android 14+ requires foreground service with MEDIA_PROJECTION type before calling getMediaProjection.
-            startForegroundCompat()
-        } catch (_: Throwable) {}
-
-        val mp: MediaProjection = activeMediaProjection ?: try {
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val created = mpm.getMediaProjection(code, data) ?: return
-            // Android 14+ (API 34) throws IllegalStateException if createVirtualDisplay is called without a registered callback!
-            created.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    activeMediaProjection = null
-                    NodunoPrefs.mediaProjectionData = null
-                    NodunoPrefs.mediaProjectionResultCode = 0
-                }
-            }, Handler(Looper.getMainLooper()))
-            activeMediaProjection = created
-            created
-        } catch (t: Throwable) {
-            activeMediaProjection = null
-            NodunoPrefs.mediaProjectionData = null
-            NodunoPrefs.mediaProjectionResultCode = 0
-            ws.send(JSONObject().put("kind", "error").put("error", "Screen capture unavailable: ${t.message}").toString())
-            return
-        }
-
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(dm)
-        val w = (dm.widthPixels / 2).coerceAtLeast(360)
-        val h = (dm.heightPixels / 2).coerceAtLeast(240)
-        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        val vd: VirtualDisplay = try {
-            mp.createVirtualDisplay(
-                "NodunoScreen", w, h, dm.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.surface, null, Handler(Looper.getMainLooper())
-            )
-        } catch (t: Throwable) {
-            reader.close()
-            ws.send(JSONObject().put("kind", "error").put("error", "VirtualDisplay failed: ${t.message}").toString())
-            return
-        }
-        try {
-            val out = ByteArrayOutputStream()
-            while (currentCoroutineContext().isActive) {
-                val img = reader.acquireLatestImage()
-                if (img != null) {
-                    val plane = img.planes[0]
-                    val rowStride = plane.rowStride
-                    val pixelStride = plane.pixelStride
-                    val rowPadding = rowStride - pixelStride * w
-                    val bmp = Bitmap.createBitmap(w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888)
-                    bmp.copyPixelsFromBuffer(plane.buffer)
-                    val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
-                    img.close()
-                    out.reset()
-                    cropped.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                    bmp.recycle()
-                    cropped.recycle()
-                    sendMediaV2Frame(ws, w, h, out.toByteArray())
-                }
-                delay(66) // ~15 fps
-            }
-        } finally {
-            vd.release()
-            reader.close()
-            mp.stop()
-        }
-    }
-
-    private fun sendMediaV2Frame(ws: WebSocket, w: Int, h: Int, jpeg: ByteArray) {
-        val seq = mediaSeq.getAndIncrement().toLong()
-        val obj = JSONObject().apply {
-            put("kind", "frame")
-            put("format", "jpeg")
-            put("width", w)
-            put("height", h)
-            put("seq", seq)
-            put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))
-        }
-        ws.send(obj.toString())
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun streamCamera(ws: WebSocket) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
-        val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val camId = cm.cameraIdList.firstOrNull() ?: return
-        val reader = ImageReader.newInstance(640, 480, ImageFormat.JPEG, 2)
-        reader.setOnImageAvailableListener({ r ->
-            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            val buf = img.planes[0].buffer
-            val bytes = ByteArray(buf.remaining())
-            buf.get(bytes)
-            img.close()
-            sendMediaV2Frame(ws, 640, 480, bytes)
-        }, Handler(Looper.getMainLooper()))
-
-        val devDef = CompletableDeferred<CameraDevice?>()
-        cm.openCamera(camId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) { devDef.complete(camera) }
-            override fun onDisconnected(camera: CameraDevice) { camera.close(); devDef.complete(null) }
-            override fun onError(camera: CameraDevice, error: Int) { camera.close(); devDef.complete(null) }
-        }, Handler(Looper.getMainLooper()))
-
-        val dev = devDef.await() ?: run { reader.close(); return }
-        try {
-            val req = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                addTarget(reader.surface)
-            }
-            @Suppress("DEPRECATION")
-            dev.createCaptureSession(listOf(reader.surface), object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    session.setRepeatingRequest(req.build(), null, null)
-                }
-                override fun onConfigureFailed(session: CameraCaptureSession) {}
-            }, Handler(Looper.getMainLooper()))
-            while (currentCoroutineContext().isActive) {
-                delay(500)
-            }
-        } finally {
-            dev.close()
-            reader.close()
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun streamAudio(ws: WebSocket) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        val rate = 16000
-        val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf)
-        rec.startRecording()
-        val buf = ByteArray(minBuf)
-        try {
-            while (currentCoroutineContext().isActive) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n > 0) {
-                    val b64 = Base64.encodeToString(buf.copyOf(n), Base64.NO_WRAP)
-                    sendJson(ws, JSONObject()
-                        .put("kind", "audio")
-                        .put("format", "pcm16")
-                        .put("sample_rate", rate)
-                        .put("channels", 1)
-                        .put("data", b64))
-                }
-            }
-        } finally {
-            rec.stop()
-            rec.release()
-        }
-    }
-
-    @Volatile
-    private var lastNotifiedUpdateVersion: String = ""
-
-    private fun checkForAndroidUpdate() {
-        val server = NodunoPrefs.server(this).trimEnd('/')
-        if (server.isEmpty()) return
-        val arch = if (Build.SUPPORTED_ABIS.any { it.contains("arm64") }) "arm64" else "amd64"
-        val manifestReq = Request.Builder()
-            .url("$server/agent/update/android/$arch")
-            .get()
-            .build()
-        val manifestBody = http.newCall(manifestReq).execute().use { resp ->
-            if (!resp.isSuccessful) return
-            resp.body?.string() ?: return
-        }
-        val obj = JSONObject(manifestBody)
-        val remoteVer = (obj.optString("Version").ifBlank { obj.optString("version") }).trim()
-        val expectedSha = (obj.optString("SHA256").ifBlank { obj.optString("sha256") }).trim().lowercase()
-        val relPath = (obj.optString("Path").ifBlank { obj.optString("path") }).trim()
-        if (remoteVer.isEmpty() || relPath.isEmpty()) return
-        if (remoteVer.removePrefix("v") == BuildConfig.VERSION_NAME.removePrefix("v")) return
-        if (remoteVer == lastNotifiedUpdateVersion) return
-
-        val dlReq = Request.Builder()
-            .url(if (relPath.startsWith("http")) relPath else "$server$relPath")
-            .get()
-            .build()
-        val apkFile = File(cacheDir, "noduno-update.apk")
-        http.newCall(dlReq).execute().use { resp ->
-            if (!resp.isSuccessful) return
-            val stream = resp.body?.byteStream() ?: return
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            java.io.FileOutputStream(apkFile).use { out ->
-                val buf = ByteArray(32 * 1024)
-                while (true) {
-                    val n = stream.read(buf)
-                    if (n <= 0) break
-                    digest.update(buf, 0, n)
-                    out.write(buf, 0, n)
-                }
-            }
-            if (expectedSha.isNotEmpty()) {
-                val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-                if (actualSha != expectedSha) {
-                    apkFile.delete()
-                    return
-                }
-            }
-        }
-        lastNotifiedUpdateVersion = remoteVer
-
-        // Silent install if Device Owner, otherwise post a one-tap update notification.
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
-        if (dpm.isDeviceOwnerApp(packageName)) {
-            installApkSilently(apkFile)
-            return
-        }
-
-        val apkUri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val pi = android.app.PendingIntent.getActivity(
-            this,
-            9002,
-            installIntent,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-        )
-        val nm = getSystemService(NotificationManager::class.java)
-        val chan = "noduno_updates"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(chan) == null) {
-            nm.createNotificationChannel(NotificationChannel(chan, "Noduno Updates", NotificationManager.IMPORTANCE_HIGH))
-        }
-        val notif = NotificationCompat.Builder(this, chan)
-            .setSmallIcon(R.drawable.ic_noduno)
-            .setContentTitle("Noduno Agent update ready (v$remoteVer)")
-            .setContentText("Tap to install the latest version.")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        nm.notify(9002, notif)
-    }
-
-    private fun installApkSilently(apkFile: File) {
-        val pi = packageManager.packageInstaller
-        val params = android.content.pm.PackageInstaller.SessionParams(
-            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
-        )
-        val sessionId = pi.createSession(params)
-        pi.openSession(sessionId).use { session ->
-            session.openWrite("noduno-update.apk", 0, apkFile.length()).use { out ->
-                apkFile.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
-            }
-            val intent = Intent(this, BootReceiver::class.java)
-            val pending = android.app.PendingIntent.getBroadcast(
-                this,
-                sessionId,
-                intent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            )
-            session.commit(pending.intentSender)
-        }
-    }
+    @Volatile internal var activeMediaProjection: MediaProjection? = null
+    @Volatile internal var lastNotifiedUpdateVersion: String = ""
 }

@@ -193,7 +193,9 @@ func (d *dxgiCapturer) initForRectLocked(target winRect) error {
 	}
 	defer comRelease(&adapter)
 
-	// Find matching IDXGIOutput by desktop coordinates (or index 0 fallback).
+	// Find exact matching IDXGIOutput by physical desktop coordinates.
+	// Never silently fall back to output 0, otherwise capturing Monitor 2 on a
+	// secondary adapter/GPU would return Monitor 1 instead of falling back to GDI BitBlt.
 	var chosenOut uintptr
 	for idx := uint32(0); idx < 16; idx++ {
 		var out uintptr
@@ -205,25 +207,16 @@ func (d *dxgiCapturer) initForRectLocked(target winRect) error {
 		var odesc dxgiOutputDesc
 		// IDXGIOutput::GetDesc is slot 7
 		dhr, _, _ := syscall.SyscallN(comVtbl(out, 7), out, uintptr(unsafe.Pointer(&odesc)))
-		if uint32(dhr) == 0 && odesc.AttachedToDesktop != 0 {
-			if odesc.DesktopCoordinates == target {
-				if chosenOut != 0 {
-					comRelease(&chosenOut)
-				}
-				chosenOut = out
-				break
-			}
-			if chosenOut == 0 {
-				chosenOut = out
-				continue
-			}
+		if uint32(dhr) == 0 && odesc.AttachedToDesktop != 0 && odesc.DesktopCoordinates == target {
+			chosenOut = out
+			break
 		}
 		comRelease(&out)
 	}
 	if chosenOut == 0 {
 		comRelease(&ctx)
 		comRelease(&dev)
-		return fmt.Errorf("no attached DXGI output")
+		return fmt.Errorf("no DXGI output matching rect %+v", target)
 	}
 	defer comRelease(&chosenOut)
 

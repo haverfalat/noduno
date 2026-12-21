@@ -25,6 +25,7 @@ func (b *dashboard) showWebsitesFor(parent fyne.Window, initial []protocol.Devic
 
 	name, address := widget.NewEntry(), widget.NewEntry()
 	address.SetPlaceHolder("https://")
+	autoOpenCheck := widget.NewCheck("Open immediately on target (skip user prompt)", nil)
 	var presets []protocol.UserPreset
 	var selected int64
 	status := widget.NewLabel("")
@@ -124,6 +125,7 @@ func (b *dashboard) showWebsitesFor(parent fyne.Window, initial []protocol.Devic
 						Popup: &protocol.PopupRequest{
 							Title: "Open website", Message: "Your administrator sent a link to " + u.Host + ".",
 							LinkText: "Open website", LinkURL: u.String(), Buttons: []string{"Dismiss"}, TimeoutSec: 60,
+							AutoOpen: autoOpenCheck.Checked,
 						},
 					}, 75*time.Second)
 					if err != nil {
@@ -143,7 +145,7 @@ func (b *dashboard) showWebsitesFor(parent fyne.Window, initial []protocol.Devic
 	})
 	send.Importance = widget.HighImportance
 	form := widget.NewForm(widget.NewFormItem("Preset name", name), widget.NewFormItem("Website address", address))
-	topSection := container.NewVBox(targetUI, widget.NewSeparator(), form)
+	topSection := container.NewVBox(targetUI, widget.NewSeparator(), form, autoOpenCheck)
 	buttons := container.NewHBox(send, open, save, remove)
 	body := container.NewBorder(topSection, container.NewVBox(container.NewHScroll(buttons), status), nil, nil, list)
 	view := dialog.NewCustom("Websites", "Close", body, parent)
