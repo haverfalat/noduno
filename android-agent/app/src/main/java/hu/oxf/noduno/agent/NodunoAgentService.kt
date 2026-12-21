@@ -437,6 +437,78 @@ class NodunoAgentService : Service() {
             put("Free", freeDisk)
         })
 
+        // Live CPU % (via /proc/stat delta with cpufreq fallback for Android 8+ SELinux restrictions)
+        var cpuPct = 0.0
+        try {
+            val statLine = File("/proc/stat").bufferedReader().use { it.readLine() }
+            if (statLine != null && statLine.startsWith("cpu ")) {
+                val parts = statLine.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+                if (parts.size >= 4) {
+                    val idle = parts[3] + (parts.getOrNull(4) ?: 0L)
+                    val total = parts.sum()
+                    if (prevCpuTotal >= 0 && total > prevCpuTotal) {
+                        val dt = total - prevCpuTotal
+                        val di = idle - prevCpuIdle
+                        cpuPct = (((dt - di).toDouble() / dt.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                    }
+                    prevCpuTotal = total
+                    prevCpuIdle = idle
+                }
+            }
+        } catch (_: Throwable) {
+            try {
+                val cur = File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq").readText().trim().toDoubleOrNull()
+                val maxF = File("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").readText().trim().toDoubleOrNull()
+                if (cur != null && maxF != null && maxF > 0) {
+                    cpuPct = ((cur / maxF) * 100.0).coerceIn(0.0, 100.0)
+                }
+            } catch (_: Throwable) {}
+        }
+
+        // Live Network RX/TX B/s via Android TrafficStats
+        var netRxBps = 0L
+        var netTxBps = 0L
+        try {
+            val nowMs = SystemClock.elapsedRealtime()
+            val rx = android.net.TrafficStats.getTotalRxBytes()
+            val tx = android.net.TrafficStats.getTotalTxBytes()
+            if (rx >= 0 && tx >= 0 && prevNetRxBytes >= 0 && nowMs > prevNetSampleMs) {
+                val dtSec = (nowMs - prevNetSampleMs).toDouble() / 1000.0
+                if (dtSec > 0.1) {
+                    netRxBps = ((rx - prevNetRxBytes).coerceAtLeast(0L) / dtSec).toLong()
+                    netTxBps = ((tx - prevNetTxBytes).coerceAtLeast(0L) / dtSec).toLong()
+                }
+            }
+            if (rx >= 0 && tx >= 0) {
+                prevNetRxBytes = rx
+                prevNetTxBytes = tx
+                prevNetSampleMs = nowMs
+            }
+        } catch (_: Throwable) {}
+
+        // Live Battery %, Charging, and Temperature
+        var batteryPct = -1
+        var batteryCharging = false
+        var tempC = 0.0
+        try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val cap = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            if (cap in 0..100) batteryPct = cap
+            batteryCharging = bm.isCharging
+            val battIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (battIntent != null) {
+                if (batteryPct < 0) {
+                    val lvl = battIntent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                    val scl = battIntent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                    if (lvl >= 0 && scl > 0) batteryPct = (lvl * 100) / scl
+                }
+                val tTenths = battIntent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0)
+                if (tTenths > 0) tempC = tTenths / 10.0
+            }
+        } catch (_: Throwable) {}
+
+        val activeProcs = try { am.runningAppProcesses?.size ?: 1 } catch (_: Throwable) { 1 }
+
         val body = JSONObject().apply {
             put("Capabilities", buildCapabilities())
             put("System", "Android ${Build.VERSION.RELEASE}")
@@ -448,10 +520,20 @@ class NodunoAgentService : Service() {
             put("Interfaces", ifaces)
             put("Volumes", vols)
             put("Audio", buildAudioState())
+            put("LockState", lockJson())
+            put("DemoActive", demoOverlayView != null)
             put("Metrics", JSONObject().apply {
+                put("cpu_pct", cpuPct)
                 put("mem_pct", memPct)
                 put("disk_pct", diskPct)
+                put("net_rx_bps", netRxBps)
+                put("net_tx_bps", netTxBps)
+                if (batteryPct >= 0) put("battery_pct", batteryPct)
+                put("battery_charging", batteryCharging)
+                if (tempC > 0) put("temp_c", tempC)
                 put("uptime_sec", SystemClock.elapsedRealtime() / 1000L)
+                put("active_procs", activeProcs)
+                put("connected_users", 1)
             })
         }
 
@@ -760,4 +842,9 @@ class NodunoAgentService : Service() {
 
     @Volatile internal var activeMediaProjection: MediaProjection? = null
     @Volatile internal var lastNotifiedUpdateVersion: String = ""
+    private var prevNetRxBytes: Long = -1L
+    private var prevNetTxBytes: Long = -1L
+    private var prevNetSampleMs: Long = 0L
+    private var prevCpuTotal: Long = -1L
+    private var prevCpuIdle: Long = -1L
 }
