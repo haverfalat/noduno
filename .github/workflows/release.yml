@@ -22,8 +22,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-
       - name: Install Linux GUI headers for cmd/admin tests
         run: |
           sudo apt-get update -qq
@@ -38,8 +46,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-pure-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-pure-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-pure-${{ runner.os }}-
       - name: Resolve version
         id: ver
         run: |
@@ -71,8 +87,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-admin-linux-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-admin-linux-${{ hashFiles('go.sum') }}-
+            go-admin-linux-
       - name: Install Linux GUI headers
         run: |
           sudo apt-get update -qq
@@ -105,8 +129,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-admin-win-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-admin-win-${{ hashFiles('go.sum') }}-
+            go-admin-win-
       - name: Install mingw-w64 cross-compiler
         run: |
           sudo apt-get update -qq
@@ -139,8 +171,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-web-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-web-${{ hashFiles('go.sum') }}-
+            go-web-
       - name: Resolve version
         id: ver
         run: |
@@ -209,8 +249,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-macos-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-macos-${{ hashFiles('go.sum') }}-
+            go-macos-
       - name: Resolve version
         id: ver
         run: |
@@ -251,7 +299,7 @@ jobs:
           elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VER="${GITHUB_REF_NAME#v}"
           else
-            VER="$(cat VERSION 2>/dev/null || echo 1.0.4)"
+            VER="$(cat VERSION 2>/dev/null || echo 1.0.5)"
           fi
           VER="${VER#v}"
           echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
