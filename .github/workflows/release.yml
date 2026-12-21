@@ -31,7 +31,7 @@ jobs:
       - name: Run Go unit & architecture tests
         run: go test -count=1 ./internal/... ./cmd/admin/... ./cmd/agent/...
 
-  build-linux-and-cross:
+  build-pure-go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,10 +40,6 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev gcc-mingw-w64-x86-64
       - name: Resolve version
         id: ver
         run: |
@@ -54,7 +50,7 @@ jobs:
           else
             echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build Linux and Windows artifacts
+      - name: Build pure-Go API and Agent binaries (no apt-get)
         run: |
           set -eu
           VER="${{ steps.ver.outputs.version }}"
@@ -63,11 +59,77 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-linux-amd64 ./cmd/agent
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-pure-go
+          path: dist/
+
+  build-admin-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install Linux GUI headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Linux Admin Console
+        run: |
+          set -eu
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
           go build -trimpath -ldflags "-X main.adminVersion=$VER" -o dist/admin-linux-amd64 ./cmd/admin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-admin-linux
+          path: dist/
+
+  build-admin-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install mingw-w64 cross-compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Windows Admin Console
+        run: |
+          set -eu
+          VER="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
           CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -X main.adminVersion=$VER" -o dist/admin-windows-amd64.exe ./cmd/admin
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-linux-cross
+          name: dist-admin-windows
           path: dist/
 
   build-web:
@@ -171,7 +233,7 @@ jobs:
           path: dist/
 
   publish:
-    needs: [test, build-linux-and-cross, build-web, build-android, build-macos]
+    needs: [test, build-pure-go, build-admin-linux, build-admin-windows, build-web, build-android, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -182,16 +244,13 @@ jobs:
         run: |
           set -eu
           mkdir -p release
-          cp artifacts/dist-linux-cross/* release/
-          cp artifacts/dist-web/* release/
-          cp artifacts/dist-android/* release/
-          cp artifacts/dist-macos/* release/
+          cp artifacts/*/* release/
           if [ -n "${{ github.event.inputs.version }}" ]; then
             VER="${{ github.event.inputs.version }}"
           elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VER="${GITHUB_REF_NAME#v}"
           else
-            VER="$(cat VERSION 2>/dev/null || echo 1.0.3)"
+            VER="$(cat VERSION 2>/dev/null || echo 1.0.4)"
           fi
           VER="${VER#v}"
           echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
