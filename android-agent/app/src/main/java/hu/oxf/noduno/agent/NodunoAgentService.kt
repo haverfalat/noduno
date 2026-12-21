@@ -1570,7 +1570,7 @@ class NodunoAgentService : Service() {
             if (!resp.isSuccessful) return
             val stream = resp.body?.byteStream() ?: return
             val digest = java.security.MessageDigest.getInstance("SHA-256")
-            FileOutputStream(apkFile).use { out ->
+            java.io.FileOutputStream(apkFile).use { out ->
                 val buf = ByteArray(32 * 1024)
                 while (true) {
                     val n = stream.read(buf)
