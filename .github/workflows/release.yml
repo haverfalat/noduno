@@ -335,9 +335,28 @@ jobs:
           with open("release/noduno-manifest.json", "w") as f:
             json.dump({"version": ver, "assets": assets}, f, indent=2)
           PY
+      - name: Determine whether this tag is the highest semver release
+        id: latest_check
+        run: |
+          set -eu
+          CUR_TAG="${{ steps.rel.outputs.tag }}"
+          # Only mark Latest if no higher semver tag exists on the remote.
+          HIGHEST=$(git ls-remote --tags origin 'refs/tags/v*' 2>/dev/null | awk '{print $2}' | sed 's|refs/tags/||; s|\^{}||' | sort -uV | tail -n 1 || true)
+          if [ -z "$HIGHEST" ] || [ "$CUR_TAG" = "$HIGHEST" ]; then
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            TOP=$(printf "%s\n%s\n" "$CUR_TAG" "$HIGHEST" | sort -V | tail -n 1)
+            if [ "$CUR_TAG" = "$TOP" ]; then
+              echo "make_latest=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Skipping Latest badge: $CUR_TAG is older than $HIGHEST"
+              echo "make_latest=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
+          make_latest: ${{ steps.latest_check.outputs.make_latest }}
           generate_release_notes: true
           files: release/*

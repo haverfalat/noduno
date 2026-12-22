@@ -202,9 +202,11 @@ func (s server) runGitHubSync(repo, actor string) (GitHubSyncStatus, error) {
 				mName = "admin-" + mName
 			}
 			var cur deployment.Release
-			if err := deployment.Read(filepath.Join(root, mName), &cur); err == nil && strings.EqualFold(cur.SHA256, a.SHA256) {
-				skipped = append(skipped, a.Kind+"/"+a.OS+"/"+a.Arch)
-				continue
+			if err := deployment.Read(filepath.Join(root, mName), &cur); err == nil {
+				if strings.EqualFold(cur.SHA256, a.SHA256) || (cur.Version != "" && compareSemver(ver, cur.Version) < 0) {
+					skipped = append(skipped, a.Kind+"/"+a.OS+"/"+a.Arch)
+					continue
+				}
 			}
 			data, err := downloadVerified(client, dlURL, a.SHA256)
 			if err != nil {
@@ -368,4 +370,50 @@ func extractTarGz(data []byte, destDir string) error {
 		}
 	}
 	return nil
+}
+
+// compareSemver compares two dot-separated version strings (ignoring leading "v").
+// Returns -1 if a < b, 0 if equal, +1 if a > b.
+func compareSemver(a, b string) int {
+	parse := func(v string) []int {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		if idx := strings.IndexAny(v, "-+"); idx >= 0 {
+			v = v[:idx]
+		}
+		parts := strings.Split(v, ".")
+		nums := make([]int, 0, len(parts))
+		for _, p := range parts {
+			var n int
+			for _, ch := range p {
+				if ch >= '0' && ch <= '9' {
+					n = n*10 + int(ch-'0')
+				} else {
+					break
+				}
+			}
+			nums = append(nums, n)
+		}
+		return nums
+	}
+	pa, pb := parse(a), parse(b)
+	maxLen := len(pa)
+	if len(pb) > maxLen {
+		maxLen = len(pb)
+	}
+	for i := 0; i < maxLen; i++ {
+		va, vb := 0, 0
+		if i < len(pa) {
+			va = pa[i]
+		}
+		if i < len(pb) {
+			vb = pb[i]
+		}
+		if va < vb {
+			return -1
+		}
+		if va > vb {
+			return 1
+		}
+	}
+	return 0
 }
