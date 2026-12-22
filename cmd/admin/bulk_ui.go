@@ -410,6 +410,9 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	broadcastBtn := widget.NewButtonWithIcon("Broadcast Audio", theme.VolumeUpIcon(), func() {
 		b.openBroadcastAudioDialog(b.Window, b.targetDevices())
 	})
+	mediaBtn := widget.NewButtonWithIcon("Broadcast Media", theme.MediaPlayIcon(), func() {
+		b.openBroadcastMediaDialog(b.Window, b.targetDevices())
+	})
 	websitesBtn := widget.NewButtonWithIcon("Websites", theme.SearchIcon(), func() {
 		b.showWebsitesFor(b.Window, b.targetDevices())
 	})
@@ -429,6 +432,7 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	bar.Add(lockBtn)
 	bar.Add(demoBtn)
 	bar.Add(broadcastBtn)
+	bar.Add(mediaBtn)
 	bar.Add(websitesBtn)
 	bar.Add(clearBtn)
 

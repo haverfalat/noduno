@@ -680,6 +680,7 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
                             setBackgroundColor(Color.BLACK)
                         }
                         val vv = android.widget.VideoView(this).apply {
+                            keepScreenOn = true
                             layoutParams = android.widget.FrameLayout.LayoutParams(
                                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -689,6 +690,15 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
                             setOnPreparedListener { mp ->
                                 AndroidManagedPlayer.player = mp
                                 mp.isLooping = loop
+                                try {
+                                    mp.setScreenOnWhilePlaying(true)
+                                    mp.setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                            .build()
+                                    )
+                                } catch (_: Throwable) {}
                                 AndroidManagedPlayer.durationSec = if (mp.duration > 0) mp.duration / 1000.0 else 0.0
                                 applyVol()
                                 start()
@@ -702,8 +712,12 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
                                     if (!keepOpen) stopAll()
                                 }
                             }
-                            setOnErrorListener { _, what, extra ->
-                                stopAll()
+                            setOnErrorListener { _, _, _ ->
+                                if (keepOpen) {
+                                    AndroidManagedPlayer.playing = false
+                                } else {
+                                    stopAll()
+                                }
                                 true
                             }
                         }

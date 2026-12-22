@@ -783,8 +783,8 @@ class NodunoAgentService : Service() {
                         stopCam = { cameraJob?.cancel() },
                         startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                         stopAudio = { audioJob?.cancel() },
-                        startTalk = { rate -> stopActiveTalkTrack(); activeTalkTrack = startTalkTrack(webSocket, rate) },
-                        writeTalk = { pcm -> try { activeTalkTrack?.write(pcm, 0, pcm.size) } catch (_: Throwable) {} },
+                        startTalk = { rate -> startActiveTalkTrack(webSocket, rate) },
+                        writeTalk = { pcm -> enqueueTalkPCM(pcm) },
                         stopTalk = { stopActiveTalkTrack() },
                         termProc = termProc
                     )
@@ -797,8 +797,8 @@ class NodunoAgentService : Service() {
                     stopCam = { cameraJob?.cancel() },
                     startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                     stopAudio = { audioJob?.cancel() },
-                    startTalk = { rate -> stopActiveTalkTrack(); activeTalkTrack = startTalkTrack(webSocket, rate) },
-                    writeTalk = { pcm -> try { activeTalkTrack?.write(pcm, 0, pcm.size) } catch (_: Throwable) {} },
+                    startTalk = { rate -> startActiveTalkTrack(webSocket, rate) },
+                    writeTalk = { pcm -> enqueueTalkPCM(pcm) },
                     stopTalk = { stopActiveTalkTrack() },
                     termProc = termProc
                 )
@@ -923,10 +923,48 @@ class NodunoAgentService : Service() {
         }
     }
     @Volatile internal var activeTalkTrack: android.media.AudioTrack? = null
+    @Volatile internal var talkWriterJob: Job? = null
+    private val talkQueue = java.util.concurrent.LinkedBlockingQueue<ByteArray>(40)
+
+    internal fun startActiveTalkTrack(ws: WebSocket, rate: Int) {
+        stopActiveTalkTrack()
+        val track = startTalkTrack(ws, rate) ?: return
+        activeTalkTrack = track
+        talkQueue.clear()
+        talkWriterJob = scope.launch(Dispatchers.IO) {
+            while (isActive && activeTalkTrack === track) {
+                val pcm = try {
+                    talkQueue.poll(100, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    break
+                } ?: continue
+                try {
+                    track.write(pcm, 0, pcm.size, android.media.AudioTrack.WRITE_BLOCKING)
+                } catch (_: Throwable) {
+                    break
+                }
+            }
+        }
+    }
+
+    internal fun enqueueTalkPCM(pcm: ByteArray) {
+        if (activeTalkTrack == null || pcm.isEmpty()) return
+        if (!talkQueue.offer(pcm)) {
+            talkQueue.poll()
+            talkQueue.offer(pcm)
+        }
+    }
+
     internal fun stopActiveTalkTrack() {
+        val job = talkWriterJob
+        talkWriterJob = null
+        job?.cancel()
+        talkQueue.clear()
         val t = activeTalkTrack
         activeTalkTrack = null
         if (t != null) {
+            try { t.pause() } catch (_: Throwable) {}
+            try { t.flush() } catch (_: Throwable) {}
             try { t.stop() } catch (_: Throwable) {}
             try { t.release() } catch (_: Throwable) {}
         }
