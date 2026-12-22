@@ -47,7 +47,12 @@ func main() {
 	desktopMode := flag.Bool("desktop", false, "run foreground interactive desktop session without installing the service")
 	lockOverlay := flag.Bool("lock-overlay", false, "internal macOS lock screen & input helper")
 	demoViewer := flag.Bool("demo-viewer", false, "internal macOS demo screen cast viewer")
+	mediaHost := flag.String("media-host", "", "internal native managed media player host")
 	flag.Parse()
+	if *mediaHost != "" {
+		runMediaHost(*mediaHost)
+		return
+	}
 	if exe, err := os.Executable(); err == nil {
 		if emb, ok := deployment.ReadEmbeddedConfig(exe); ok {
 			if cfgServer == "" {

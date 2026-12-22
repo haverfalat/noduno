@@ -24,6 +24,8 @@ type unixMediaPlayer struct {
 	stopped bool
 }
 
+func runMediaHost(_ string) {}
+
 func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, error) {
 	title := req.Title
 	if title == "" {

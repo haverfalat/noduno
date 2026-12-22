@@ -37,6 +37,8 @@ func freeLocalPort() (int, error) {
 	return port, nil
 }
 
+func runMediaHost(_ string) {}
+
 func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, error) {
 	port, err := freeLocalPort()
 	if err != nil {
