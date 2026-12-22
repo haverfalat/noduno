@@ -39,16 +39,20 @@ type RegistryKey struct {
 }
 
 type USBDevice struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Vendor  string `json:"vendor,omitempty"`
-	Product string `json:"product,omitempty"`
-	Speed   string `json:"speed,omitempty"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Vendor     string `json:"vendor,omitempty"`
+	Product    string `json:"product,omitempty"`
+	Speed      string `json:"speed,omitempty"`
+	MountPoint string `json:"mount_point,omitempty"` // e.g. "D:\\", "/Volumes/USB"
+	DeviceType string `json:"device_type,omitempty"` // "storage", "keyboard", "mouse", "audio", "other"
+	SizeBytes  uint64 `json:"size_bytes,omitempty"`
 }
 
 type OpticalDrive struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
+	MountPoint  string `json:"mount_point,omitempty"`
 	MediaStatus string `json:"media_status"` // "loaded", "empty", "unknown"
 	CanEject    bool   `json:"can_eject"`
 }
@@ -224,6 +228,8 @@ type SysMgmtFrame struct {
 	Lock       *DeviceLockState   `json:"lock,omitempty"`
 	Demo       *DemoConfig        `json:"demo,omitempty"`
 	DemoFrame  []byte             `json:"demo_frame,omitempty"`
+	MediaReq   *MediaPlayRequest  `json:"media_req,omitempty"`
+	MediaState *MediaPlayState    `json:"media_state,omitempty"`
 	SnapshotWidth   int           `json:"snapshot_width,omitempty"`
 	SnapshotQuality int           `json:"snapshot_quality,omitempty"`
 	Error      string             `json:"error,omitempty"`
@@ -243,4 +249,52 @@ type DeviceLockState struct {
 	InputLocked      bool   `json:"input_locked"`
 	MonitorOff       bool   `json:"monitor_off"`
 	LockMessage      string `json:"lock_message,omitempty"`
+}
+
+// MediaPlayRequest controls the managed remote audio/video player on a device.
+type MediaPlayRequest struct {
+	Kind          string  `json:"kind,omitempty"`           // "audio" or "video"
+	Source        string  `json:"source,omitempty"`         // remote path or http(s) URL
+	Title         string  `json:"title,omitempty"`
+	Mode          string  `json:"mode,omitempty"`           // "fullscreen_locked", "windowed_locked", "windowed"
+	LockInput     bool    `json:"lock_input,omitempty"`
+	KeepOpenAtEnd bool    `json:"keep_open_at_end,omitempty"`
+	Loop          bool    `json:"loop,omitempty"`
+	Volume        int     `json:"volume,omitempty"`         // 0..100
+	Muted         bool    `json:"muted,omitempty"`
+	SeekSec       float64 `json:"seek_sec,omitempty"`       // absolute seek target in seconds
+	SeekDeltaSec  float64 `json:"seek_delta_sec,omitempty"` // relative seek (-10, +10)
+	Controller    string  `json:"controller,omitempty"`
+}
+
+// MediaPlayState reports the synchronized live playback state of the remote player.
+type MediaPlayState struct {
+	Active        bool    `json:"active"`
+	Kind          string  `json:"kind,omitempty"`
+	Source        string  `json:"source,omitempty"`
+	Title         string  `json:"title,omitempty"`
+	Mode          string  `json:"mode,omitempty"`
+	Playing       bool    `json:"playing"`
+	Ended         bool    `json:"ended,omitempty"`
+	KeepOpenAtEnd bool    `json:"keep_open_at_end,omitempty"`
+	Loop          bool    `json:"loop,omitempty"`
+	Volume        int     `json:"volume"`
+	Muted         bool    `json:"muted"`
+	PositionSec   float64 `json:"position_sec"`
+	DurationSec   float64 `json:"duration_sec"`
+	Controller    string  `json:"controller,omitempty"`
+	Error         string  `json:"error,omitempty"`
+}
+
+// PeripheralClaim tracks exclusive multi-admin claims for USB/storage/input passthrough.
+type PeripheralClaim struct {
+	ID             int64  `json:"id"`
+	DeviceID       int64  `json:"device_id"`
+	PeripheralID   string `json:"peripheral_id"`
+	PeripheralName string `json:"peripheral_name"`
+	Kind           string `json:"kind"`      // "storage", "optical", "input"
+	Direction      string `json:"direction"` // "remote_to_local", "local_to_remote"
+	MountPoint     string `json:"mount_point,omitempty"`
+	ClaimedBy      string `json:"claimed_by"`
+	ClaimedAt      string `json:"claimed_at"`
 }

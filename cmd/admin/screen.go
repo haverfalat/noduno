@@ -433,21 +433,23 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 	fpsSelect.SetSelected("30 FPS")
 	applyingPreset = false
 
-	qualSelect := widget.NewSelect([]string{"40%", "45%", "60%", "75%", "85%", "90%", "100%"}, func(val string) {
-		if n, err := strconv.Atoi(strings.TrimSuffix(val, "%")); err == nil {
+	qualSelect := widget.NewSelect([]string{"Quality: 40%", "Quality: 45%", "Quality: 60%", "Quality: 75%", "Quality: 85%", "Quality: 90%", "Quality: 100%"}, func(val string) {
+		trimmed := strings.TrimSuffix(strings.TrimPrefix(val, "Quality: "), "%")
+		if n, err := strconv.Atoi(trimmed); err == nil {
 			qualityVal = n
 			sendConfig()
 		}
 	})
-	qualSelect.SetSelected("75%")
+	qualSelect.SetSelected("Quality: 75%")
 
-	scaleSelect := widget.NewSelect([]string{"50%", "75%", "100%"}, func(val string) {
-		if n, err := strconv.Atoi(strings.TrimSuffix(val, "%")); err == nil {
+	scaleSelect := widget.NewSelect([]string{"Scale: 50%", "Scale: 75%", "Scale: 100%"}, func(val string) {
+		trimmed := strings.TrimSuffix(strings.TrimPrefix(val, "Scale: "), "%")
+		if n, err := strconv.Atoi(trimmed); err == nil {
 			scaleVal = float64(n) / 100.0
 			sendConfig()
 		}
 	})
-	scaleSelect.SetSelected("75%")
+	scaleSelect.SetSelected("Scale: 75%")
 
 	compSelect := widget.NewSelect([]string{"JPEG", "PNG"}, func(val string) {
 		compVal = strings.ToLower(val)
@@ -498,8 +500,8 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		}
 		applyingPreset = true
 		fpsSelect.SetSelected(fmt.Sprintf("%d FPS", fpsVal))
-		qualSelect.SetSelected(fmt.Sprintf("%d%%", qualityVal))
-		scaleSelect.SetSelected(fmt.Sprintf("%.0f%%", scaleVal*100))
+		qualSelect.SetSelected(fmt.Sprintf("Quality: %d%%", qualityVal))
+		scaleSelect.SetSelected(fmt.Sprintf("Scale: %.0f%%", scaleVal*100))
 		compSelect.SetSelected(strings.ToUpper(compVal))
 		applyingPreset = false
 		sendConfig()
@@ -602,7 +604,6 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 	})
 
 	screenBody := container.NewStack(viewport)
-	var fullWin fyne.Window
 	var shortcutsBtn *widget.Button
 	shortcutsBtn = widget.NewButton("Keys", func() {
 		items := []*fyne.MenuItem{
@@ -633,17 +634,24 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		m.ShowAtPosition(fyne.CurrentApp().Driver().AbsolutePositionForObject(shortcutsBtn).Add(fyne.NewPos(0, shortcutsBtn.Size().Height)))
 	})
 
-	fullBtn := widget.NewButtonWithIcon("Fullscreen", theme.ViewFullScreenIcon(), func() {
-		if fullWin != nil {
-			fullWin.Show()
-			fullWin.RequestFocus()
+	var fullActive bool
+	var exitFullscreen func()
+	var fullBtn *widget.Button
+	fullBtn = widget.NewButtonWithIcon("Fullscreen", theme.ViewFullScreenIcon(), func() {
+		if fullActive && exitFullscreen != nil {
+			exitFullscreen()
 			return
 		}
-		fw := fyne.CurrentApp().NewWindow(d.Host + " - Remote Desktop")
-		fullWin = fw
-		fw.SetPadded(false)
+		// Fullscreen the SAME window so it always enters fullscreen on the exact monitor
+		// where the user clicked Fullscreen (never jumping to another monitor or spanning screens).
+		fw := windowForObject(fullBtn, b.Window)
+		if fw == nil {
+			return
+		}
+		fullActive = true
+		prevContent := fw.Content()
+		prevKeyHandler := fw.Canvas().OnTypedKey()
 
-		// Detach viewport cleanly from the embedded tab before placing into true edge-to-edge fullscreen.
 		screenBody.Objects = nil
 		screenBody.Refresh()
 
@@ -653,7 +661,9 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		})
 		winKeyBtn.Importance = widget.LowImportance
 		exitBtn := widget.NewButtonWithIcon("Exit (Esc)", theme.ViewRestoreIcon(), func() {
-			fw.Close()
+			if exitFullscreen != nil {
+				exitFullscreen()
+			}
 		})
 		exitBtn.Importance = widget.HighImportance
 
@@ -671,7 +681,7 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 			}
 			hideTimer = time.AfterFunc(2500*time.Millisecond, func() {
 				fyne.Do(func() {
-					if fullWin != nil {
+					if fullActive {
 						overlayBar.Hide()
 					}
 				})
@@ -693,10 +703,13 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 				scheduleHide()
 			}
 		}
-		scheduleHide()
 
-		fw.SetContent(container.NewStack(viewport, overlay))
-		fw.SetOnClosed(func() {
+		exitFullscreen = func() {
+			if !fullActive {
+				return
+			}
+			fullActive = false
+			exitFullscreen = nil
 			rc.onTopEdge = nil
 			hideMu.Lock()
 			if hideTimer != nil {
@@ -704,34 +717,41 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 				hideTimer = nil
 			}
 			hideMu.Unlock()
-			fullWin = nil
-			fw.SetContent(layout.NewSpacer())
+			fw.SetFullScreen(false)
+			fw.SetPadded(true)
+			fw.Canvas().SetOnTypedKey(prevKeyHandler)
 			screenBody.Objects = []fyne.CanvasObject{viewport}
 			screenBody.Refresh()
+			fw.SetContent(prevContent)
 			viewport.Offset = fyne.Position{}
 			viewport.Refresh()
 			rc.Refresh()
 			resizeView()
-			if c := fyne.CurrentApp().Driver().CanvasForObject(rc); c != nil {
-				c.Focus(rc)
-			}
-		})
+			fw.Canvas().Focus(rc)
+		}
+		scheduleHide()
+
+		fw.SetPadded(false)
+		fw.SetContent(container.NewStack(viewport, overlay))
 		fw.Canvas().SetOnTypedKey(func(ev *fyne.KeyEvent) {
-			if ev.Name == fyne.KeyEscape {
-				fw.Close()
+			if ev.Name == fyne.KeyEscape && exitFullscreen != nil {
+				exitFullscreen()
+				return
+			}
+			if prevKeyHandler != nil {
+				prevKeyHandler(ev)
 			}
 		})
-		fw.Show()
 		fw.SetFullScreen(true)
 		viewport.Refresh()
 		rc.Refresh()
 		fw.Canvas().Focus(rc)
 	})
 	scope.add(func() {
-		if fullWin != nil {
+		if fullActive && exitFullscreen != nil {
 			fyne.Do(func() {
-				if fullWin != nil {
-					fullWin.Close()
+				if exitFullscreen != nil {
+					exitFullscreen()
 				}
 			})
 		}

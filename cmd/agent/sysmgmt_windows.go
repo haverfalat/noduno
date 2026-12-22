@@ -264,6 +264,41 @@ func exportRegistry(path string) (string, error) {
 
 func discoverHardware() protocol.HardwareInventory {
 	var hw protocol.HardwareInventory
+	// Removable USB storage drives with exact drive letters (e.g. D:\, E:\).
+	if out, err := runPowerShellUTF8("@(Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=2\" | Select-Object DeviceID,VolumeName,Size) | ConvertTo-Json -Compress"); err == nil {
+		type diskRow struct {
+			DeviceID   string
+			VolumeName string
+			Size       uint64
+		}
+		trimmed := strings.TrimSpace(string(out))
+		var items []diskRow
+		if strings.HasPrefix(trimmed, "[") {
+			_ = json.Unmarshal([]byte(trimmed), &items)
+		} else if strings.HasPrefix(trimmed, "{") {
+			var one diskRow
+			if json.Unmarshal([]byte(trimmed), &one) == nil && one.DeviceID != "" {
+				items = append(items, one)
+			}
+		}
+		for _, it := range items {
+			mp := strings.TrimSpace(it.DeviceID)
+			if len(mp) == 2 && mp[1] == ':' {
+				mp += `\`
+			}
+			label := strings.TrimSpace(it.VolumeName)
+			if label == "" {
+				label = "Removable USB Drive"
+			}
+			hw.USB = append(hw.USB, protocol.USBDevice{
+				ID:         "usb-disk:" + mp,
+				Name:       label,
+				MountPoint: mp,
+				DeviceType: "storage",
+				SizeBytes:  it.Size,
+			})
+		}
+	}
 	if out, err := runPowerShellUTF8("@(Get-CimInstance Win32_PnPEntity -Filter \"DeviceID LIKE 'USB%' AND Status='OK'\" | Select-Object DeviceID,Name) | ConvertTo-Json -Compress"); err == nil {
 		type usbRow struct{ DeviceID, Name string }
 		trimmed := strings.TrimSpace(string(out))
@@ -277,10 +312,23 @@ func discoverHardware() protocol.HardwareInventory {
 			}
 		}
 		for _, it := range items {
-			if strings.TrimSpace(it.Name) == "" {
+			n := strings.TrimSpace(it.Name)
+			if n == "" {
 				continue
 			}
-			hw.USB = append(hw.USB, protocol.USBDevice{ID: it.DeviceID, Name: strings.TrimSpace(it.Name)})
+			low := strings.ToLower(n)
+			devType := "other"
+			switch {
+			case strings.Contains(low, "keyboard"):
+				devType = "keyboard"
+			case strings.Contains(low, "mouse") || strings.Contains(low, "pointing"):
+				devType = "mouse"
+			case strings.Contains(low, "audio") || strings.Contains(low, "microphone") || strings.Contains(low, "headset"):
+				devType = "audio"
+			case strings.Contains(low, "storage") || strings.Contains(low, "mass"):
+				devType = "storage"
+			}
+			hw.USB = append(hw.USB, protocol.USBDevice{ID: it.DeviceID, Name: n, DeviceType: devType})
 		}
 	}
 	if out, err := runPowerShellUTF8("@(Get-CimInstance Win32_CDROMDrive | Select-Object Drive,Name,MediaLoaded) | ConvertTo-Json -Compress"); err == nil {
@@ -303,7 +351,11 @@ func discoverHardware() protocol.HardwareInventory {
 			if it.MediaLoaded {
 				st = "loaded"
 			}
-			hw.Optical = append(hw.Optical, protocol.OpticalDrive{ID: it.Drive, Name: it.Name, MediaStatus: st, CanEject: true})
+			mp := strings.TrimSpace(it.Drive)
+			if len(mp) == 2 && mp[1] == ':' {
+				mp += `\`
+			}
+			hw.Optical = append(hw.Optical, protocol.OpticalDrive{ID: it.Drive, Name: it.Name, MountPoint: mp, MediaStatus: st, CanEject: true})
 		}
 	}
 	if bat := readWindowsBattery(); bat != nil {

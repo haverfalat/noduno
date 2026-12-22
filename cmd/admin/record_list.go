@@ -63,6 +63,7 @@ type recordRow struct {
 	widget.BaseWidget
 	fields       *fyne.Container
 	background   *canvas.Rectangle
+	accent       *canvas.Rectangle
 	owner        *recordList
 	index        int
 	modifier     fyne.KeyModifier
@@ -70,7 +71,29 @@ type recordRow struct {
 }
 
 func (r *recordRow) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(container.NewStack(r.background, r.fields))
+	r.accent.SetMinSize(fyne.NewSize(3, 1))
+	return widget.NewSimpleRenderer(container.NewStack(r.background, container.NewBorder(nil, nil, r.accent, nil, r.fields)))
+}
+
+type emptyTapTarget struct {
+	widget.BaseWidget
+	onTap func()
+}
+
+func newEmptyTapTarget(onTap func()) *emptyTapTarget {
+	e := &emptyTapTarget{onTap: onTap}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func (e *emptyTapTarget) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+func (e *emptyTapTarget) Tapped(*fyne.PointEvent) {
+	if e.onTap != nil {
+		e.onTap()
+	}
 }
 func (r *recordRow) MouseDown(event *desktop.MouseEvent) {
 	r.modifier = event.Modifier
@@ -184,7 +207,12 @@ func newRecordList(headers []string, empty string) *recordList {
 	}
 	r.list.Length = func() int { return len(r.rows) }
 	r.list.CreateItem = func() fyne.CanvasObject {
-		row := &recordRow{owner: r, fields: columns(false), background: canvas.NewRectangle(color.Transparent)}
+		row := &recordRow{
+			owner:      r,
+			fields:     columns(false),
+			background: canvas.NewRectangle(color.Transparent),
+			accent:     canvas.NewRectangle(color.Transparent),
+		}
 		row.ExtendBaseWidget(row)
 		return row
 	}
@@ -192,12 +220,18 @@ func newRecordList(headers []string, empty string) *recordList {
 		row := obj.(*recordRow)
 		row.index = index
 		wantBg := color.Color(color.Transparent)
+		wantAccent := color.Color(color.Transparent)
 		if r.selection.keys[r.rows[index].key] {
 			wantBg = theme.Color(theme.ColorNameSelection)
+			wantAccent = theme.Color(theme.ColorNamePrimary)
 		}
 		if row.background.FillColor != wantBg {
 			row.background.FillColor = wantBg
 			row.background.Refresh()
+		}
+		if row.accent.FillColor != wantAccent {
+			row.accent.FillColor = wantAccent
+			row.accent.Refresh()
 		}
 		for col, c := range r.rows[index].cells {
 			label := row.fields.Objects[col].(*widget.Label)
@@ -214,8 +248,20 @@ func newRecordList(headers []string, empty string) *recordList {
 			r.selectRow(index, 0)
 		}
 	}
+	clearBg := newEmptyTapTarget(func() {
+		if len(r.selection.keys) == 0 {
+			return
+		}
+		r.selection.keys = nil
+		r.cursor = -1
+		r.list.UnselectAll()
+		r.list.Refresh()
+		if r.changed != nil {
+			r.changed("")
+		}
+	})
 	headerBar := container.New(zeroMinWidthLayout{}, columns(true))
-	r.Container = container.NewBorder(container.NewVBox(headerBar, widget.NewSeparator()), nil, nil, nil, container.NewStack(r.list, container.NewCenter(r.empty)))
+	r.Container = container.NewBorder(container.NewVBox(headerBar, widget.NewSeparator()), nil, nil, nil, container.NewStack(clearBg, r.list, container.NewCenter(r.empty)))
 	return r
 }
 func (r *recordList) keys() []string {

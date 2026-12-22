@@ -128,6 +128,9 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	app.Post("/devices/:id/vpn-routes", s.saveVPNRouteRule)
 	app.Delete("/devices/:id/vpn-routes/:ruleId", s.deleteVPNRouteRule)
 	app.Get("/vpn-routes/active", s.listActiveVPNRoutes)
+	app.Get("/devices/:id/peripherals/claims", s.listPeripheralClaims)
+	app.Post("/devices/:id/peripherals/claim", s.claimPeripheral)
+	app.Delete("/devices/:id/peripherals/claims/:claimId", s.releasePeripheralClaim)
 
 	app.Use(func(c fiber.Ctx) error {
 		if !current(c).Admin {

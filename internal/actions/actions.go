@@ -231,6 +231,30 @@ var catalog = []ActionDef{
 			{Key: "auto_open", Label: "Open immediately without prompt", Kind: ParamBool, Default: "true"},
 		},
 	},
+	{
+		ID: "media.play", Name: "Play Audio / Video on Devices", Category: "Media", Version: 1,
+		Description:        "Play an audio or video file/URL across selected devices with admin-controlled playback.",
+		RequiredPermission: permissions.PermDevicesManage, RequiredCapability: capabilities.CapSysMgmt,
+		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
+		Risk: RiskLow, TimeoutSeconds: 45,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
+		Params: []ParamDef{
+			{Key: "source", Label: "Remote Path or URL", Kind: ParamText, Placeholder: "C:\\Media\\clip.mp4 or https://...", Required: true},
+			{Key: "kind", Label: "Media Type", Kind: ParamSelect, Default: "video", Options: []string{"video", "audio"}},
+			{Key: "mode", Label: "Window Mode", Kind: ParamSelect, Default: "fullscreen_locked", Options: []string{"fullscreen_locked", "windowed_locked", "windowed"}},
+			{Key: "keep_open", Label: "Keep open at end (admin closes)", Kind: ParamBool, Default: "true"},
+			{Key: "loop", Label: "Loop playback", Kind: ParamBool, Default: "false"},
+			{Key: "volume", Label: "Volume (0-100)", Kind: ParamInt, Default: "80", Min: intPtr(0), Max: intPtr(100)},
+		},
+	},
+	{
+		ID: "media.stop", Name: "Stop Remote Media Player", Category: "Media", Version: 1,
+		Description:        "Stop and close the managed media player on selected devices.",
+		RequiredPermission: permissions.PermDevicesManage, RequiredCapability: capabilities.CapSysMgmt,
+		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
+		Risk: RiskLow, TimeoutSeconds: 15,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
+	},
 
 	// Service Management
 	{

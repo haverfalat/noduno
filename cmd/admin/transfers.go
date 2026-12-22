@@ -154,6 +154,12 @@ func (f *fileBrowser) transferConnection() (*client.Stream, error) {
 	stream.AfterClose(unregister)
 	return stream, nil
 }
+func (f *fileBrowser) openRemote() {
+	f.single(func(src string) {
+		f.operation(protocol.FilesFrame{Op: "open_remote", Path: src})
+	})
+}
+
 func (f *fileBrowser) openSelected() {
 	f.single(func(src string) {
 		for _, e := range f.entries {

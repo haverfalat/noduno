@@ -52,7 +52,7 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 	f.path.OnSubmitted = func(string) { f.refresh() }
 	search := newSearch("Search files", func(text string) { f.list.filter(text) })
 	path := container.NewBorder(nil, nil, container.NewHBox(widget.NewButton("Up", func() { f.path.SetText(remoteParent(f.path.Text)); f.refresh() }), widget.NewButton("Roots", func() { f.path.SetText(""); f.refresh() })), widget.NewButton("Go", f.refresh), f.path)
-	actions := container.NewHBox(widget.NewButton("Open", f.openSelected), widget.NewButton("Upload", f.upload), widget.NewButton("Upload folder", f.uploadFolder), widget.NewButton("New file", f.newFile), widget.NewButton("Edit", f.edit), widget.NewButton("Download", f.download), widget.NewButton("New folder", func() {
+	actions := container.NewHBox(widget.NewButton("Open Local", f.openSelected), widget.NewButton("Open Remote", f.openRemote), widget.NewButton("Upload", f.upload), widget.NewButton("Upload folder", f.uploadFolder), widget.NewButton("New file", f.newFile), widget.NewButton("Edit", f.edit), widget.NewButton("Download", f.download), widget.NewButton("New folder", func() {
 		f.prompt("New folder", func(name string) { f.operation(protocol.FilesFrame{Op: "mkdir", Path: remoteJoin(f.path.Text, name)}) })
 	}),
 		widget.NewButton("Rename", func() {
@@ -102,13 +102,13 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 			})
 		}))
 	allActions := append([]fyne.CanvasObject{}, actions.Objects...)
-	if len(actions.Objects) > 6 {
+	if len(actions.Objects) > 7 {
 		var items []*fyne.MenuItem
-		for _, object := range actions.Objects[6:] {
+		for _, object := range actions.Objects[7:] {
 			button := object.(*widget.Button)
 			items = append(items, fyne.NewMenuItem(button.Text, button.OnTapped))
 		}
-		actions.Objects = actions.Objects[:6]
+		actions.Objects = actions.Objects[:7]
 		var more *widget.Button
 		more = widget.NewButton("More", func() {
 			menu := widget.NewPopUpMenu(fyne.NewMenu("", items...), f.Canvas())
@@ -125,8 +125,10 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 					if e.Dir {
 						p := e.Path
 						items = append(items, fyne.NewMenuItem("Open folder", func() { f.path.SetText(p); f.refresh() }))
+						items = append(items, fyne.NewMenuItem("Open Remote", f.openRemote))
 					} else {
-						items = append(items, fyne.NewMenuItem("Open", f.openSelected))
+						items = append(items, fyne.NewMenuItem("Open Local", f.openSelected))
+						items = append(items, fyne.NewMenuItem("Open Remote", f.openRemote))
 						items = append(items, fyne.NewMenuItem("Edit", f.edit))
 					}
 					items = append(items, fyne.NewMenuItemSeparator())
@@ -244,7 +246,11 @@ func (f *fileBrowser) refresh() {
 			if entry.Dir {
 				activate = func() { f.path.SetText(entry.Path); f.refresh() }
 			}
-			rows = append(rows, record{key: entry.Path, cells: []cell{value(entry.Name), cell{text: bytes, sortValue: fmt.Sprintf("%020d", entry.Size)}, value(entry.Mode), value(modified)}, activate: activate})
+			displayName := entry.Name
+			if entry.Dir {
+				displayName = "[DIR] " + entry.Name
+			}
+			rows = append(rows, record{key: entry.Path, cells: []cell{value(displayName), cell{text: bytes, sortValue: fmt.Sprintf("%020d", entry.Size)}, value(entry.Mode), value(modified)}, activate: activate})
 		}
 		f.list.set(rows)
 		f.status.SetText(fmt.Sprintf("%d items", len(entries)))

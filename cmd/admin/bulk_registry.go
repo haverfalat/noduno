@@ -170,6 +170,32 @@ var bulkHandlers = map[string]bulkHandler{
 		})
 		return "Opened " + rawURL, err
 	},
+	"media.play": func(_ context.Context, b *dashboard, d protocol.Device, p map[string]string) (string, error) {
+		src := strings.TrimSpace(p["source"])
+		if src == "" {
+			return "", fmt.Errorf("media source is required")
+		}
+		vol, _ := strconv.Atoi(p["volume"])
+		if vol <= 0 || vol > 100 {
+			vol = 80
+		}
+		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{
+			Op: "media.play",
+			MediaReq: &protocol.MediaPlayRequest{
+				Source:        src,
+				Kind:          p["kind"],
+				Mode:          p["mode"],
+				KeepOpenAtEnd: p["keep_open"] != "false",
+				Loop:          p["loop"] == "true",
+				Volume:        vol,
+			},
+		})
+		return "Playing " + src, err
+	},
+	"media.stop": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
+		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "media.stop"})
+		return "Media stopped", err
+	},
 	"sys.hardware": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
 		resp, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "hw.list"})
 		if err != nil || resp.Hardware == nil {

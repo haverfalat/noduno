@@ -101,6 +101,7 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	w.tabs.Append(w.screen.item)
 	w.tabs.Append(w.camera.item)
 	w.tabs.Append(w.audioTab)
+	w.tabs.Append(addLazy("Media Player", theme.MediaPlayIcon(), func() fyne.CanvasObject { return b.mediaPlayerView(w) }))
 
 	w.tabs.Section("ACCESS")
 	w.tabs.Append(w.terminals.item)
@@ -178,17 +179,9 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 		container.NewBorder(nil, nil, headerLeft, headerRight, nil),
 		widget.NewSeparator(),
 	)
-	w.remove = widget.NewButtonWithIcon("Remove Device", theme.DeleteIcon(), func() {
-		dialog.ShowConfirm("Remove Device", "Stop accepting reports from "+d.Host+" and delete this record?", func(ok bool) {
-			if ok {
-				b.request("DELETE", fmt.Sprintf("/devices/%d", d.ID), nil, nil, func() { w.Close(); b.refresh() })
-			}
-		}, w)
-	})
-	w.remove.Importance = widget.DangerImportance
 	footer := container.NewVBox(
 		widget.NewSeparator(),
-		container.NewBorder(nil, nil, w.lastSeen, w.remove, nil),
+		container.NewBorder(nil, nil, w.lastSeen, nil, nil),
 	)
 	w.SetContent(container.NewPadded(container.NewBorder(header, footer, nil, nil, w.tabs)))
 	b.updateWindow(w, d)
@@ -226,11 +219,6 @@ func (b *dashboard) updateWindow(w *computerWindow, d protocol.Device) {
 	w.terminals.sync()
 	w.screen.sync()
 	w.camera.sync()
-	if manage {
-		w.remove.Show()
-	} else {
-		w.remove.Hide()
-	}
 	state := connection(d.Online)
 	w.status.Importance = state.importance
 	w.status.SetText(state.text)

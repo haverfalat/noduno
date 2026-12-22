@@ -96,6 +96,7 @@ func installAdminApp() (string, error) {
 	if len(iconPNG) > 0 {
 		_ = os.WriteFile(filepath.Join(resDir, "icon.png"), iconPNG, 0644)
 	}
+	_ = exec.Command("codesign", "--force", "--deep", "--sign", "-", "--identifier", "io.noduno.admin", bundle).Run()
 	_ = exec.Command("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", bundle).Run()
 	return bundle, nil
 }
@@ -143,6 +144,7 @@ func ensureInstalledMacPlist() {
 	updated := strings.Replace(text, "</dict>", insert+"</dict>", 1)
 	if updated != text {
 		_ = os.WriteFile(plistPath, []byte(updated), 0644)
+		_ = exec.Command("codesign", "--force", "--deep", "--sign", "-", "--identifier", "io.noduno.admin", bundle).Run()
 		_ = exec.Command("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", bundle).Run()
 	}
 }

@@ -297,6 +297,10 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 		if err := os.Mkdir(r.Path, 0755); err != nil {
 			return err
 		}
+	case "open_remote":
+		if err := openRemotePath(r.Path); err != nil {
+			return err
+		}
 	case "rename", "move":
 		if len(r.Paths) > 0 {
 			for _, p := range r.Paths {

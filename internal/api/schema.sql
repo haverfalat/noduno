@@ -278,3 +278,17 @@ create table if not exists vpn_route_rules (
 alter table vpn_route_rules add column if not exists activated_for_admin boolean not null default false;
 alter table vpn_route_rules add column if not exists activated_by_groups jsonb not null default '[]'::jsonb;
 create index if not exists vpn_route_rules_dev on vpn_route_rules(device_id, id);
+
+create table if not exists peripheral_claims (
+ id bigint generated always as identity primary key,
+ device_id bigint not null references devices(id) on delete cascade,
+ peripheral_id text not null,
+ peripheral_name text not null default '',
+ kind text not null default 'storage',
+ direction text not null default 'remote_to_local',
+ mount_point text not null default '',
+ claimed_by text not null,
+ claimed_at timestamptz not null default now()
+);
+create unique index if not exists peripheral_claims_unique on peripheral_claims(device_id, peripheral_id);
+create index if not exists peripheral_claims_dev on peripheral_claims(device_id, id);

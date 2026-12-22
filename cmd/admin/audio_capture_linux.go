@@ -30,12 +30,13 @@ func listLocalMics() []localMicDevice {
 			continue
 		}
 		id := fields[1]
+		name := id
 		if strings.HasSuffix(id, ".monitor") {
-			continue
+			name = "[System Audio] " + strings.TrimSuffix(id, ".monitor")
 		}
 		res = append(res, localMicDevice{
 			ID:      id,
-			Name:    id,
+			Name:    name,
 			Default: id == defName,
 		})
 	}

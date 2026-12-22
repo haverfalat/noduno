@@ -373,7 +373,7 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	bar := container.NewHBox(countLabel)
 
 	actions := bulkRegistry()
-	catOrder := []string{"Commands", "Files", "Notifications", "System", "Services", "Processes", "Diagnostics", "Software", "Configuration", "Agent", "Export"}
+	catOrder := []string{"Commands", "Media", "Files", "Notifications", "System", "Services", "Processes", "Diagnostics", "Software", "Configuration", "Agent", "Export"}
 
 	// Pre-build toolbar buttons once so row selection clicks never reallocate widgets.
 	for _, cat := range catOrder {
@@ -407,6 +407,9 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	demoBtn := widget.NewButtonWithIcon("Cast Screen", theme.MediaPlayIcon(), func() {
 		b.openDemoCastDialog(b.Window, b.targetDevices())
 	})
+	broadcastBtn := widget.NewButtonWithIcon("Broadcast Audio", theme.VolumeUpIcon(), func() {
+		b.openBroadcastAudioDialog(b.Window, b.targetDevices())
+	})
 	websitesBtn := widget.NewButtonWithIcon("Websites", theme.SearchIcon(), func() {
 		b.showWebsitesFor(b.Window, b.targetDevices())
 	})
@@ -425,6 +428,7 @@ func (b *dashboard) buildBulkToolbar() (*fyne.Container, func()) {
 	clearBtn.Hide()
 	bar.Add(lockBtn)
 	bar.Add(demoBtn)
+	bar.Add(broadcastBtn)
 	bar.Add(websitesBtn)
 	bar.Add(clearBtn)
 

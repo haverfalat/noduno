@@ -312,6 +312,33 @@ func nativeSysMgmt(conn *client.Stream) {
 			_ = send(reply)
 			time.Sleep(250 * time.Millisecond)
 			os.Exit(0)
+		case "agent.uninstall":
+			reply.OK = true
+			_ = send(reply)
+			go func() {
+				time.Sleep(350 * time.Millisecond)
+				if exe, err := os.Executable(); err == nil && exe != "" {
+					args := []string{"-uninstall"}
+					if os.Getenv("NODUNO_USER_AGENT") == "1" {
+						args = append(args, "-user")
+					}
+					_ = exec.Command(exe, args...).Start()
+				}
+			}()
+		case "open.path":
+			if err := openRemotePath(req.Path); err != nil {
+				reply.Error = err.Error()
+			} else {
+				reply.OK = true
+			}
+		case "media.play", "media.pause", "media.resume", "media.stop", "media.seek", "media.volume", "media.mute", "media.status":
+			st, err := handleMediaOp(req.Op, req.MediaReq)
+			if err != nil {
+				reply.Error = err.Error()
+			} else {
+				reply.MediaState = &st
+				reply.OK = true
+			}
 		case "loc.get":
 			loc := getDeviceLocation()
 			reply.Location = &loc

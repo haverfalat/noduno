@@ -93,7 +93,7 @@ func (t nodunoTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 	case theme.ColorNameError:
 		return pick(0xc81e3a, 0xf87171)
 	case theme.ColorNameFocus, theme.ColorNameSelection:
-		return color.NRGBA{R: 59, G: 130, B: 246, A: 58}
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 105}
 	}
 	return t.Theme.Color(name, v)
 }

@@ -354,13 +354,55 @@ func (b *dashboard) hardwareView(w *computerWindow) fyne.CanvasObject {
 					}
 					body.Add(facts("Temperature Sensors", pairs...))
 				}
+				var claims []protocol.PeripheralClaim
+				_ = b.api.Do("GET", fmt.Sprintf("/devices/%d/peripherals/claims", w.device.ID), nil, &claims)
+				claimByID := map[string]protocol.PeripheralClaim{}
+				for _, cl := range claims {
+					claimByID[cl.PeripheralID] = cl
+				}
+
+				makeClaimControls := func(periphID, periphName, kind, mount string) fyne.CanvasObject {
+					if cl, taken := claimByID[periphID]; taken {
+						lbl := widget.NewLabel("Claimed by " + cl.ClaimedBy)
+						lbl.Importance = widget.WarningImportance
+						relBtn := widget.NewButton("Release", func() {
+							b.request("DELETE", fmt.Sprintf("/devices/%d/peripherals/claims/%d", w.device.ID, cl.ID), nil, nil, load)
+						})
+						row := container.NewHBox(lbl)
+						if mount != "" {
+							row.Add(widget.NewButton("Open "+mount, func() {
+								b.openFiles(w)
+							}))
+						}
+						row.Add(relBtn)
+						return row
+					}
+					return widget.NewButton("Claim (Passthrough)", func() {
+						b.request("POST", fmt.Sprintf("/devices/%d/peripherals/claim", w.device.ID), protocol.PeripheralClaim{
+							PeripheralID:   periphID,
+							PeripheralName: periphName,
+							Kind:           kind,
+							Direction:      "remote_to_local",
+							MountPoint:     mount,
+						}, nil, func() {
+							status.SetText("Claimed " + periphName + " exclusively")
+							load()
+						})
+					})
+				}
+
 				if len(hw.Optical) > 0 {
 					optBox := container.NewVBox()
 					for _, drv := range hw.Optical {
 						id := drv.ID
+						mp := drv.MountPoint
+						if mp == "" {
+							mp = drv.ID
+						}
 						optBox.Add(container.NewHBox(
-							widget.NewLabel(fmt.Sprintf("%s (%s), Media: %s", drv.Name, drv.ID, drv.MediaStatus)),
+							widget.NewLabel(fmt.Sprintf("%s [%s], Media: %s", drv.Name, mp, drv.MediaStatus)),
 							layout.NewSpacer(),
+							makeClaimControls("optical:"+drv.ID, drv.Name, "optical", mp),
 							widget.NewButton("Eject", func() {
 								go func() {
 									_, _ = b.sysMgmtCall(w.device.ID, protocol.SysMgmtFrame{Op: "hw.eject", DriveID: id})
@@ -385,13 +427,26 @@ func (b *dashboard) hardwareView(w *computerWindow) fyne.CanvasObject {
 				} else {
 					for _, u := range hw.USB {
 						label := u.Name
+						if u.MountPoint != "" {
+							label += " [" + u.MountPoint + "]"
+						}
+						if u.SizeBytes > 0 {
+							label += " (" + size(u.SizeBytes) + ")"
+						}
+						if u.DeviceType != "" && u.DeviceType != "other" {
+							label += " [" + strings.ToUpper(u.DeviceType) + "]"
+						}
 						if u.Vendor != "" {
 							label += ", " + u.Vendor
 						}
-						usbBox.Add(widget.NewLabel(label))
+						kind := u.DeviceType
+						if kind == "" {
+							kind = "storage"
+						}
+						usbBox.Add(container.NewBorder(nil, nil, nil, makeClaimControls(u.ID, u.Name, kind, u.MountPoint), widget.NewLabel(label)))
 					}
 				}
-				body.Add(widget.NewCard(fmt.Sprintf("USB Peripherals (%d)", len(hw.USB)), "", usbBox))
+				body.Add(widget.NewCard(fmt.Sprintf("USB Peripherals & Exclusive Passthrough (%d)", len(hw.USB)), "Exclusive claims prevent multiple admins from colliding on the same drive or peripheral.", usbBox))
 				body.Refresh()
 				status.SetText("Updated " + time.Now().Format("15:04:05"))
 			})
@@ -1001,17 +1056,56 @@ func (b *dashboard) agentConfigView(w *computerWindow) fyne.CanvasObject {
 	})
 	revokeBtn.Importance = widget.DangerImportance
 
+	removeBtn := widget.NewButtonWithIcon("Remove Device Record", theme.DeleteIcon(), func() {
+		dialog.ShowConfirm("Remove Device", "Stop accepting reports from "+w.device.Host+" and delete this device record? Audit logs are preserved.", func(ok bool) {
+			if !ok {
+				return
+			}
+			b.request("DELETE", fmt.Sprintf("/devices/%d", w.device.ID), nil, nil, func() {
+				w.Close()
+				b.refresh()
+			})
+		}, w)
+	})
+	removeBtn.Importance = widget.DangerImportance
+
+	uninstallBtn := widget.NewButtonWithIcon("Uninstall Agent & Wipe", theme.DeleteIcon(), func() {
+		dialog.ShowConfirm("Uninstall Agent & Wipe", "Completely uninstall the Noduno agent from "+w.device.Host+" (stops service, removes all agent files leaving zero traces, and removes device record while keeping server audit logs)?", func(ok bool) {
+			if !ok {
+				return
+			}
+			status.SetText("Triggering full agent uninstall and wipe...")
+			go func() {
+				_, err := b.sysMgmtCall(w.device.ID, protocol.SysMgmtFrame{Op: "agent.uninstall"})
+				fyne.Do(func() {
+					if err != nil {
+						dialog.ShowError(err, w)
+						status.SetText("Uninstall error: " + err.Error())
+						return
+					}
+					status.SetText("Agent uninstall started on " + w.device.Host + ". Removing record...")
+					b.request("DELETE", fmt.Sprintf("/devices/%d", w.device.ID), nil, nil, func() {
+						w.Close()
+						b.refresh()
+					})
+				})
+			}()
+		}, w)
+	})
+	uninstallBtn.Importance = widget.DangerImportance
+
 	form := widget.NewForm(
 		widget.NewFormItem("Heartbeat interval (s)", hbEntry),
 		widget.NewFormItem("Monitoring interval (s)", monEntry),
-		widget.NewFormItem("Access Control", widget.NewLabel("Managed centrally via IAM & Access (Roles, Groups & Policies)")),
+		widget.NewFormItem("Access Control", widget.NewLabel("Managed centrally via Access Control (Roles, Groups & Policies)")),
 	)
 	load()
 	return container.NewPadded(container.NewVBox(
 		widget.NewCard("Agent Configuration, "+w.device.Host, "Version "+w.device.Version, container.NewVBox(
 			form,
-			container.NewHBox(saveBtn, widget.NewButton("Reload", load), restartAgentBtn, layout.NewSpacer(), revokeBtn),
+			container.NewHBox(saveBtn, widget.NewButton("Reload", load), restartAgentBtn),
 			status,
 		)),
+		widget.NewCard("Danger Zone", "Audit logs are always preserved on the server.", container.NewHBox(revokeBtn, removeBtn, uninstallBtn)),
 	))
 }
