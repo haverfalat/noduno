@@ -13,7 +13,10 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	pty "github.com/aymanbagabas/go-pty"
@@ -409,6 +412,22 @@ func runSessionHelper(addr string) {
 		case "demo.stop":
 			applyHelperDemoStop()
 			resp.OK = true
+		case "media.start":
+			// Launch the WPF media player inside the interactive Session 1+ desktop
+			// so video windows are actually visible to the logged-in user.
+			if strings.TrimSpace(req.Command) == "" {
+				resp.Error = "media script path is required"
+			} else {
+				cmd := exec.Command("powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", req.Command)
+				cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+				if err := cmd.Start(); err != nil {
+					resp.Error = err.Error()
+				} else {
+					go func() { _ = cmd.Wait() }()
+					resp.OK = true
+					resp.Output = strconv.Itoa(cmd.Process.Pid)
+				}
+			}
 		case "window.active":
 			app, title := readLocalForegroundWindow()
 			resp.Output = app + "\x00" + title

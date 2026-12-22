@@ -12,6 +12,13 @@ package main
 #include <math.h>
 #include <stdlib.h>
 
+@interface NodunoMediaWindow : NSWindow
+@end
+@implementation NodunoMediaWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
+
 @interface NodunoMediaHostDelegate : NSObject <NSWindowDelegate>
 @property (nonatomic, retain) AVPlayer *player;
 @property (nonatomic, retain) NSWindow *window;
@@ -184,7 +191,7 @@ static void nodunoRunMacMediaHost(
 			} else if (locked) {
 				style = NSWindowStyleMaskTitled;
 			}
-			NSWindow *win = [[NSWindow alloc] initWithContentRect:rect
+			NSWindow *win = [[NodunoMediaWindow alloc] initWithContentRect:rect
 				styleMask:style
 				backing:NSBackingStoreBuffered
 				defer:NO];
@@ -312,7 +319,7 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 		StatusPath:    stFile,
 		IsAudio:       req.Kind == "audio",
 		Locked:        req.Mode == "fullscreen_locked" || req.Mode == "windowed_locked",
-		Fullscreen:    req.Mode == "fullscreen_locked",
+		Fullscreen:    req.Mode == "fullscreen" || req.Mode == "fullscreen_locked",
 		KeepOpenAtEnd: req.KeepOpenAtEnd,
 		Loop:          req.Loop,
 		Volume:        req.Volume,

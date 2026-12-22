@@ -690,12 +690,25 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
                 val started = CompletableDeferred<String?>()
                 mainHandler.post {
                     try {
+                        val isFullscreen = mode == "fullscreen" || mode == "fullscreen_locked"
+                        val isLocked = mode == "fullscreen_locked" || mode == "windowed_locked"
                         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                        val dm = resources.displayMetrics
                         val box = android.widget.FrameLayout(this).apply {
                             setBackgroundColor(Color.BLACK)
+                            if (isLocked) {
+                                isFocusable = true
+                                isFocusableInTouchMode = true
+                                setOnKeyListener { _, keyCode, _ ->
+                                    keyCode == android.view.KeyEvent.KEYCODE_BACK || keyCode == android.view.KeyEvent.KEYCODE_ESCAPE
+                                }
+                            }
                         }
                         val vv = android.widget.VideoView(this).apply {
                             keepScreenOn = true
+                            // Ensure SurfaceView actually renders on top of TYPE_APPLICATION_OVERLAY on TVs and phones.
+                            setZOrderMediaOverlay(true)
+                            setZOrderOnTop(true)
                             layoutParams = android.widget.FrameLayout.LayoutParams(
                                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
@@ -737,17 +750,50 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
                             }
                         }
                         box.addView(vv)
+                        if (!isLocked) {
+                            val closeBtn = android.widget.TextView(this).apply {
+                                text = "✕"
+                                textSize = 18f
+                                setTextColor(Color.WHITE)
+                                setBackgroundColor(Color.parseColor("#AA000000"))
+                                setPadding(22, 10, 22, 10)
+                                setOnClickListener { stopAll() }
+                            }
+                            box.addView(
+                                closeBtn,
+                                android.widget.FrameLayout.LayoutParams(
+                                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                                    Gravity.TOP or Gravity.END
+                                ).apply { setMargins(0, 12, 12, 0) }
+                            )
+                        }
                         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                        val flags = if (isFullscreen) {
+                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                                WindowManager.LayoutParams.FLAG_FULLSCREEN
+                        } else {
+                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                                (if (isLocked) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                        }
+                        val winW = if (isFullscreen) WindowManager.LayoutParams.MATCH_PARENT else (dm.widthPixels * 0.78).toInt().coerceAtLeast(320)
+                        val winH = if (isFullscreen) WindowManager.LayoutParams.MATCH_PARENT else (winW * 9 / 16).coerceAtMost((dm.heightPixels * 0.78).toInt())
                         val lp = WindowManager.LayoutParams(
-                            WindowManager.LayoutParams.MATCH_PARENT,
-                            WindowManager.LayoutParams.MATCH_PARENT,
+                            winW,
+                            winH,
                             type,
-                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                            PixelFormat.OPAQUE
+                            flags,
+                            PixelFormat.TRANSLUCENT
                         )
+                        if (isFullscreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        }
                         wm.addView(box, lp)
+                        if (isLocked) box.requestFocus()
                         AndroidManagedPlayer.videoOverlay = box
                         AndroidManagedPlayer.videoView = vv
                         AndroidManagedPlayer.active = true
