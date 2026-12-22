@@ -84,8 +84,9 @@ func applyPlatformLock(st protocol.DeviceLockState, allowedAPI []net.IP) error {
 		restoreWindowsRoutes(allowedAPI)
 	}
 
-	// 2. Machine-wide policy hardening against Task Manager / Fast User Switching bypass.
-	setWindowsLockPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff)
+	// 2. Machine-wide policy hardening against Task Manager / Fast User Switching /
+	// Ctrl+Alt+Del Power, Sign-out, and Network/Wi-Fi UI bypass.
+	setWindowsLockPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff, st.InternetDisabled)
 
 	// 3. Desktop overlay, input lock, and monitor blackout in active interactive session.
 	resp, err := sessionHelperCall(ipcRequest{
@@ -187,6 +188,15 @@ func setRegDWORD(root registry.Key, path, name string, locked bool) {
 	_ = k.Close()
 }
 
+func setRegDWORDVal(root registry.Key, path, name string, val uint32) {
+	k, _, err := registry.CreateKey(root, path, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	_ = k.SetDWordValue(name, val)
+	_ = k.Close()
+}
+
 func loadedUserSIDs() []string {
 	k, err := registry.OpenKey(registry.USERS, "", registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
@@ -206,35 +216,73 @@ func loadedUserSIDs() []string {
 	return sids
 }
 
-func setWindowsLockPolicies(locked bool) {
+func setWindowsLockPolicies(locked bool, internetDisabled bool) {
 	if locked {
 		_ = exec.Command("taskkill", "/F", "/IM", "taskmgr.exe").Run()
 	}
 
 	const (
-		sysPol = `Software\Microsoft\Windows\CurrentVersion\Policies\System`
-		expPol = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
+		sysPol      = `Software\Microsoft\Windows\CurrentVersion\Policies\System`
+		expPol      = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
+		winSysPol   = `SOFTWARE\Policies\Microsoft\Windows\System`
+		lmSysPol    = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`
+		lmExpPol    = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer`
 	)
 
-	// Machine-wide Fast User Switching policy.
-	setRegDWORD(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, "HideFastUserSwitching", locked)
+	// Machine-wide policies enforced on both the user desktop and the Winlogon Ctrl+Alt+Del (SAS) screen.
+	setRegDWORD(registry.LOCAL_MACHINE, lmSysPol, "HideFastUserSwitching", locked)
+	setRegDWORD(registry.LOCAL_MACHINE, lmSysPol, "DisableTaskMgr", locked)
+	setRegDWORD(registry.LOCAL_MACHINE, lmSysPol, "DisableLockWorkstation", locked)
+	setRegDWORD(registry.LOCAL_MACHINE, lmSysPol, "DisableChangePassword", locked)
+	setRegDWORD(registry.LOCAL_MACHINE, lmExpPol, "NoLogoff", locked)
+	setRegDWORD(registry.LOCAL_MACHINE, lmExpPol, "NoClose", locked) // Removes Shutdown / Restart / Sleep from CAD & Start Menu
 
-	// Apply Ctrl+Alt+Del SAS policies (Task Manager, Lock, Change Password, Sign out)
-	// directly via native Win32 registry APIs (no PowerShell/reg.exe subprocesses).
+	// Hide Power button on the Sign-In / Lock / Ctrl+Alt+Del screen (Windows default is 1).
+	if locked {
+		setRegDWORDVal(registry.LOCAL_MACHINE, lmSysPol, "ShutdownWithoutLogon", 0)
+	} else {
+		setRegDWORDVal(registry.LOCAL_MACHINE, lmSysPol, "ShutdownWithoutLogon", 1)
+	}
+
+	// Hide the Wi-Fi / Network / Airplane Mode selector UI on the Lock / Sign-In / Ctrl+Alt+Del screen.
+	setRegDWORD(registry.LOCAL_MACHINE, winSysPol, "DontDisplayNetworkSelectionUI", locked || internetDisabled)
+
+	// Disable short presses of the physical power button while locked (hard 5s ACPI hold cannot be blocked by any OS).
+	setWindowsPowerButtonBlocked(locked)
+
+	// Per-user Ctrl+Alt+Del SAS policies (Task Manager, Lock, Change Password, Sign out, Shutdown/Restart/Sleep)
+	// applied directly via native Win32 registry APIs (no PowerShell/reg.exe subprocesses).
 	applyUser := func(root registry.Key, prefix string) {
 		setRegDWORD(root, prefix+sysPol, "DisableTaskMgr", locked)
 		setRegDWORD(root, prefix+sysPol, "DisableLockWorkstation", locked)
 		setRegDWORD(root, prefix+sysPol, "DisableChangePassword", locked)
 		setRegDWORD(root, prefix+expPol, "NoLogoff", locked)
+		setRegDWORD(root, prefix+expPol, "NoClose", locked)
 	}
 	applyUser(registry.CURRENT_USER, "")
 	for _, sid := range loadedUserSIDs() {
 		applyUser(registry.USERS, sid+`\`)
 	}
 
-	// Best-effort kernel-level suppression via Microsoft's built-in Keyboard Filter
+	// Best-effort kernel-level suppression of Ctrl+Alt+Del itself via Microsoft's built-in Keyboard Filter
 	// (available on Windows Enterprise, Education, and IoT Enterprise when Client-KeyboardFilter is enabled).
 	setWindowsKeyboardFilter(locked)
+}
+
+func setWindowsPowerButtonBlocked(locked bool) {
+	// PBUTTONACTION: 0 = Do nothing, 3 = Shut down (default on desktops).
+	// Also set SLEEPBUTTONACTION (96996bc0-ad50-47ec-923b-6f41874dd9eb) = 0 while locked.
+	val := "3"
+	sleepVal := "1"
+	if locked {
+		val = "0"
+		sleepVal = "0"
+	}
+	_ = exec.Command("powercfg", "/setacvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "PBUTTONACTION", val).Run()
+	_ = exec.Command("powercfg", "/setdcvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "PBUTTONACTION", val).Run()
+	_ = exec.Command("powercfg", "/setacvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "SBUTTONACTION", sleepVal).Run()
+	_ = exec.Command("powercfg", "/setdcvalueindex", "SCHEME_CURRENT", "SUB_BUTTONS", "SBUTTONACTION", sleepVal).Run()
+	_ = exec.Command("powercfg", "/setactive", "SCHEME_CURRENT").Run()
 }
 
 var (

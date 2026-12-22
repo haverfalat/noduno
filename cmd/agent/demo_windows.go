@@ -20,7 +20,7 @@ import (
 func runDarwinDemoViewer() {}
 
 func startDemoViewer(cfg protocol.DemoConfig) error {
-	setWindowsLockPolicies(cfg.Mode == "fullscreen")
+	setWindowsLockPolicies(cfg.Mode == "fullscreen", getDeviceLockState().InternetDisabled)
 	resp, err := sessionHelperCall(ipcRequest{
 		Op:   "demo.start",
 		Demo: &cfg,
@@ -53,7 +53,7 @@ func pushDemoFrame(jpegBytes []byte) error {
 
 func stopDemoViewer() error {
 	st := getDeviceLockState()
-	setWindowsLockPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff)
+	setWindowsLockPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff, st.InternetDisabled)
 	_, err := sessionHelperCall(ipcRequest{Op: "demo.stop"}, 5*time.Second)
 	return err
 }
