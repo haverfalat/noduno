@@ -3,13 +3,14 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
+#cgo LDFLAGS: -framework AudioToolbox -framework CoreAudio -framework CoreFoundation -framework Foundation
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include "audio_output_darwin.h"
 
 typedef struct {
 	AudioQueueRef queue;
@@ -113,7 +114,7 @@ static void nodunoAdminStopAQ(NodunoAdminAQCap *cap) {
 	free(cap);
 }
 
-static AudioDeviceID* nodunoAdminListDevs(UInt32 *count, AudioDeviceID *defIn) {
+static AudioDeviceID* nodunoAdminListDevs(UInt32 *count, AudioDeviceID *defIn, AudioDeviceID *defOut) {
 	AudioObjectPropertyAddress devs = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal, 0};
 	UInt32 bytes = 0;
 	if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &devs, 0, NULL, &bytes) != 0 || bytes == 0) return NULL;
@@ -127,11 +128,14 @@ static AudioDeviceID* nodunoAdminListDevs(UInt32 *count, AudioDeviceID *defIn) {
 	AudioObjectPropertyAddress defKey = {kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal, 0};
 	UInt32 sz = sizeof(*defIn);
 	AudioObjectGetPropertyData(kAudioObjectSystemObject, &defKey, 0, NULL, &sz, defIn);
+	AudioObjectPropertyAddress defOutKey = {kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, 0};
+	sz = sizeof(*defOut);
+	AudioObjectGetPropertyData(kAudioObjectSystemObject, &defOutKey, 0, NULL, &sz, defOut);
 	return ids;
 }
 
-static int nodunoAdminReadInput(AudioDeviceID id, char *name, char *uid) {
-	AudioObjectPropertyAddress key = {kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, 0};
+static int nodunoAdminReadScope(AudioDeviceID id, AudioObjectPropertyScope scope, char *name, char *uid) {
+	AudioObjectPropertyAddress key = {kAudioDevicePropertyStreams, scope, 0};
 	UInt32 size = 0;
 	if (AudioObjectGetPropertyDataSize(id, &key, 0, NULL, &size) != 0 || size == 0) return 0;
 	key.mScope = kAudioObjectPropertyScopeGlobal;
@@ -151,6 +155,7 @@ import "C"
 
 import (
 	"fmt"
+	"strings"
 	"time"
 	"unsafe"
 )
@@ -158,13 +163,14 @@ import (
 type localMicDevice struct {
 	ID      string
 	Name    string
+	Kind    string // "input" or "output"
 	Default bool
 }
 
 func listLocalMics() []localMicDevice {
 	var count C.UInt32
-	var defIn C.AudioDeviceID
-	ids := C.nodunoAdminListDevs(&count, &defIn)
+	var defIn, defOut C.AudioDeviceID
+	ids := C.nodunoAdminListDevs(&count, &defIn, &defOut)
 	if ids == nil {
 		return nil
 	}
@@ -172,19 +178,66 @@ func listLocalMics() []localMicDevice {
 	var out []localMicDevice
 	for _, id := range unsafe.Slice(ids, int(count)) {
 		var name, uid [512]C.char
-		if C.nodunoAdminReadInput(id, &name[0], &uid[0]) == 0 {
-			continue
+		if C.nodunoAdminReadScope(id, C.kAudioObjectPropertyScopeInput, &name[0], &uid[0]) != 0 {
+			out = append(out, localMicDevice{
+				ID:      C.GoString(&uid[0]),
+				Name:    C.GoString(&name[0]),
+				Kind:    "input",
+				Default: id == defIn,
+			})
 		}
-		out = append(out, localMicDevice{
-			ID:      C.GoString(&uid[0]),
-			Name:    C.GoString(&name[0]),
-			Default: id == defIn,
-		})
+	}
+	if C.nodunoPlaybackAvailable() != 0 {
+		for _, id := range unsafe.Slice(ids, int(count)) {
+			var name, uid [512]C.char
+			if C.nodunoAdminReadScope(id, C.kAudioObjectPropertyScopeOutput, &name[0], &uid[0]) != 0 {
+				out = append(out, localMicDevice{
+					ID:      "out:" + C.GoString(&uid[0]),
+					Name:    C.GoString(&name[0]),
+					Kind:    "output",
+					Default: id == defOut,
+				})
+			}
+		}
 	}
 	return out
 }
 
+func captureLocalOutputMac(outID string, sampleRate, latencyMs int, stop <-chan struct{}, onPCM func([]byte) bool) error {
+	if C.nodunoPlaybackAvailable() == 0 {
+		return fmt.Errorf("local output capture requires macOS 14.2 or later")
+	}
+	var uid *C.char
+	if outID != "" && outID != "default" {
+		uid = C.CString(outID)
+		defer C.free(unsafe.Pointer(uid))
+	}
+	var code C.int32_t
+	tap := C.nodunoStartPlayback(uid, C.uint(sampleRate), &code)
+	if tap == nil {
+		return fmt.Errorf("Core Audio output capture failed (%d). Check system audio recording permission", int32(code))
+	}
+	defer C.nodunoStopPlayback(tap)
+	tick := time.NewTicker(time.Duration(latencyMs) * time.Millisecond)
+	defer tick.Stop()
+	pcm := make([]int16, max(320, sampleRate*latencyMs/500))
+	for {
+		select {
+		case <-stop:
+			return nil
+		case <-tick.C:
+			n := int(C.nodunoReadPlayback(tap, (*C.int16_t)(unsafe.Pointer(&pcm[0])), C.uint(len(pcm))))
+			if n > 0 && !onPCM(unsafe.Slice((*byte)(unsafe.Pointer(&pcm[0])), n*2)) {
+				return nil
+			}
+		}
+	}
+}
+
 func captureLocalMic(deviceID string, sampleRate, latencyMs int, stop <-chan struct{}, onPCM func([]byte) bool) error {
+	if strings.HasPrefix(deviceID, "out:") {
+		return captureLocalOutputMac(strings.TrimPrefix(deviceID, "out:"), sampleRate, latencyMs, stop, onPCM)
+	}
 	if err := requestLocalMicPermission(); err != nil {
 		return err
 	}

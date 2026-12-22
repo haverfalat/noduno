@@ -704,22 +704,72 @@ func (b *dashboard) newAudioListenChannel(
 	}
 }
 
-func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, remoteOutputs []protocol.Output, compact bool) (fyne.CanvasObject, func()) {
-	localMics := listLocalMics()
-	localLabels := []string{"Default Local Microphone"}
-	localIDs := map[string]string{"Default Local Microphone": "default"}
-	localDefault := "Default Local Microphone"
-	for _, m := range localMics {
-		lbl := m.Name
-		if _, exists := localIDs[lbl]; exists {
-			lbl += " (" + m.ID + ")"
-		}
-		localLabels = append(localLabels, lbl)
-		localIDs[lbl] = m.ID
-		if m.Default {
-			localDefault = lbl
+// newLocalAudioSourceSelect builds a shared grouped selector separating local
+// microphones (Inputs) from local system audio loopback devices (Outputs).
+func newLocalAudioSourceSelect() (*widget.Select, func() string) {
+	devs := listLocalMics()
+	var inputs, outputs []localMicDevice
+	for _, m := range devs {
+		if m.Kind == "output" {
+			outputs = append(outputs, m)
+		} else {
+			inputs = append(inputs, m)
 		}
 	}
+
+	const hdrIn = "── Audio Inputs (Mic) ──"
+	const hdrOut = "── Audio Outputs (System Audio) ──"
+	labels := []string{hdrIn, "Default Microphone"}
+	ids := map[string]string{"Default Microphone": "default"}
+	defLabel := "Default Microphone"
+
+	for _, m := range inputs {
+		lbl := m.Name
+		if _, exists := ids[lbl]; exists {
+			lbl += " (" + m.ID + ")"
+		}
+		labels = append(labels, lbl)
+		ids[lbl] = m.ID
+		if m.Default {
+			defLabel = lbl
+		}
+	}
+
+	if len(outputs) > 0 {
+		labels = append(labels, hdrOut, "Default System Audio")
+		ids["Default System Audio"] = "out:default"
+		for _, m := range outputs {
+			lbl := "Output: " + m.Name
+			if _, exists := ids[lbl]; exists {
+				lbl += " (" + strings.TrimPrefix(m.ID, "out:") + ")"
+			}
+			labels = append(labels, lbl)
+			ids[lbl] = m.ID
+		}
+	}
+
+	lastValid := defLabel
+	var sel *widget.Select
+	sel = widget.NewSelect(labels, func(val string) {
+		if val == hdrIn || val == hdrOut {
+			sel.SetSelected(lastValid)
+			return
+		}
+		if _, ok := ids[val]; ok {
+			lastValid = val
+		}
+	})
+	sel.SetSelected(defLabel)
+	return sel, func() string {
+		if id, ok := ids[lastValid]; ok {
+			return id
+		}
+		return "default"
+	}
+}
+
+func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, remoteOutputs []protocol.Output, compact bool) (fyne.CanvasObject, func()) {
+	localSelect, getSelectedLocal := newLocalAudioSourceSelect()
 
 	targetLabels := []string{"Default Remote Output", "All Remote Outputs"}
 	targetIDs := map[string]string{
@@ -735,13 +785,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 		targetIDs[lbl] = o.ID
 	}
 
-	selectedLocal := localIDs[localDefault]
 	selectedTarget := "default"
-
-	localSelect := widget.NewSelect(localLabels, func(val string) {
-		selectedLocal = localIDs[val]
-	})
-	localSelect.SetSelected(localDefault)
 
 	targetSelect := widget.NewSelect(targetLabels, func(val string) {
 		selectedTarget = targetIDs[val]
@@ -807,7 +851,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 		talking = true
 		done := make(chan struct{})
 		stopCap = done
-		micID := selectedLocal
+		micID := getSelectedLocal()
 		targetID := selectedTarget
 		mu.Unlock()
 
@@ -924,7 +968,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 	} else {
 		card = widget.NewCard("Talk to Device", "", container.NewVBox(
 			container.NewGridWithColumns(2,
-				container.NewBorder(nil, nil, widget.NewLabel("My Mic"), nil, localSelect),
+				container.NewBorder(nil, nil, widget.NewLabel("Source"), nil, localSelect),
 				container.NewBorder(nil, nil, widget.NewLabel("Target Output"), nil, targetSelect),
 			),
 			container.NewBorder(nil, nil, widget.NewLabel("Mic Level"), talkBtn, vu),
@@ -998,24 +1042,7 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 		return
 	}
 
-	localMics := listLocalMics()
-	localLabels := []string{"Default Local Microphone"}
-	localIDs := map[string]string{"Default Local Microphone": "default"}
-	localDefault := "Default Local Microphone"
-	for _, m := range localMics {
-		lbl := m.Name
-		if _, exists := localIDs[lbl]; exists {
-			lbl += " (" + m.ID + ")"
-		}
-		localLabels = append(localLabels, lbl)
-		localIDs[lbl] = m.ID
-		if m.Default {
-			localDefault = lbl
-		}
-	}
-	selectedLocal := localIDs[localDefault]
-	localSel := widget.NewSelect(localLabels, func(v string) { selectedLocal = localIDs[v] })
-	localSel.SetSelected(localDefault)
+	localSel, getSelectedLocal := newLocalAudioSourceSelect()
 
 	targetOut := "default"
 	targetSel := widget.NewSelect([]string{"Default Remote Output", "All Remote Outputs"}, func(v string) {
@@ -1043,7 +1070,7 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 			count:  len(online),
 		}
 		b.activeBroadcast = sess
-		micID := selectedLocal
+		micID := getSelectedLocal()
 		outTarget := targetOut
 		stopTask := func() {
 			if b.activeBroadcast == sess {

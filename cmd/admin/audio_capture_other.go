@@ -7,6 +7,7 @@ import "fmt"
 type localMicDevice struct {
 	ID      string
 	Name    string
+	Kind    string
 	Default bool
 }
 

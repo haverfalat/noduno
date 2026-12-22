@@ -13,6 +13,7 @@ import (
 type localMicDevice struct {
 	ID      string
 	Name    string
+	Kind    string // "input" or "output"
 	Default bool
 }
 
@@ -30,13 +31,16 @@ func listLocalMics() []localMicDevice {
 			continue
 		}
 		id := fields[1]
+		kind := "input"
 		name := id
 		if strings.HasSuffix(id, ".monitor") {
-			name = "[System Audio] " + strings.TrimSuffix(id, ".monitor")
+			kind = "output"
+			name = strings.TrimSuffix(id, ".monitor")
 		}
 		res = append(res, localMicDevice{
 			ID:      id,
 			Name:    name,
+			Kind:    kind,
 			Default: id == defName,
 		})
 	}
