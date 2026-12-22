@@ -177,7 +177,7 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 					scope.update(func() { statusLbl.SetText("Uploading " + filepath.Base(localPath) + " to " + d.Host + "...") })
 					remoteDir := "/tmp"
 					if d.OS == "windows" {
-						remoteDir = `C:\Windows\Temp`
+						remoteDir = `C:\Users\Public`
 					} else if d.OS == "android" {
 						remoteDir = "/sdcard/Download"
 					}
@@ -193,7 +193,7 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 						scope.update(func() { statusLbl.SetText("Upload session failed: " + err.Error()) })
 						return
 					}
-					_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Offset: -1}, nil)
+					_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Transfer: protocol.NewID(), Offset: -1}, nil)
 					_ = f.Close()
 					_ = stream.Close()
 					if upErr != nil {

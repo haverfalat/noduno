@@ -96,6 +96,12 @@ $win.Add_Closing({
   param($s, $e)
   if ($locked -and -not $script:allowClose) { $e.Cancel = $true }
 })
+$win.Add_PreviewKeyDown({
+  param($s, $e)
+  if ($locked -and ($e.Key -eq [System.Windows.Input.Key]::Escape -or ($e.SystemKey -eq [System.Windows.Input.Key]::F4))) {
+    $e.Handled = $true
+  }
+})
 $me.Add_MediaEnded({
   if ($loop) {
     $me.Position = [TimeSpan]::Zero

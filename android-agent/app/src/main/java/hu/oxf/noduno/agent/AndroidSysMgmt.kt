@@ -228,6 +228,15 @@ internal fun NodunoAgentService.handleSysMgmt(ws: WebSocket, req: JSONObject) {
                 reply.put("error", "Android requires Device Owner privileges for $act")
             }
         }
+        "media.play", "media.pause", "media.resume", "media.stop", "media.seek", "media.volume", "media.mute", "media.status" -> {
+            val (stateObj, err) = handleAndroidMediaOp(op, req.optJSONObject("media_req"))
+            if (err != null) {
+                reply.put("error", err)
+            } else {
+                reply.put("media_state", stateObj)
+                reply.put("ok", true)
+            }
+        }
         else -> {
             reply.put("error", "unsupported on android: $op")
         }

@@ -71,11 +71,15 @@ internal fun checkForAndroidUpdateStatic(
 ): String {
     val server = NodunoPrefs.server(ctx).trimEnd('/')
     if (server.isEmpty()) return "Server URL not configured"
+    val token = NodunoPrefs.token(ctx).trim()
     val arch = if (Build.SUPPORTED_ABIS.any { it.contains("arm64") }) "arm64" else "amd64"
-    val manifestReq = Request.Builder()
+    val manifestBuilder = Request.Builder()
         .url("$server/agent/update/android/$arch")
         .get()
-        .build()
+    if (token.isNotEmpty()) {
+        manifestBuilder.header("Authorization", "Bearer $token")
+    }
+    val manifestReq = manifestBuilder.build()
     val manifestBody = http.newCall(manifestReq).execute().use { resp ->
         if (!resp.isSuccessful) return "Update check failed (HTTP ${resp.code})"
         resp.body?.string() ?: return "Empty update manifest"
@@ -92,10 +96,13 @@ internal fun checkForAndroidUpdateStatic(
         return "Update v$remoteVer already notified"
     }
 
-    val dlReq = Request.Builder()
+    val dlBuilder = Request.Builder()
         .url(if (relPath.startsWith("http")) relPath else "$server$relPath")
         .get()
-        .build()
+    if (token.isNotEmpty()) {
+        dlBuilder.header("Authorization", "Bearer $token")
+    }
+    val dlReq = dlBuilder.build()
     val apkFile = File(ctx.cacheDir, "noduno-update.apk")
     http.newCall(dlReq).execute().use { resp ->
         if (!resp.isSuccessful) return "Download failed (HTTP ${resp.code})"

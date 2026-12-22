@@ -77,7 +77,7 @@ func (t nodunoTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 	case theme.ColorNameHeaderBackground, theme.ColorNameButton:
 		return pick(0xe8eef6, 0x1f2a3b)
 	case theme.ColorNameHover:
-		return pick(0xdde6f2, 0x263449)
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 24}
 	case theme.ColorNameInputBackground:
 		return pick(0xffffff, 0x182130)
 	case theme.ColorNameInputBorder, theme.ColorNameSeparator:

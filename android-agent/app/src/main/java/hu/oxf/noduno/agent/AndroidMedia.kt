@@ -483,3 +483,257 @@ internal fun NodunoAgentService.startTalkTrack(ws: WebSocket, requestedRate: Int
     }
 }
 
+private object AndroidManagedPlayer {
+    @Volatile var active = false
+    @Volatile var playing = false
+    @Volatile var ended = false
+    @Volatile var kind = "video"
+    @Volatile var source = ""
+    @Volatile var title = ""
+    @Volatile var mode = "fullscreen_locked"
+    @Volatile var keepOpen = true
+    @Volatile var loop = false
+    @Volatile var volume = 80
+    @Volatile var muted = false
+    @Volatile var durationSec = 0.0
+    @Volatile var player: android.media.MediaPlayer? = null
+    @Volatile var videoOverlay: android.view.View? = null
+    @Volatile var videoView: android.widget.VideoView? = null
+
+    fun toJson(): JSONObject {
+        var pos = 0.0
+        var dur = durationSec
+        try {
+            val vv = videoView
+            val mp = player
+            if (vv != null && active) {
+                pos = vv.currentPosition / 1000.0
+                if (vv.duration > 0) dur = vv.duration / 1000.0
+            } else if (mp != null && active) {
+                pos = mp.currentPosition / 1000.0
+                if (mp.duration > 0) dur = mp.duration / 1000.0
+            }
+        } catch (_: Throwable) {}
+        return JSONObject().apply {
+            put("active", active)
+            put("kind", kind)
+            put("source", source)
+            put("title", title)
+            put("mode", mode)
+            put("playing", playing)
+            put("ended", ended)
+            put("keep_open_at_end", keepOpen)
+            put("loop", loop)
+            put("volume", volume)
+            put("muted", muted)
+            put("position_sec", pos)
+            put("duration_sec", dur)
+        }
+    }
+}
+
+internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject?): Pair<JSONObject, String?> {
+    val mainHandler = Handler(Looper.getMainLooper())
+    fun applyVol() {
+        val v = if (AndroidManagedPlayer.muted) 0f else (AndroidManagedPlayer.volume.coerceIn(0, 100) / 100f)
+        try { AndroidManagedPlayer.player?.setVolume(v, v) } catch (_: Throwable) {}
+    }
+    fun stopAll() {
+        AndroidManagedPlayer.active = false
+        AndroidManagedPlayer.playing = false
+        AndroidManagedPlayer.ended = false
+        val mp = AndroidManagedPlayer.player
+        AndroidManagedPlayer.player = null
+        try { mp?.stop() } catch (_: Throwable) {}
+        try { mp?.release() } catch (_: Throwable) {}
+        val ov = AndroidManagedPlayer.videoOverlay
+        AndroidManagedPlayer.videoOverlay = null
+        AndroidManagedPlayer.videoView = null
+        if (ov != null) {
+            mainHandler.post {
+                try {
+                    val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                    wm.removeView(ov)
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    return when (op) {
+        "media.status" -> AndroidManagedPlayer.toJson() to null
+        "media.stop" -> {
+            stopAll()
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.pause" -> {
+            if (!AndroidManagedPlayer.active) return AndroidManagedPlayer.toJson() to "no active playback"
+            mainHandler.post {
+                try { AndroidManagedPlayer.videoView?.pause() } catch (_: Throwable) {}
+                try { AndroidManagedPlayer.player?.pause() } catch (_: Throwable) {}
+            }
+            AndroidManagedPlayer.playing = false
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.resume" -> {
+            if (!AndroidManagedPlayer.active) return AndroidManagedPlayer.toJson() to "no active playback"
+            mainHandler.post {
+                try { AndroidManagedPlayer.videoView?.start() } catch (_: Throwable) {}
+                try { AndroidManagedPlayer.player?.start() } catch (_: Throwable) {}
+            }
+            AndroidManagedPlayer.playing = true
+            AndroidManagedPlayer.ended = false
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.seek" -> {
+            if (!AndroidManagedPlayer.active) return AndroidManagedPlayer.toJson() to "no active playback"
+            val absSec = req?.optDouble("seek_sec", 0.0) ?: 0.0
+            val deltaSec = req?.optDouble("seek_delta_sec", 0.0) ?: 0.0
+            mainHandler.post {
+                try {
+                    val vv = AndroidManagedPlayer.videoView
+                    val mp = AndroidManagedPlayer.player
+                    val curMs = vv?.currentPosition ?: mp?.currentPosition ?: 0
+                    val targetMs = if (deltaSec != 0.0) (curMs + (deltaSec * 1000).toInt()).coerceAtLeast(0)
+                    else (absSec * 1000).toInt().coerceAtLeast(0)
+                    vv?.seekTo(targetMs)
+                    mp?.seekTo(targetMs)
+                } catch (_: Throwable) {}
+            }
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.volume" -> {
+            AndroidManagedPlayer.volume = (req?.optInt("volume", 80) ?: 80).coerceIn(0, 100)
+            applyVol()
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.mute" -> {
+            AndroidManagedPlayer.muted = req?.optBoolean("muted", false) ?: false
+            applyVol()
+            AndroidManagedPlayer.toJson() to null
+        }
+        "media.play" -> {
+            val src = req?.optString("source")?.trim() ?: ""
+            if (src.isEmpty()) return AndroidManagedPlayer.toJson() to "media source is required"
+            stopAll()
+            val kind = req?.optString("kind")?.ifBlank { "video" } ?: "video"
+            val mode = req?.optString("mode")?.ifBlank { "fullscreen_locked" } ?: "fullscreen_locked"
+            val keepOpen = req?.optBoolean("keep_open_at_end", true) ?: true
+            val loop = req?.optBoolean("loop", false) ?: false
+            val vol = (req?.optInt("volume", 80) ?: 80).coerceIn(0, 100)
+            val muted = req?.optBoolean("muted", false) ?: false
+            val title = req?.optString("title")?.ifBlank { src.substringAfterLast('/') } ?: src
+
+            AndroidManagedPlayer.kind = kind
+            AndroidManagedPlayer.source = src
+            AndroidManagedPlayer.title = title
+            AndroidManagedPlayer.mode = mode
+            AndroidManagedPlayer.keepOpen = keepOpen
+            AndroidManagedPlayer.loop = loop
+            AndroidManagedPlayer.volume = vol
+            AndroidManagedPlayer.muted = muted
+            AndroidManagedPlayer.ended = false
+            AndroidManagedPlayer.durationSec = 0.0
+
+            val uri = if (src.startsWith("http://") || src.startsWith("https://")) Uri.parse(src) else Uri.fromFile(File(src))
+
+            if (kind == "audio") {
+                try {
+                    val mp = android.media.MediaPlayer()
+                    mp.setDataSource(this, uri)
+                    mp.isLooping = loop
+                    mp.setOnPreparedListener { p ->
+                        AndroidManagedPlayer.durationSec = if (p.duration > 0) p.duration / 1000.0 else 0.0
+                        applyVol()
+                        p.start()
+                        AndroidManagedPlayer.active = true
+                        AndroidManagedPlayer.playing = true
+                    }
+                    mp.setOnCompletionListener {
+                        if (!loop) {
+                            AndroidManagedPlayer.playing = false
+                            AndroidManagedPlayer.ended = true
+                            if (!keepOpen) stopAll()
+                        }
+                    }
+                    mp.setOnErrorListener { _, _, _ ->
+                        stopAll()
+                        true
+                    }
+                    AndroidManagedPlayer.player = mp
+                    AndroidManagedPlayer.active = true
+                    AndroidManagedPlayer.playing = true
+                    mp.prepareAsync()
+                    AndroidManagedPlayer.toJson() to null
+                } catch (t: Throwable) {
+                    stopAll()
+                    AndroidManagedPlayer.toJson() to "Android audio playback failed: ${t.message}"
+                }
+            } else {
+                if (!Settings.canDrawOverlays(this)) {
+                    return AndroidManagedPlayer.toJson() to "Grant 'Display over other apps' on Android for managed video playback"
+                }
+                val started = CompletableDeferred<String?>()
+                mainHandler.post {
+                    try {
+                        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                        val box = android.widget.FrameLayout(this).apply {
+                            setBackgroundColor(Color.BLACK)
+                        }
+                        val vv = android.widget.VideoView(this).apply {
+                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                                Gravity.CENTER
+                            )
+                            setVideoURI(uri)
+                            setOnPreparedListener { mp ->
+                                AndroidManagedPlayer.player = mp
+                                mp.isLooping = loop
+                                AndroidManagedPlayer.durationSec = if (mp.duration > 0) mp.duration / 1000.0 else 0.0
+                                applyVol()
+                                start()
+                                AndroidManagedPlayer.active = true
+                                AndroidManagedPlayer.playing = true
+                            }
+                            setOnCompletionListener {
+                                if (!loop) {
+                                    AndroidManagedPlayer.playing = false
+                                    AndroidManagedPlayer.ended = true
+                                    if (!keepOpen) stopAll()
+                                }
+                            }
+                            setOnErrorListener { _, what, extra ->
+                                stopAll()
+                                true
+                            }
+                        }
+                        box.addView(vv)
+                        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+                        val lp = WindowManager.LayoutParams(
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            WindowManager.LayoutParams.MATCH_PARENT,
+                            type,
+                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            PixelFormat.OPAQUE
+                        )
+                        wm.addView(box, lp)
+                        AndroidManagedPlayer.videoOverlay = box
+                        AndroidManagedPlayer.videoView = vv
+                        AndroidManagedPlayer.active = true
+                        AndroidManagedPlayer.playing = true
+                        started.complete(null)
+                    } catch (t: Throwable) {
+                        stopAll()
+                        started.complete("Android video overlay failed: ${t.message}")
+                    }
+                }
+                val err = runBlocking { withTimeoutOrNull(4000L) { started.await() } }
+                AndroidManagedPlayer.toJson() to err
+            }
+        }
+        else -> AndroidManagedPlayer.toJson() to "unsupported media op: $op"
+    }
+}
+
