@@ -20,8 +20,10 @@ var (
 	pDemoGetDC            = demoWinU32.NewProc("GetDC")
 	pDemoGetWindowDC      = demoWinU32.NewProc("GetWindowDC")
 	pDemoReleaseDC        = demoWinU32.NewProc("ReleaseDC")
-	pDemoGetSystemMetrics = demoWinU32.NewProc("GetSystemMetrics")
-	pDemoEnumWindows      = demoWinU32.NewProc("EnumWindows")
+	pDemoGetSystemMetrics  = demoWinU32.NewProc("GetSystemMetrics")
+	pDemoEnumDisplayMons   = demoWinU32.NewProc("EnumDisplayMonitors")
+	pDemoGetMonitorInfoW   = demoWinU32.NewProc("GetMonitorInfoW")
+	pDemoEnumWindows       = demoWinU32.NewProc("EnumWindows")
 	pDemoIsWindowVisible  = demoWinU32.NewProc("IsWindowVisible")
 	pDemoGetWindowTextW   = demoWinU32.NewProc("GetWindowTextW")
 	pDemoGetWindowRect    = demoWinU32.NewProc("GetWindowRect")
@@ -36,6 +38,35 @@ var (
 )
 
 type demoWinRect struct{ Left, Top, Right, Bottom int32 }
+
+type demoMonitorInfo struct {
+	CbSize    uint32
+	RcMonitor demoWinRect
+	RcWork    demoWinRect
+	DwFlags   uint32
+}
+
+type localWinMonitor struct {
+	Rect    demoWinRect
+	Primary bool
+}
+
+func enumLocalWinMonitors() []localWinMonitor {
+	var mons []localWinMonitor
+	cb := syscall.NewCallback(func(hMon uintptr, _ uintptr, _ *demoWinRect, _ uintptr) uintptr {
+		var mi demoMonitorInfo
+		mi.CbSize = uint32(unsafe.Sizeof(mi))
+		if r, _, _ := pDemoGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+			mons = append(mons, localWinMonitor{
+				Rect:    mi.RcMonitor,
+				Primary: mi.DwFlags&1 != 0,
+			})
+		}
+		return 1
+	})
+	pDemoEnumDisplayMons.Call(0, 0, cb, 0)
+	return mons
+}
 
 type demoBitmapInfoHeader struct {
 	BiSize          uint32
@@ -52,9 +83,34 @@ type demoBitmapInfoHeader struct {
 }
 
 func listLocalCastSources() []castSource {
-	w, _, _ := pDemoGetSystemMetrics.Call(0)
-	h, _, _ := pDemoGetSystemMetrics.Call(1)
-	sources := []castSource{{ID: "display:0", Label: fmt.Sprintf("Primary Display (%dx%d)", w, h)}}
+	mons := enumLocalWinMonitors()
+	var sources []castSource
+	if len(mons) == 0 {
+		w, _, _ := pDemoGetSystemMetrics.Call(0)
+		h, _, _ := pDemoGetSystemMetrics.Call(1)
+		sources = append(sources, castSource{ID: "display:0", Label: fmt.Sprintf("Primary Display (%dx%d)", w, h)})
+	} else {
+		for idx, m := range mons {
+			w := m.Rect.Right - m.Rect.Left
+			h := m.Rect.Bottom - m.Rect.Top
+			tag := ""
+			if m.Primary {
+				tag = " (Primary)"
+			}
+			sources = append(sources, castSource{
+				ID:    fmt.Sprintf("display:%d", idx),
+				Label: fmt.Sprintf("Display %d%s (%dx%d)", idx+1, tag, w, h),
+			})
+		}
+		if len(mons) > 1 {
+			vw, _, _ := pDemoGetSystemMetrics.Call(78) // SM_CXVIRTUALSCREEN
+			vh, _, _ := pDemoGetSystemMetrics.Call(79) // SM_CYVIRTUALSCREEN
+			sources = append(sources, castSource{
+				ID:    "display:all",
+				Label: fmt.Sprintf("All Displays (%dx%d)", vw, vh),
+			})
+		}
+	}
 
 	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
 		vis, _, _ := pDemoIsWindowVisible.Call(hwnd)
@@ -95,7 +151,25 @@ func captureLocalSourceJPEG(sourceID string, quality int, maxWidth int) ([]byte,
 		var rc demoWinRect
 		r, _, _ := pDemoGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 		if r != 0 && rc.Right > rc.Left && rc.Bottom > rc.Top {
-			return captureWinRectOrWindow(hwnd, int(rc.Right-rc.Left), int(rc.Bottom-rc.Top), quality, maxWidth)
+			return captureWinRectOrWindow(hwnd, 0, 0, int(rc.Right-rc.Left), int(rc.Bottom-rc.Top), quality, maxWidth)
+		}
+	}
+	if sourceID == "display:all" {
+		vx, _, _ := pDemoGetSystemMetrics.Call(76) // SM_XVIRTUALSCREEN
+		vy, _, _ := pDemoGetSystemMetrics.Call(77) // SM_YVIRTUALSCREEN
+		vw, _, _ := pDemoGetSystemMetrics.Call(78) // SM_CXVIRTUALSCREEN
+		vh, _, _ := pDemoGetSystemMetrics.Call(79) // SM_CYVIRTUALSCREEN
+		if vw > 0 && vh > 0 {
+			return captureWinRectOrWindow(0, int(int32(vx)), int(int32(vy)), int(vw), int(vh), quality, maxWidth)
+		}
+	}
+	if strings.HasPrefix(sourceID, "display:") {
+		if idx, err := strconv.Atoi(strings.TrimPrefix(sourceID, "display:")); err == nil {
+			mons := enumLocalWinMonitors()
+			if idx >= 0 && idx < len(mons) {
+				r := mons[idx].Rect
+				return captureWinRectOrWindow(0, int(r.Left), int(r.Top), int(r.Right-r.Left), int(r.Bottom-r.Top), quality, maxWidth)
+			}
 		}
 	}
 	w, _, _ := pDemoGetSystemMetrics.Call(0)
@@ -103,10 +177,10 @@ func captureLocalSourceJPEG(sourceID string, quality int, maxWidth int) ([]byte,
 	if w == 0 || h == 0 {
 		return nil, fmt.Errorf("screen dimensions unavailable")
 	}
-	return captureWinRectOrWindow(0, int(w), int(h), quality, maxWidth)
+	return captureWinRectOrWindow(0, 0, 0, int(w), int(h), quality, maxWidth)
 }
 
-func captureWinRectOrWindow(hwnd uintptr, sw, sh, quality, maxWidth int) ([]byte, error) {
+func captureWinRectOrWindow(hwnd uintptr, srcX, srcY, sw, sh, quality, maxWidth int) ([]byte, error) {
 	if sw <= 0 || sh <= 0 {
 		return nil, fmt.Errorf("invalid capture dimensions %dx%d", sw, sh)
 	}
@@ -154,7 +228,7 @@ func captureWinRectOrWindow(hwnd uintptr, sw, sh, quality, maxWidth int) ([]byte
 			}
 		}
 	} else {
-		pDemoBitBlt.Call(hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcScreen, 0, 0, 0x00CC0020|0x40000000)
+		pDemoBitBlt.Call(hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcScreen, uintptr(int32(srcX)), uintptr(int32(srcY)), 0x00CC0020|0x40000000)
 	}
 	pDemoGdiFlush.Call()
 	pDemoSelectObject.Call(hdcMem, old)
