@@ -37,6 +37,19 @@ type recordWidget struct {
 	owner *recordList
 }
 
+func (l *recordWidget) Tapped(*fyne.PointEvent) {
+	if l.owner == nil || len(l.owner.selection.keys) == 0 {
+		return
+	}
+	l.owner.selection.keys = nil
+	l.owner.cursor = -1
+	l.UnselectAll()
+	l.Refresh()
+	if l.owner.changed != nil {
+		l.owner.changed("")
+	}
+}
+
 func (l *recordWidget) TypedKey(event *fyne.KeyEvent) {
 	if event.Name == fyne.KeyReturn || event.Name == fyne.KeyEnter {
 		l.owner.activate()
@@ -247,6 +260,11 @@ func newRecordList(headers []string, empty string) *recordList {
 		if !r.selecting {
 			r.selectRow(index, 0)
 		}
+		// Immediately clear widget.List's internal selection so Fyne never paints
+		// a ghost selection box on row 0 or fights our custom multi-selection highlight.
+		r.selecting = true
+		r.list.UnselectAll()
+		r.selecting = false
 	}
 	clearBg := newEmptyTapTarget(func() {
 		if len(r.selection.keys) == 0 {
@@ -279,11 +297,9 @@ func (r *recordList) selectRow(index int, modifier fyne.KeyModifier) {
 	r.selection.apply(r.keys(), row.key, modifier&(fyne.KeyModifierControl|fyne.KeyModifierSuper) != 0, modifier&fyne.KeyModifierShift != 0)
 	r.cursor = index
 	r.selecting = true
-	r.list.Select(index)
+	r.list.UnselectAll()
 	r.selecting = false
-	if modifier != 0 {
-		r.list.Refresh()
-	}
+	r.list.Refresh()
 	if r.changed != nil {
 		r.changed(row.key)
 	}

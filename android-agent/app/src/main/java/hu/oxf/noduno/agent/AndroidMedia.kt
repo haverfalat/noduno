@@ -472,7 +472,7 @@ internal fun NodunoAgentService.startTalkTrack(ws: WebSocket, requestedRate: Int
         val track = AudioTrack.Builder()
             .setAudioAttributes(attrs)
             .setAudioFormat(fmt)
-            .setBufferSizeInBytes(minBuf * 2)
+            .setBufferSizeInBytes(minBuf * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         track.play()

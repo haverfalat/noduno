@@ -16,7 +16,7 @@ type linuxPlayProc struct {
 }
 
 func spawnLinuxPlay(deviceID string, sampleRate int) (*linuxPlayProc, error) {
-	args := []string{"--format=s16le", "--rate=" + strconv.Itoa(sampleRate), "--channels=1"}
+	args := []string{"--format=s16le", "--rate=" + strconv.Itoa(sampleRate), "--channels=1", "--latency-msec=80", "--process-time-msec=20"}
 	if deviceID != "" && deviceID != "default" && deviceID != "all" {
 		args = append(args, "--device="+deviceID)
 	}

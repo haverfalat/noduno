@@ -476,7 +476,7 @@ func (b *dashboard) newAudioListenChannel(
 				}
 				mu.Unlock()
 
-				jbCap := max(4, min(16, streamLatency/20+2))
+				jbCap := max(16, min(48, streamLatency/8+12))
 				jb := make(chan []byte, jbCap)
 				jbDone := make(chan struct{})
 				go func() {

@@ -135,10 +135,9 @@ func captureAllOutputsWindows(sampleRate, latencyMS int, stop <-chan struct{}, o
 		}()
 	}
 
-	stepMS := max(20, latencyMS/2)
+	stepMS := 25
 	tick := time.NewTicker(time.Duration(stepMS) * time.Millisecond)
 	defer tick.Stop()
-	chunkSamples := max(160, (sampleRate*stepMS)/1000)
 
 	for {
 		select {
@@ -156,9 +155,6 @@ func captureAllOutputsWindows(sampleRate, latencyMS int, stop <-chan struct{}, o
 		if n == 0 {
 			mu.Unlock()
 			continue
-		}
-		if n > chunkSamples {
-			n = chunkSamples
 		}
 		outBytes := make([]byte, n*2)
 		for j := 0; j < n; j++ {
@@ -206,7 +202,8 @@ func captureOutputEndpoint(endpoint *wca.IMMDevice, sampleRate, latencyMS int, s
 		NAvgBytesPerSec: uint32(2 * sampleRate), NBlockAlign: 2, WBitsPerSample: 16,
 	}
 	flags := uint32(wca.AUDCLNT_STREAMFLAGS_LOOPBACK | wca.AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | wca.AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY)
-	if err := audio.Initialize(wca.AUDCLNT_SHAREMODE_SHARED, flags, wca.REFERENCE_TIME(latencyMS*10000), 0, &format, nil); err != nil {
+	bufDurMS := max(250, latencyMS*3)
+	if err := audio.Initialize(wca.AUDCLNT_SHAREMODE_SHARED, flags, wca.REFERENCE_TIME(bufDurMS*10000), 0, &format, nil); err != nil {
 		return fmt.Errorf("start WASAPI playback capture: %w", err)
 	}
 	var capture *wca.IAudioCaptureClient
@@ -218,7 +215,9 @@ func captureOutputEndpoint(endpoint *wca.IMMDevice, sampleRate, latencyMS int, s
 		return err
 	}
 	defer audio.Stop()
-	tick := time.NewTicker(time.Duration(max(5, min(15, latencyMS/4))) * time.Millisecond)
+	targetBytes := max(1280, ((sampleRate*2*max(25, min(60, latencyMS/2)))/1000)&^1)
+	var accum []byte
+	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
@@ -244,15 +243,22 @@ func captureOutputEndpoint(endpoint *wca.IMMDevice, sampleRate, latencyMS int, s
 				_ = capture.ReleaseBuffer(frames)
 				return fmt.Errorf("invalid WASAPI packet length")
 			}
-			pcm := make([]byte, int(frames)*2)
+			nBytes := int(frames) * 2
 			if packetFlags&wca.AUDCLNT_BUFFERFLAGS_SILENT == 0 && data != nil {
-				copy(pcm, unsafe.Slice(data, len(pcm)))
+				accum = append(accum, unsafe.Slice(data, nBytes)...)
+			} else if nBytes > 0 {
+				accum = append(accum, make([]byte, nBytes)...)
 			}
 			if err := capture.ReleaseBuffer(frames); err != nil {
 				return err
 			}
-			if len(pcm) > 0 && !onPCM(pcm) {
-				return nil
+			for len(accum) >= targetBytes {
+				chunk := make([]byte, targetBytes)
+				copy(chunk, accum[:targetBytes])
+				accum = accum[targetBytes:]
+				if !onPCM(chunk) {
+					return nil
+				}
 			}
 		}
 	}

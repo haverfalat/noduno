@@ -14,7 +14,7 @@ type audioPlayer struct {
 }
 
 func newAudioPlayer(sampleRate int) *audioPlayer {
-	cmd := exec.Command("pacat", "--format=s16le", "--rate="+strconv.Itoa(sampleRate), "--channels=1")
+	cmd := exec.Command("pacat", "--format=s16le", "--rate="+strconv.Itoa(sampleRate), "--channels=1", "--latency-msec=80", "--process-time-msec=20")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil
