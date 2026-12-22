@@ -15,12 +15,19 @@ func openRecordingsFolder(dir string) {
 			return
 		}
 	}
+	openLocalPath(dir)
+}
+
+func openLocalPath(path string) {
+	if path == "" {
+		return
+	}
 	switch runtime.GOOS {
 	case "darwin":
-		_ = exec.Command("open", dir).Start()
+		_ = exec.Command("open", path).Start()
 	case "windows":
-		_ = exec.Command("explorer.exe", dir).Start()
+		_ = exec.Command("cmd", "/c", "start", "", path).Start()
 	default:
-		_ = exec.Command("xdg-open", dir).Start()
+		_ = exec.Command("xdg-open", path).Start()
 	}
 }

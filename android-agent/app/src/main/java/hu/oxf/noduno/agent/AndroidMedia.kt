@@ -154,81 +154,120 @@ internal fun NodunoAgentService.handleScreenInput(ws: WebSocket, obj: JSONObject
 
 @SuppressLint("WrongConstant")
 internal suspend fun NodunoAgentService.streamScreen(ws: WebSocket) {
-    val code = NodunoPrefs.mediaProjectionResultCode
-    val data = NodunoPrefs.mediaProjectionData ?: run {
-        ws.send(JSONObject().put("kind", "error").put("error", "Screen capture permission not granted on Android device").toString())
-        return
-    }
-    try {
-        // Android 14+ requires foreground service with MEDIA_PROJECTION type before calling getMediaProjection.
-        startForegroundCompat()
-    } catch (_: Throwable) {}
+    // 1. Try persistent MediaProjection + VirtualDisplay (reused across sessions without calling mp.stop()).
+    var reader = persistentImageReader
+    var w = persistentScreenW
+    var h = persistentScreenH
 
-    val mp: MediaProjection = activeMediaProjection ?: try {
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val created = mpm.getMediaProjection(code, data) ?: return
-        // Android 14+ (API 34) throws IllegalStateException if createVirtualDisplay is called without a registered callback!
-        created.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                activeMediaProjection = null
-                NodunoPrefs.mediaProjectionData = null
-                NodunoPrefs.mediaProjectionResultCode = 0
+    if (reader == null && NodunoPrefs.mediaProjectionData != null) {
+        val code = NodunoPrefs.mediaProjectionResultCode
+        val data = NodunoPrefs.mediaProjectionData
+        try {
+            startForegroundCompat()
+        } catch (_: Throwable) {}
+
+        synchronized(screenCaptureLock) {
+            if (persistentImageReader == null && data != null) {
+                try {
+                    val mp: MediaProjection = activeMediaProjection ?: run {
+                        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        val created = mpm.getMediaProjection(code, data) ?: return@synchronized
+                        created.registerCallback(object : MediaProjection.Callback() {
+                            override fun onStop() {
+                                releasePersistentScreenCapture()
+                                NodunoPrefs.mediaProjectionData = null
+                                NodunoPrefs.mediaProjectionResultCode = 0
+                            }
+                        }, Handler(Looper.getMainLooper()))
+                        activeMediaProjection = created
+                        created
+                    }
+                    val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                    val dm = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    wm.defaultDisplay.getRealMetrics(dm)
+                    val sw = (dm.widthPixels / 2).coerceAtLeast(360)
+                    val sh = (dm.heightPixels / 2).coerceAtLeast(240)
+                    val r = ImageReader.newInstance(sw, sh, PixelFormat.RGBA_8888, 2)
+                    val vd = mp.createVirtualDisplay(
+                        "NodunoScreen", sw, sh, dm.densityDpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        r.surface, null, Handler(Looper.getMainLooper())
+                    )
+                    persistentImageReader = r
+                    persistentVirtualDisplay = vd
+                    persistentScreenW = sw
+                    persistentScreenH = sh
+                } catch (_: Throwable) {
+                    releasePersistentScreenCapture()
+                    NodunoPrefs.mediaProjectionData = null
+                    NodunoPrefs.mediaProjectionResultCode = 0
+                }
             }
-        }, Handler(Looper.getMainLooper()))
-        activeMediaProjection = created
-        created
-    } catch (t: Throwable) {
-        activeMediaProjection = null
-        NodunoPrefs.mediaProjectionData = null
-        NodunoPrefs.mediaProjectionResultCode = 0
-        ws.send(JSONObject().put("kind", "error").put("error", "Screen capture unavailable: ${t.message}").toString())
-        return
+            reader = persistentImageReader
+            w = persistentScreenW
+            h = persistentScreenH
+        }
     }
 
-    val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    val dm = DisplayMetrics()
-    @Suppress("DEPRECATION")
-    wm.defaultDisplay.getRealMetrics(dm)
-    val w = (dm.widthPixels / 2).coerceAtLeast(360)
-    val h = (dm.heightPixels / 2).coerceAtLeast(240)
-    val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-    val vd: VirtualDisplay = try {
-        mp.createVirtualDisplay(
-            "NodunoScreen", w, h, dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface, null, Handler(Looper.getMainLooper())
-        )
-    } catch (t: Throwable) {
-        reader.close()
-        ws.send(JSONObject().put("kind", "error").put("error", "VirtualDisplay failed: ${t.message}").toString())
-        return
-    }
-    try {
+    if (reader != null && w > 0 && h > 0) {
+        val activeReader = reader!!
         val out = ByteArrayOutputStream()
-        while (currentCoroutineContext().isActive) {
-            val img = reader.acquireLatestImage()
+        while (currentCoroutineContext().isActive && persistentImageReader === activeReader) {
+            val img = try { activeReader.acquireLatestImage() } catch (_: Throwable) { null }
             if (img != null) {
-                val plane = img.planes[0]
-                val rowStride = plane.rowStride
-                val pixelStride = plane.pixelStride
-                val rowPadding = rowStride - pixelStride * w
-                val bmp = Bitmap.createBitmap(w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888)
-                bmp.copyPixelsFromBuffer(plane.buffer)
-                val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
-                img.close()
-                out.reset()
-                cropped.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                bmp.recycle()
-                cropped.recycle()
-                sendMediaV2Frame(ws, w, h, out.toByteArray())
+                try {
+                    val plane = img.planes[0]
+                    val rowStride = plane.rowStride
+                    val pixelStride = plane.pixelStride
+                    val rowPadding = rowStride - pixelStride * w
+                    val bmp = Bitmap.createBitmap(w + rowPadding / pixelStride, h, Bitmap.Config.ARGB_8888)
+                    bmp.copyPixelsFromBuffer(plane.buffer)
+                    val cropped = Bitmap.createBitmap(bmp, 0, 0, w, h)
+                    out.reset()
+                    cropped.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                    bmp.recycle()
+                    cropped.recycle()
+                    sendMediaV2Frame(ws, w, h, out.toByteArray())
+                } catch (_: Throwable) {
+                } finally {
+                    try { img.close() } catch (_: Throwable) {}
+                }
             }
             delay(66) // ~15 fps
         }
-    } finally {
-        vd.release()
-        reader.close()
-        mp.stop()
+        return
     }
+
+    // 2. Fallback: Android 11+ AccessibilityService.takeScreenshot() (no MediaProjection dialog, survives reboots).
+    val acc = NodunoAccessibilityService.instance
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && acc != null) {
+        val out = ByteArrayOutputStream()
+        while (currentCoroutineContext().isActive) {
+            val curAcc = NodunoAccessibilityService.instance ?: break
+            val bmpDef = CompletableDeferred<Bitmap?>()
+            curAcc.captureScreenBitmap { bmpDef.complete(it) }
+            val bmp = withTimeoutOrNull(3000L) { bmpDef.await() }
+            if (bmp != null) {
+                try {
+                    val tw = (bmp.width / 2).coerceAtLeast(360)
+                    val th = (bmp.height / 2).coerceAtLeast(240)
+                    val scaled = Bitmap.createScaledBitmap(bmp, tw, th, true)
+                    out.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)
+                    if (scaled !== bmp) scaled.recycle()
+                    bmp.recycle()
+                    sendMediaV2Frame(ws, tw, th, out.toByteArray())
+                } catch (_: Throwable) {
+                    try { bmp.recycle() } catch (_: Throwable) {}
+                }
+            }
+            delay(650) // ~1.5 fps within Android Accessibility screenshot rate limit
+        }
+        return
+    }
+
+    sendJson(ws, JSONObject().put("kind", "error").put("error", "Enable Noduno Accessibility Service (unattended view) or grant Screen Capture once on the Android device"))
 }
 
 internal fun NodunoAgentService.sendMediaV2Frame(ws: WebSocket, w: Int, h: Int, jpeg: ByteArray) {

@@ -16,6 +16,11 @@ static int nodunoAdminRequestMicAuth(char *errBuf, int errCap) {
 			return 1;
 		}
 		if (st == AVAuthorizationStatusNotDetermined) {
+			id desc = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSMicrophoneUsageDescription"];
+			if (!desc) {
+				snprintf(errBuf, errCap, "macOS Microphone permission cannot be requested because this binary has no NSMicrophoneUsageDescription in Info.plist. Run Noduno Admin.app or update to v1.0.11+.");
+				return 0;
+			}
 			dispatch_semaphore_t sem = dispatch_semaphore_create(0);
 			__block BOOL granted = NO;
 			[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {

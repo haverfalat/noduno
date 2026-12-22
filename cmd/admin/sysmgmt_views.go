@@ -899,18 +899,21 @@ func (b *dashboard) auditPage(parent fyne.Window, deviceID int64) fyne.CanvasObj
 	})
 	nextBtn.Disable()
 
-	topControls := container.NewHBox(
+	leftFilters := container.NewHBox(
 		timeRangeSel,
 		catSel,
 		sevSel,
 		errorsOnlyCheck,
+	)
+	rightActions := container.NewHBox(
 		toggleFiltersBtn,
 		widget.NewButtonWithIcon("Clear", theme.ContentClearIcon(), resetAll),
 		widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), load),
 	)
 	bar := container.NewVBox(
-		container.NewVBox(search, container.NewHScroll(topControls)),
-		container.NewHScroll(advPanel),
+		search,
+		container.NewBorder(nil, nil, leftFilters, rightActions, nil),
+		advPanel,
 	)
 	footer := container.NewBorder(nil, nil, status, container.NewHBox(prevBtn, nextBtn, exportCSV, exportJSON), nil)
 	load()

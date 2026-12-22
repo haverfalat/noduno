@@ -12,7 +12,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -232,24 +231,7 @@ func (b *dashboard) updatesPage() fyne.CanvasObject {
 		})
 	})
 
-	adminCardRow := container.NewHBox(adminStatus, checkAdminBtn)
-	if b.admin {
-		adminCardRow.Add(syncGHBtn)
-	}
-	if appInstallBtn != nil {
-		adminCardRow.Add(appInstallBtn)
-	}
-	adminCardRow.Add(layout.NewSpacer())
-	adminCardRow.Add(instPlatform)
-	adminCardRow.Add(copyAdminInstBtn)
-
-	topBox := container.NewVBox(
-		container.NewHBox(heading("Agent & Admin Updates & Rollout Status"), layout.NewSpacer(), refreshBtn),
-		status,
-		widget.NewCard("Admin Client Updates & Normal Installer", "", container.NewHScroll(adminCardRow)),
-	)
-
-	if b.admin {
+	openPublishDialog := func() {
 		kindSel := widget.NewSelect([]string{"agent", "admin"}, nil)
 		kindSel.SetSelected("agent")
 		osSel := widget.NewSelect([]string{"darwin", "linux", "windows", "android"}, nil)
@@ -260,7 +242,7 @@ func (b *dashboard) updatesPage() fyne.CanvasObject {
 		verEntry.SetText(time.Now().Format("2006.01.02.1504"))
 		fileEntry := widget.NewEntry()
 		fileEntry.SetPlaceHolder("Select compiled agent or admin binary")
-		browse := widget.NewButton("Browse…", func() {
+		browse := widget.NewButton("Browse...", func() {
 			dialog.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
 				if err == nil && r != nil {
 					if browserServer() != "" {
@@ -272,14 +254,22 @@ func (b *dashboard) updatesPage() fyne.CanvasObject {
 				}
 			}, b.Window)
 		})
-		pubBtn := primary("Publish Release", theme.UploadIcon(), func() {
+		form := container.NewVBox(
+			container.NewGridWithColumns(3, kindSel, osSel, archSel),
+			widget.NewForm(widget.NewFormItem("Version", verEntry)),
+			container.NewBorder(nil, nil, nil, browse, fileEntry),
+		)
+		dlg := dialog.NewCustomConfirm("Publish OTA Release", "Publish", "Cancel", form, func(ok bool) {
+			if !ok {
+				return
+			}
 			ver := strings.TrimSpace(verEntry.Text)
 			binPath := strings.TrimSpace(fileEntry.Text)
 			if ver == "" || binPath == "" {
 				dialog.ShowInformation("Publish Release", "Select a version and compiled binary first.", b.Window)
 				return
 			}
-			status.SetText("Uploading " + kindSel.Selected + " release " + osSel.Selected + "/" + archSel.Selected + " " + ver + "…")
+			status.SetText("Uploading " + kindSel.Selected + " release " + osSel.Selected + "/" + archSel.Selected + " " + ver + "...")
 			go func() {
 				var raw []byte
 				var err error
@@ -312,13 +302,26 @@ func (b *dashboard) updatesPage() fyne.CanvasObject {
 					b.loadReleases(nil)
 				})
 			}()
-		})
-		pubRow := container.NewVBox(
-			container.NewBorder(nil, nil, container.NewHBox(widget.NewLabel("Kind:"), kindSel, widget.NewLabel("OS:"), osSel, widget.NewLabel("Arch:"), archSel, widget.NewLabel("Version:")), nil, verEntry),
-			container.NewBorder(nil, nil, nil, container.NewHBox(browse, pubBtn), fileEntry),
-		)
-		topBox.Add(widget.NewCard("Publish New OTA Release", "", pubRow))
+		}, b.Window)
+		fitDialog(dlg, b.Window, 540, 260)
+		dlg.Show()
 	}
+
+	leftTools := container.NewHBox(checkAdminBtn)
+	if b.admin {
+		leftTools.Add(syncGHBtn)
+		leftTools.Add(widget.NewButtonWithIcon("Publish Release", theme.UploadIcon(), openPublishDialog))
+	}
+	if appInstallBtn != nil {
+		leftTools.Add(appInstallBtn)
+	}
+	rightTools := container.NewHBox(instPlatform, copyAdminInstBtn, refreshBtn)
+
+	topBox := container.NewVBox(
+		container.NewBorder(nil, nil, leftTools, rightTools, nil),
+		container.NewBorder(nil, nil, adminStatus, status, nil),
+		widget.NewSeparator(),
+	)
 
 	split := container.NewVSplit(
 		container.NewBorder(heading("Device Rollout Status"), nil, nil, nil, devList.Container),

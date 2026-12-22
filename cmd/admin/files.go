@@ -52,7 +52,7 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 	f.path.OnSubmitted = func(string) { f.refresh() }
 	search := newSearch("Search files", func(text string) { f.list.filter(text) })
 	path := container.NewBorder(nil, nil, container.NewHBox(widget.NewButton("Up", func() { f.path.SetText(remoteParent(f.path.Text)); f.refresh() }), widget.NewButton("Roots", func() { f.path.SetText(""); f.refresh() })), widget.NewButton("Go", f.refresh), f.path)
-	actions := container.NewHBox(widget.NewButton("Upload", f.upload), widget.NewButton("Upload folder", f.uploadFolder), widget.NewButton("New file", f.newFile), widget.NewButton("Edit", f.edit), widget.NewButton("Download", f.download), widget.NewButton("New folder", func() {
+	actions := container.NewHBox(widget.NewButton("Open", f.openSelected), widget.NewButton("Upload", f.upload), widget.NewButton("Upload folder", f.uploadFolder), widget.NewButton("New file", f.newFile), widget.NewButton("Edit", f.edit), widget.NewButton("Download", f.download), widget.NewButton("New folder", func() {
 		f.prompt("New folder", func(name string) { f.operation(protocol.FilesFrame{Op: "mkdir", Path: remoteJoin(f.path.Text, name)}) })
 	}),
 		widget.NewButton("Rename", func() {
@@ -102,13 +102,13 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 			})
 		}))
 	allActions := append([]fyne.CanvasObject{}, actions.Objects...)
-	if len(actions.Objects) > 5 {
+	if len(actions.Objects) > 6 {
 		var items []*fyne.MenuItem
-		for _, object := range actions.Objects[5:] {
+		for _, object := range actions.Objects[6:] {
 			button := object.(*widget.Button)
 			items = append(items, fyne.NewMenuItem(button.Text, button.OnTapped))
 		}
-		actions.Objects = actions.Objects[:5]
+		actions.Objects = actions.Objects[:6]
 		var more *widget.Button
 		more = widget.NewButton("More", func() {
 			menu := widget.NewPopUpMenu(fyne.NewMenu("", items...), f.Canvas())
@@ -126,7 +126,8 @@ func (b *dashboard) filesView(d protocol.Device) sessionView {
 						p := e.Path
 						items = append(items, fyne.NewMenuItem("Open folder", func() { f.path.SetText(p); f.refresh() }))
 					} else {
-						items = append(items, fyne.NewMenuItem("Open / Edit", f.edit))
+						items = append(items, fyne.NewMenuItem("Open", f.openSelected))
+						items = append(items, fyne.NewMenuItem("Edit", f.edit))
 					}
 					items = append(items, fyne.NewMenuItemSeparator())
 					break

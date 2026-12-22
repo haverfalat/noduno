@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/base64"
+	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"noduno/internal/protocol"
@@ -15,7 +18,28 @@ func (b *dashboard) invite(group string) {
 	b.request("POST", "/invite", group, &code, func() {
 		field := widget.NewEntry()
 		field.SetText(code)
-		dialog.ShowCustom("One use, "+group+", 10 minutes", "Done", field, b)
+		copyStatus := widget.NewLabel("Single-use enrollment token (valid for 10 minutes)")
+		copyBtn := primary("Copy Token", theme.ContentCopyIcon(), func() {
+			fyne.CurrentApp().Clipboard().SetContent(code)
+			copyStatus.SetText("Copied enrollment token to clipboard")
+		})
+		baseURL := strings.TrimRight(b.api.Server, "/")
+		urlField := widget.NewEntry()
+		urlField.SetText(baseURL + "/" + group + "/windows/amd64")
+		copyURLBtn := widget.NewButtonWithIcon("Copy URL", theme.ContentCopyIcon(), func() {
+			fyne.CurrentApp().Clipboard().SetContent(urlField.Text)
+			copyStatus.SetText("Copied group installer URL to clipboard")
+		})
+		body := container.NewVBox(
+			widget.NewLabelWithStyle("Enrollment Token", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+			container.NewBorder(nil, nil, nil, copyBtn, field),
+			widget.NewLabelWithStyle("Direct Group Installer URL (change OS/arch as needed)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+			container.NewBorder(nil, nil, nil, copyURLBtn, urlField),
+			copyStatus,
+		)
+		dlg := dialog.NewCustom("Enroll Device ("+group+")", "Close", body, b)
+		fitDialog(dlg, b.Window, 580, 260)
+		dlg.Show()
 	})
 }
 

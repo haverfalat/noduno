@@ -233,11 +233,11 @@ func (rc *remoteCanvas) TypedKey(e *fyne.KeyEvent) {
 }
 
 func (b *dashboard) screenView(d protocol.Device) sessionView {
-	sv, _ := b.screenViewWithControl(d, nil)
+	sv, _ := b.screenViewWithControl(d, nil, true)
 	return sv
 }
 
-func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)) (sessionView, *mediaViewControl) {
+func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string), showSysAudio bool) (sessionView, *mediaViewControl) {
 	scope := newScope()
 	rc := newRemoteCanvas()
 	viewport := container.NewScroll(rc)
@@ -737,7 +737,106 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		}
 	})
 
-	toolbar := container.NewHBox(
+	var sysAudioCheck *widget.Check
+	if showSysAudio && b.available(d, "audio") {
+		var sysAudioMu sync.Mutex
+		var sysAudioStream *client.Stream
+		var sysAudioPlayer *audioPlayer
+		sysAudioOn := false
+		stopSysAudio := func() {
+			sysAudioMu.Lock()
+			sysAudioOn = false
+			st := sysAudioStream
+			sysAudioStream = nil
+			p := sysAudioPlayer
+			sysAudioPlayer = nil
+			sysAudioMu.Unlock()
+			if st != nil {
+				_ = st.Close()
+			}
+			if p != nil {
+				p.Close()
+			}
+		}
+		scope.add(stopSysAudio)
+
+		sysAudioCheck = widget.NewCheck("Audio", func(on bool) {
+			if !on {
+				stopSysAudio()
+				return
+			}
+			enableAudioPlayback()
+			sysAudioMu.Lock()
+			if sysAudioOn {
+				sysAudioMu.Unlock()
+				return
+			}
+			sysAudioOn = true
+			sysAudioMu.Unlock()
+			go func() {
+				const rate = 24000
+				const latency = 80
+				st, err := b.api.OpenSession(d.ID, "audio")
+				if err != nil {
+					scope.update(func() {
+						status.SetText("System audio error: " + err.Error())
+						sysAudioCheck.SetChecked(false)
+					})
+					stopSysAudio()
+					return
+				}
+				sysAudioMu.Lock()
+				if !sysAudioOn {
+					sysAudioMu.Unlock()
+					_ = st.Close()
+					return
+				}
+				sysAudioStream = st
+				sysAudioPlayer = newAudioPlayer(rate)
+				sysAudioMu.Unlock()
+				defer stopSysAudio()
+
+				_ = st.WriteJSON(protocol.AudioStreamFrame{
+					Kind:       "start",
+					Source:     protocol.AudioSourceOutput,
+					Device:     "all",
+					SampleRate: rate,
+					LatencyMs:  latency,
+					Binary:     true,
+				})
+				for !scope.closed() {
+					var f protocol.AudioStreamFrame
+					af, isBin, err := st.ReadAudioOrJSON(&f)
+					if err != nil {
+						return
+					}
+					var pcm []byte
+					if isBin {
+						pcm = af.Data
+					} else if f.Kind == "audio" {
+						pcm = f.Data
+					} else if f.Kind == "error" && f.Error != "" {
+						msg := f.Error
+						scope.update(func() {
+							status.SetText("System audio: " + msg)
+							sysAudioCheck.SetChecked(false)
+						})
+						return
+					}
+					if len(pcm) > 0 {
+						sysAudioMu.Lock()
+						p := sysAudioPlayer
+						sysAudioMu.Unlock()
+						if p != nil {
+							p.Write(pcm)
+						}
+					}
+				}
+			}()
+		})
+	}
+
+	toolbarItems := []fyne.CanvasObject{
 		displaySelect,
 		refreshDisps,
 		layoutSelect,
@@ -749,6 +848,11 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		compSelect,
 		ctrlCheck,
 		clipCheck,
+	}
+	if sysAudioCheck != nil {
+		toolbarItems = append(toolbarItems, sysAudioCheck)
+	}
+	toolbarItems = append(toolbarItems,
 		sendClipBtn,
 		shortcutsBtn,
 		shotBtn,
@@ -756,6 +860,7 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		folderBtn,
 		fullBtn,
 	)
+	toolbar := container.NewHBox(toolbarItems...)
 
 	// Automatic reconnect loop until tab scope is closed.
 	go func() {

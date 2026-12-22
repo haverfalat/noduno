@@ -127,6 +127,8 @@ class NodunoAgentService : Service() {
     }
 
     override fun onDestroy() {
+        releasePersistentScreenCapture()
+        stopActiveTalkTrack()
         clearLockOverlay()
         releaseLocks()
         scope.cancel()
@@ -902,6 +904,24 @@ class NodunoAgentService : Service() {
     }
 
     @Volatile internal var activeMediaProjection: MediaProjection? = null
+    @Volatile internal var persistentVirtualDisplay: VirtualDisplay? = null
+    @Volatile internal var persistentImageReader: ImageReader? = null
+    @Volatile internal var persistentScreenW: Int = 0
+    @Volatile internal var persistentScreenH: Int = 0
+    internal val screenCaptureLock = Any()
+
+    internal fun releasePersistentScreenCapture() {
+        synchronized(screenCaptureLock) {
+            try { persistentVirtualDisplay?.release() } catch (_: Throwable) {}
+            persistentVirtualDisplay = null
+            try { persistentImageReader?.close() } catch (_: Throwable) {}
+            persistentImageReader = null
+            try { activeMediaProjection?.stop() } catch (_: Throwable) {}
+            activeMediaProjection = null
+            persistentScreenW = 0
+            persistentScreenH = 0
+        }
+    }
     @Volatile internal var activeTalkTrack: android.media.AudioTrack? = null
     internal fun stopActiveTalkTrack() {
         val t = activeTalkTrack

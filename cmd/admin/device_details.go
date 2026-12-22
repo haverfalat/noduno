@@ -361,11 +361,20 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	}
 
 	actionCard := widget.NewCard("Quick Actions", "", container.NewVBox(
-		container.NewHScroll(container.NewHBox(btnSurv, btnScreen, btnTerm, btnFiles, btnCam, btnAudio)),
-		container.NewHScroll(container.NewHBox(btnLock, btnDemo, btnWebsites, widget.NewSeparator(), btnRestartAgent, btnSleep, btnReboot, btnShutdown)),
+		container.NewHBox(btnSurv, btnScreen, btnTerm, btnFiles, btnCam, btnAudio),
+		container.NewHBox(btnLock, btnDemo, btnWebsites, widget.NewSeparator(), btnRestartAgent, btnSleep, btnReboot, btnShutdown),
 	))
 
-	topSection := container.NewVBox(container.NewHScroll(chips), actionCard)
+	topSection := container.NewVBox(chips)
+	if !d.Online {
+		offlineMsg := "Device is offline. Showing last known data"
+		if d.LastSeen != "" {
+			offlineMsg += " from " + d.LastSeen + " UTC"
+		}
+		offlineMsg += "."
+		topSection.Add(statusChip(theme.WarningIcon(), offlineMsg, color.NRGBA{R: 235, G: 77, B: 75, A: 65}))
+	}
+	topSection.Add(actionCard)
 
 	// Visual Live Resource Gauges
 	if r.Metrics != nil {
@@ -387,7 +396,7 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 			battPct = float64(m.BatteryPct)
 			battText = fmt.Sprintf("%d%%", m.BatteryPct)
 			if m.BatteryCharging {
-				battText += " (Charging)"
+				battText += " (AC)"
 			}
 		}
 		gauges := container.NewGridWithColumns(4,

@@ -216,7 +216,20 @@ var catalog = []ActionDef{
 		RequiredPermission: permissions.PermDevicesManage, RequiredCapability: capabilities.CapSysMgmt,
 		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
 		Risk: RiskLow, TimeoutSeconds: 15,
-		BulkEligible: true, ScheduleEligible: false, AuditCategory: events.CatSysMgmt,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
+	},
+	{
+		ID: "web.open", Name: "Open Website URL", Category: "Notifications", Version: 1,
+		Description:        "Open a web URL on selected devices (immediately or with a user prompt).",
+		RequiredPermission: permissions.PermNotificationsSend, RequiredCapability: capabilities.CapSysMgmt,
+		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
+		Risk: RiskLow, TimeoutSeconds: 30,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatNotifications,
+		Params: []ParamDef{
+			{Key: "url", Label: "Website URL", Kind: ParamText, Placeholder: "https://example.com", Required: true},
+			{Key: "title", Label: "Prompt Title (optional)", Kind: ParamText, Default: "Open Website"},
+			{Key: "auto_open", Label: "Open immediately without prompt", Kind: ParamBool, Default: "true"},
+		},
 	},
 
 	// Service Management

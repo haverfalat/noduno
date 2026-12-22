@@ -2,9 +2,11 @@ package hu.oxf.noduno.agent
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
@@ -50,6 +52,39 @@ class NodunoAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
+
+    fun captureScreenBitmap(onResult: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(null)
+            return
+        }
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hwBuf = screenshot.hardwareBuffer
+                            val wrapped = Bitmap.wrapHardwareBuffer(hwBuf, screenshot.colorSpace)
+                            val soft = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                            wrapped?.recycle()
+                            hwBuf.close()
+                            onResult(soft)
+                        } catch (_: Throwable) {
+                            onResult(null)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        onResult(null)
+                    }
+                }
+            )
+        } catch (_: Throwable) {
+            onResult(null)
+        }
+    }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         return try {

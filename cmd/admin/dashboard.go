@@ -93,7 +93,6 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		addDashLazy("Schedules", theme.HistoryIcon(), b.schedulerPage),
 		addDashLazy("Exports", theme.DownloadIcon(), b.exportPage),
 		addDashLazy("Updates", theme.UploadIcon(), b.updatesPage),
-		addDashLazy("Transport", theme.MailForwardIcon(), b.transportPage),
 		addDashLazy("Audit Log", theme.DocumentIcon(), func() fyne.CanvasObject { return b.auditPage(b.Window, 0) }),
 	)
 	if browserServer() != "" && w.Canvas().Size().Width < 760 {

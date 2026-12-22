@@ -306,7 +306,39 @@ func discoverHardware() protocol.HardwareInventory {
 			hw.Optical = append(hw.Optical, protocol.OpticalDrive{ID: it.Drive, Name: it.Name, MediaStatus: st, CanEject: true})
 		}
 	}
+	if bat := readWindowsBattery(); bat != nil {
+		hw.Battery = bat
+	}
 	return hw
+}
+
+type winSystemPowerStatus struct {
+	ACLineStatus        byte
+	BatteryFlag         byte
+	BatteryLifePercent  byte
+	SystemStatusFlag    byte
+	BatteryLifeTime     uint32
+	BatteryFullLifeTime uint32
+}
+
+var procGetSystemPowerStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemPowerStatus")
+
+func readWindowsBattery() *protocol.BatteryInfo {
+	var sps winSystemPowerStatus
+	r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&sps)))
+	if r == 0 {
+		return nil
+	}
+	// Bit 0x80 (128) = no system battery; 255 = unknown status/percentage.
+	if sps.BatteryFlag&0x80 != 0 || sps.BatteryFlag == 255 || sps.BatteryLifePercent > 100 {
+		return nil
+	}
+	charging := sps.ACLineStatus == 1
+	return &protocol.BatteryInfo{
+		Present:  true,
+		Percent:  int(sps.BatteryLifePercent),
+		Charging: charging,
+	}
 }
 
 var procMCISendStringW = windows.NewLazySystemDLL("winmm.dll").NewProc("mciSendStringW")

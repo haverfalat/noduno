@@ -36,7 +36,7 @@ func (b *dashboard) surveillanceView(w *computerWindow) fyne.CanvasObject {
 
 	var screenPane fyne.CanvasObject
 	if b.available(d, "screen") {
-		sv, ctrl := b.screenViewWithControl(d, updateStatus)
+		sv, ctrl := b.screenViewWithControl(d, updateStatus, true)
 		screenCtrl = ctrl
 		scope.add(sv.scope.close)
 		screenPane = sv.content

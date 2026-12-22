@@ -154,6 +154,62 @@ func (f *fileBrowser) transferConnection() (*client.Stream, error) {
 	stream.AfterClose(unregister)
 	return stream, nil
 }
+func (f *fileBrowser) openSelected() {
+	f.single(func(src string) {
+		for _, e := range f.entries {
+			if e.Path == src {
+				if e.Dir {
+					f.path.SetText(e.Path)
+					f.refresh()
+					return
+				}
+				if browserServer() != "" {
+					dialog.ShowInformation("Open file", "Direct local open is available in the desktop Admin app. Use Download or Edit in the browser.", f)
+					return
+				}
+				name := e.Name
+				if name == "" {
+					s := src
+					for i := len(s) - 1; i >= 0; i-- {
+						if s[i] == '/' || s[i] == '\\' {
+							s = s[i+1:]
+							break
+						}
+					}
+					name = s
+				}
+				f.progress("Open "+name, func(progress func(int64, int64), cancel func(func()), report func(client.FileStats, int)) error {
+					dir, err := os.MkdirTemp("", "noduno-open-*")
+					if err != nil {
+						return err
+					}
+					dstPath := dir + string(os.PathSeparator) + sanitizeRecordingName(name)
+					outFile, err := os.OpenFile(dstPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+					if err != nil {
+						return err
+					}
+					stream, err := f.transferConnection()
+					if err != nil {
+						_ = outFile.Close()
+						return err
+					}
+					defer stream.Close()
+					cancel(func() { stream.Close() })
+					stats, err := stream.DownloadFile(outFile, protocol.FilesFrame{Op: "download", Path: src}, progress)
+					_ = outFile.Close()
+					report(stats, 0)
+					if err != nil {
+						return err
+					}
+					openLocalPath(dstPath)
+					return nil
+				})
+				return
+			}
+		}
+	})
+}
+
 func (f *fileBrowser) download() {
 	paths := f.selection()
 	if len(paths) == 0 {

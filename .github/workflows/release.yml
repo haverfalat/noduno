@@ -275,7 +275,7 @@ jobs:
           VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
-          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.adminVersion=$VER" -o dist/admin-darwin-arm64 ./cmd/admin
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.adminVersion=$VER -extldflags '-Wl,-sectcreate,__TEXT,__info_plist,$PWD/cmd/admin/Info.plist'" -o dist/admin-darwin-arm64 ./cmd/admin
       - uses: actions/upload-artifact@v4
         with:
           name: dist-macos

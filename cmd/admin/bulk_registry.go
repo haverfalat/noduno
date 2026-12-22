@@ -144,7 +144,31 @@ var bulkHandlers = map[string]bulkHandler{
 	},
 	"device.demo.stop": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
 		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "demo.stop"})
-		return "Demo stopped", err
+		return "Screen cast stopped", err
+	},
+	"web.open": func(_ context.Context, b *dashboard, d protocol.Device, p map[string]string) (string, error) {
+		rawURL := strings.TrimSpace(p["url"])
+		if rawURL == "" {
+			return "", fmt.Errorf("website URL is required")
+		}
+		title := strings.TrimSpace(p["title"])
+		if title == "" {
+			title = "Open Website"
+		}
+		autoOpen := p["auto_open"] != "false"
+		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{
+			Op: "notify.popup",
+			Popup: &protocol.PopupRequest{
+				Title:    title,
+				Message:  "Opening " + rawURL,
+				Icon:     "info",
+				LinkText: "Open Website",
+				LinkURL:  rawURL,
+				AutoOpen: autoOpen,
+				Buttons:  []string{"OK"},
+			},
+		})
+		return "Opened " + rawURL, err
 	},
 	"sys.hardware": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
 		resp, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "hw.list"})

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>io.noduno.admin</string>
+  <key>CFBundleName</key>
+  <string>Noduno Admin</string>
+  <key>CFBundleDisplayName</key>
+  <string>Noduno Admin</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Noduno Admin uses Screen Recording to cast your display or a selected window to managed devices.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Noduno Admin uses your microphone for two-way voice talkback to managed devices.</string>
+</dict>
+</plist>
