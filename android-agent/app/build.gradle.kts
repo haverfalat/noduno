@@ -33,7 +33,19 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    signingConfigs {
+        getByName("debug") {
+            val ksPath = System.getenv("NODUNO_KEYSTORE")?.takeIf { it.isNotBlank() }
+            storeFile = if (ksPath != null) file(ksPath) else rootProject.file("noduno-debug.keystore")
+            storePassword = System.getenv("NODUNO_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            keyAlias = System.getenv("NODUNO_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "noduno"
+            keyPassword = System.getenv("NODUNO_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
