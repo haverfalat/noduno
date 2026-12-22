@@ -3,9 +3,8 @@ package main
 import (
 	"fmt"
 	"image"
-
-	"image/png"
 	"noduno/internal/transport"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +14,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -235,6 +233,11 @@ func (rc *remoteCanvas) TypedKey(e *fyne.KeyEvent) {
 }
 
 func (b *dashboard) screenView(d protocol.Device) sessionView {
+	sv, _ := b.screenViewWithControl(d, nil)
+	return sv
+}
+
+func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)) (sessionView, *mediaViewControl) {
 	scope := newScope()
 	rc := newRemoteCanvas()
 	viewport := container.NewScroll(rc)
@@ -524,23 +527,78 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 		}
 	})
 
-	var shotBtn *widget.Button
-	shotBtn = widget.NewButtonWithIcon("Screenshot", theme.DocumentSaveIcon(), func() {
+	rec := newVideoSegmentRecorder(d.Host, "screen", 15)
+	var autoRecord atomic.Bool
+	var recBtn *widget.Button
+	notifySave := func(msg string) {
+		scope.update(func() { status.SetText(msg) })
+		if onSave != nil {
+			onSave(msg)
+		}
+	}
+	updateRecBtn := func(active bool) {
+		scope.update(func() {
+			if recBtn == nil {
+				return
+			}
+			if active {
+				recBtn.SetText("Stop Rec")
+				recBtn.SetIcon(theme.MediaStopIcon())
+				recBtn.Importance = widget.DangerImportance
+			} else {
+				recBtn.SetText("Record")
+				recBtn.SetIcon(theme.MediaRecordIcon())
+				recBtn.Importance = widget.MediumImportance
+			}
+		})
+	}
+	stopRec := func() {
+		if !rec.Active() {
+			return
+		}
+		path := rec.Stop()
+		updateRecBtn(false)
+		if path != "" {
+			notifySave("Saved screen recording: " + filepath.Base(path))
+		}
+	}
+	startRec := func() {
+		if rec.Active() {
+			return
+		}
+		rec.Start(min(fpsVal, 30))
+		updateRecBtn(true)
+		notifySave("Recording screen to " + recordingsDirDisplay(d.Host))
+	}
+	scope.add(stopRec)
+
+	takeSnapshot := func() (string, error) {
 		mu.Lock()
 		im := latestImg
 		mu.Unlock()
-		if im == nil {
-			return
+		path, err := saveSnapshotImage(d.Host, "screen", im)
+		if err != nil {
+			notifySave("Snapshot failed: " + err.Error())
+			return "", err
 		}
-		save := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
-			if err != nil || w == nil {
-				return
-			}
-			defer w.Close()
-			_ = png.Encode(w, im)
-		}, windowForObject(shotBtn, b.Window))
-		save.SetFileName(fmt.Sprintf("%s-%s.png", d.Host, time.Now().Format("20060102-150405")))
-		save.Show()
+		notifySave("Saved screenshot: " + filepath.Base(path))
+		return path, nil
+	}
+
+	shotBtn := widget.NewButtonWithIcon("Screenshot", theme.DocumentSaveIcon(), func() {
+		_, _ = takeSnapshot()
+	})
+
+	recBtn = widget.NewButtonWithIcon("Record", theme.MediaRecordIcon(), func() {
+		if rec.Active() {
+			stopRec()
+		} else {
+			startRec()
+		}
+	})
+
+	folderBtn := widget.NewButtonWithIcon("", theme.FolderOpenIcon(), func() {
+		openRecordingsFolder(recordingsDirDisplay(d.Host))
 	})
 
 	screenBody := container.NewStack(viewport)
@@ -694,6 +752,8 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 		sendClipBtn,
 		shortcutsBtn,
 		shotBtn,
+		recBtn,
+		folderBtn,
 		fullBtn,
 	)
 
@@ -736,6 +796,12 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 					mu.Lock()
 					latestImg = im
 					mu.Unlock()
+					if autoRecord.Load() && !rec.Active() {
+						startRec()
+					}
+					if rec.Active() {
+						rec.WriteImage(im)
+					}
 					rc.setImage(im)
 					resizeView()
 				} else {
@@ -829,5 +895,17 @@ func (b *dashboard) screenView(d protocol.Device) sessionView {
 
 	footer := container.NewHScroll(status)
 	content := container.NewBorder(container.NewHScroll(toolbar), footer, nil, nil, screenBody)
-	return sessionView{scope: scope, content: content}
+	ctrl := &mediaViewControl{
+		setAutoRecord: func(on bool) {
+			autoRecord.Store(on)
+			if on {
+				startRec()
+			} else {
+				stopRec()
+			}
+		},
+		snapshot:    takeSnapshot,
+		isRecording: rec.Active,
+	}
+	return sessionView{scope: scope, content: content}, ctrl
 }

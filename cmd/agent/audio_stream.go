@@ -33,6 +33,7 @@ func nativeAudioStream(conn *client.Stream) {
 
 	var mu sync.Mutex
 	var stopCap func()
+	var talkPlayer *agentAudioPlayer
 	stopActive := func() {
 		mu.Lock()
 		fn := stopCap
@@ -42,7 +43,19 @@ func nativeAudioStream(conn *client.Stream) {
 			fn()
 		}
 	}
-	defer stopActive()
+	stopTalk := func() {
+		mu.Lock()
+		tp := talkPlayer
+		talkPlayer = nil
+		mu.Unlock()
+		if tp != nil {
+			tp.Close()
+		}
+	}
+	defer func() {
+		stopActive()
+		stopTalk()
+	}()
 
 	for {
 		var frame protocol.AudioStreamFrame
@@ -55,6 +68,33 @@ func nativeAudioStream(conn *client.Stream) {
 			_ = send(protocol.AudioStreamFrame{Kind: "list", Inputs: st.Inputs, Outputs: st.Outputs})
 		case "stop":
 			stopActive()
+		case "talk_start":
+			stopTalk()
+			rate := frame.SampleRate
+			if rate == 0 {
+				rate = 24000
+			}
+			rate = max(8000, min(rate, 48000))
+			tp, err := newAgentAudioPlayer(frame.Device, rate)
+			if err != nil {
+				_ = send(protocol.AudioStreamFrame{Kind: "error", Device: frame.Device, Error: err.Error()})
+				continue
+			}
+			mu.Lock()
+			talkPlayer = tp
+			mu.Unlock()
+		case "talk_data":
+			if len(frame.Data) == 0 {
+				continue
+			}
+			mu.Lock()
+			tp := talkPlayer
+			mu.Unlock()
+			if tp != nil {
+				tp.Write(frame.Data)
+			}
+		case "talk_stop":
+			stopTalk()
 		case "start":
 			stopActive()
 			rate := frame.SampleRate

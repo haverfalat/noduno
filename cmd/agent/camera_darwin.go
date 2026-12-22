@@ -337,7 +337,7 @@ func streamCamera(deviceID string, reqW, reqH, fps int, quality func() int, stop
 }
 
 func notifyCameraActive(_ string, active bool) {
-	msg := "Institutional camera session ended."
+	msg := "Camera session ended."
 	if active {
 		msg = "An authorized administrator started a camera preview."
 	}

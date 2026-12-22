@@ -119,7 +119,7 @@ foreach ($lnkPath in @('%s', '%s')) {
   $sc.TargetPath = '%s'
   $sc.WorkingDirectory = '%s'
   $sc.IconLocation = '%s'
-  $sc.Description = 'Noduno Institutional Admin Console'
+  $sc.Description = 'Noduno Admin Console'
   $sc.Save()
 }
 $regPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NodunoAdmin'

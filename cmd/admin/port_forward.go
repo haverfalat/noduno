@@ -13,7 +13,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"noduno/internal/protocol"
@@ -416,7 +415,7 @@ func (b *dashboard) portForwardView(w *computerWindow) fyne.CanvasObject {
 	delBtn.Importance = widget.DangerImportance
 	refBtn := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), reload)
 
-	bar := container.NewHScroll(container.NewHBox(addBtn, editBtn, toggleBtn, delBtn, layout.NewSpacer(), refBtn))
+	bar := container.NewBorder(nil, nil, container.NewHBox(addBtn, editBtn, toggleBtn, delBtn), refBtn, nil)
 	reload()
 	return container.NewPadded(container.NewBorder(bar, status, nil, nil, list.Container))
 }

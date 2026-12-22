@@ -14,10 +14,12 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
@@ -403,6 +405,42 @@ internal suspend fun NodunoAgentService.streamAudio(ws: WebSocket, requestedRate
     } finally {
         try { rec.stop() } catch (_: Throwable) {}
         try { rec.release() } catch (_: Throwable) {}
+    }
+}
+
+internal fun NodunoAgentService.startTalkTrack(ws: WebSocket, requestedRate: Int = 24000): AudioTrack? {
+    val rate = when {
+        requestedRate >= 48000 -> 48000
+        requestedRate >= 44100 -> 44100
+        requestedRate >= 24000 -> 24000
+        else -> 16000
+    }
+    val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    if (minBuf <= 0) {
+        sendJson(ws, JSONObject().put("kind", "error").put("error", "AudioTrack unsupported for $rate Hz"))
+        return null
+    }
+    return try {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val fmt = AudioFormat.Builder()
+            .setSampleRate(rate)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(attrs)
+            .setAudioFormat(fmt)
+            .setBufferSizeInBytes(minBuf * 2)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        track.play()
+        track
+    } catch (t: Throwable) {
+        sendJson(ws, JSONObject().put("kind", "error").put("error", "AudioTrack init failed: ${t.message}"))
+        null
     }
 }
 

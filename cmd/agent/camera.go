@@ -80,11 +80,6 @@ func nativeCamera(conn *client.Stream) {
 				continue
 			}
 			notifyCameraActive(devID, true)
-			_ = send(protocol.CameraFrame{
-				Kind:   "notice",
-				Device: devID,
-				Notice: "Institutional camera session active",
-			})
 
 			done := make(chan struct{})
 			finished := make(chan struct{})

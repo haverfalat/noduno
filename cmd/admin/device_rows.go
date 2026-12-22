@@ -53,6 +53,7 @@ func (b *dashboard) computerList() fyne.CanvasObject {
 		}
 
 		details := fyne.NewMenuItem("Open Details", func() { b.deviceDetails(device) })
+		surveillance := fyne.NewMenuItem("Surveillance", func() { openTab("Surveillance") })
 		remoteDesktop := fyne.NewMenuItem("Remote Desktop", func() {
 			b.selectDevice(device.ID)
 			b.deviceDetails(device)
@@ -73,6 +74,7 @@ func (b *dashboard) computerList() fyne.CanvasObject {
 		procs := fyne.NewMenuItem("Processes", func() { openTab("Processes") })
 		svcs := fyne.NewMenuItem("Services", func() { openTab("Services") })
 
+		surveillance.Disabled = !device.Online
 		remoteDesktop.Disabled = !b.available(device, "screen")
 		terminal.Disabled = !b.available(device, "terminal")
 		files.Disabled = !b.available(device, "files")
@@ -88,7 +90,7 @@ func (b *dashboard) computerList() fyne.CanvasObject {
 					ips = append(ips, n.Addresses...)
 				}
 			}
-			info := fmt.Sprintf("%s (ID=%d) · %s/%s · ver=%s · IPs=[%s]", device.Host, device.ID, device.OS, device.Arch, device.Version, strings.Join(ips, ", "))
+			info := fmt.Sprintf("%s (ID=%d) | %s/%s | v%s | IPs=[%s]", device.Host, device.ID, device.OS, device.Arch, device.Version, strings.Join(ips, ", "))
 			fyne.CurrentApp().Clipboard().SetContent(info)
 			if b.status != nil {
 				b.status.SetText("Copied info for " + device.Host)
@@ -118,12 +120,12 @@ func (b *dashboard) computerList() fyne.CanvasObject {
 		})
 		restartAgent.Disabled = !b.available(device, "sysmgmt")
 
-		restrictDevice := fyne.NewMenuItem("Restrictions / Lock…", func() {
+		restrictDevice := fyne.NewMenuItem("Restrictions / Lock", func() {
 			b.openLockDialog(b.Window, device)
 		})
 		restrictDevice.Disabled = !b.available(device, "sysmgmt")
 
-		castDemo := fyne.NewMenuItem("Cast Screen…", func() {
+		castDemo := fyne.NewMenuItem("Cast Screen", func() {
 			sel := b.selectedDevices()
 			if len(sel) == 0 {
 				sel = []protocol.Device{device}
@@ -134,6 +136,7 @@ func (b *dashboard) computerList() fyne.CanvasObject {
 
 		items := []*fyne.MenuItem{
 			details,
+			surveillance,
 			remoteDesktop,
 			terminal,
 			files,

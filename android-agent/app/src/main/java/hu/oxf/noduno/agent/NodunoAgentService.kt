@@ -781,6 +781,9 @@ class NodunoAgentService : Service() {
                         stopCam = { cameraJob?.cancel() },
                         startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                         stopAudio = { audioJob?.cancel() },
+                        startTalk = { rate -> stopActiveTalkTrack(); activeTalkTrack = startTalkTrack(webSocket, rate) },
+                        writeTalk = { pcm -> try { activeTalkTrack?.write(pcm, 0, pcm.size) } catch (_: Throwable) {} },
+                        stopTalk = { stopActiveTalkTrack() },
                         termProc = termProc
                     )
                 }
@@ -792,15 +795,20 @@ class NodunoAgentService : Service() {
                     stopCam = { cameraJob?.cancel() },
                     startAudio = { rate -> audioJob?.cancel(); audioJob = scope.launch { streamAudio(webSocket, rate) } },
                     stopAudio = { audioJob?.cancel() },
+                    startTalk = { rate -> stopActiveTalkTrack(); activeTalkTrack = startTalkTrack(webSocket, rate) },
+                    writeTalk = { pcm -> try { activeTalkTrack?.write(pcm, 0, pcm.size) } catch (_: Throwable) {} },
+                    stopTalk = { stopActiveTalkTrack() },
                     termProc = termProc
                 )
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 ndp2Sockets.remove(webSocket)
+                cleanupFileSession(webSocket)
                 screenJob?.cancel()
                 cameraJob?.cancel()
                 audioJob?.cancel()
+                stopActiveTalkTrack()
                 termJob?.cancel()
                 termProc?.destroy()
                 closed.complete(Unit)
@@ -808,9 +816,11 @@ class NodunoAgentService : Service() {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 ndp2Sockets.remove(webSocket)
+                cleanupFileSession(webSocket)
                 screenJob?.cancel()
                 cameraJob?.cancel()
                 audioJob?.cancel()
+                stopActiveTalkTrack()
                 termJob?.cancel()
                 termProc?.destroy()
                 closed.complete(Unit)
@@ -830,6 +840,9 @@ class NodunoAgentService : Service() {
         stopCam: () -> Unit,
         startAudio: (Int) -> Unit,
         stopAudio: () -> Unit,
+        startTalk: (Int) -> Unit,
+        writeTalk: (ByteArray) -> Unit,
+        stopTalk: () -> Unit,
         termProc: java.lang.Process?
     ) {
         try {
@@ -864,6 +877,14 @@ class NodunoAgentService : Service() {
                     when (obj.optString("kind").ifBlank { obj.optString("op") }) {
                         "start" -> startAudio(obj.optInt("sample_rate", 16000))
                         "stop" -> stopAudio()
+                        "talk_start" -> startTalk(obj.optInt("sample_rate", 24000))
+                        "talk_data" -> {
+                            val b64 = obj.optString("data")
+                            if (b64.isNotBlank()) {
+                                writeTalk(Base64.decode(b64, Base64.DEFAULT))
+                            }
+                        }
+                        "talk_stop" -> stopTalk()
                     }
                 }
             }
@@ -881,6 +902,15 @@ class NodunoAgentService : Service() {
     }
 
     @Volatile internal var activeMediaProjection: MediaProjection? = null
+    @Volatile internal var activeTalkTrack: android.media.AudioTrack? = null
+    internal fun stopActiveTalkTrack() {
+        val t = activeTalkTrack
+        activeTalkTrack = null
+        if (t != null) {
+            try { t.stop() } catch (_: Throwable) {}
+            try { t.release() } catch (_: Throwable) {}
+        }
+    }
     @Volatile internal var lastNotifiedUpdateVersion: String = ""
     private var prevNetRxBytes: Long = -1L
     private var prevNetTxBytes: Long = -1L

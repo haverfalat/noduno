@@ -37,6 +37,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <true/>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Noduno Admin uses Screen Recording to cast your display or a selected window to managed devices.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Noduno Admin uses your microphone for two-way voice talkback to managed devices.</string>
 </dict>
 </plist>
 EOF

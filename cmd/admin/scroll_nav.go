@@ -36,7 +36,7 @@ func newScrollNav() *scrollNav {
 		selected: -1,
 	}
 	scroll := container.NewVScroll(container.NewPadded(n.navBox))
-	scroll.SetMinSize(fyne.NewSize(195, 200))
+	scroll.SetMinSize(fyne.NewSize(188, 200))
 	n.sidebar = container.NewBorder(nil, nil, nil, widget.NewSeparator(), scroll)
 
 	n.menuBtn = widget.NewButtonWithIcon("Sections", theme.MenuIcon(), n.showPicker)
@@ -150,12 +150,25 @@ func (n *scrollNav) Select(item *container.TabItem) {
 	}
 }
 
+func (n *scrollNav) Refresh() {
+	if cur := n.Selected(); cur != nil && cur.Content != nil {
+		if len(n.body.Objects) != 1 || n.body.Objects[0] != cur.Content {
+			n.body.Objects = []fyne.CanvasObject{cur.Content}
+			n.body.Refresh()
+		}
+	}
+	n.BaseWidget.Refresh()
+}
+
 func (n *scrollNav) SelectIndex(idx int) {
 	if idx < 0 || idx >= len(n.Items) {
 		return
 	}
 	n.selected = idx
 	item := n.Items[idx]
+	if n.OnSelected != nil {
+		n.OnSelected(item)
+	}
 	for it, btn := range n.navBtns {
 		if it == item {
 			btn.Importance = widget.HighImportance
@@ -167,7 +180,4 @@ func (n *scrollNav) SelectIndex(idx int) {
 	n.syncMenuLabel()
 	n.body.Objects = []fyne.CanvasObject{item.Content}
 	n.body.Refresh()
-	if n.OnSelected != nil {
-		n.OnSelected(item)
-	}
 }

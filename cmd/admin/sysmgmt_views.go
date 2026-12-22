@@ -912,7 +912,7 @@ func (b *dashboard) auditPage(parent fyne.Window, deviceID int64) fyne.CanvasObj
 		container.NewVBox(search, container.NewHScroll(topControls)),
 		container.NewHScroll(advPanel),
 	)
-	footer := container.NewHScroll(container.NewHBox(status, layout.NewSpacer(), prevBtn, nextBtn, exportCSV, exportJSON))
+	footer := container.NewBorder(nil, nil, status, container.NewHBox(prevBtn, nextBtn, exportCSV, exportJSON), nil)
 	load()
 	return container.NewPadded(container.NewBorder(bar, footer, nil, nil, list.Container))
 }

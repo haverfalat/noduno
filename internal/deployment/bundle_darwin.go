@@ -23,11 +23,11 @@ const macInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Noduno uses the camera for authorized institutional IT support and diagnostics.</string>
+	<string>Noduno uses the camera for authorized remote IT support and diagnostics.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Noduno captures system playback when an authorized operator requests audio monitoring.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Noduno uses the microphone for authorized institutional IT audio diagnostics and monitoring.</string>
+	<string>Noduno uses the microphone for authorized remote IT audio diagnostics and monitoring.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Noduno uses device location only on explicit authorized IT request.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

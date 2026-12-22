@@ -161,7 +161,7 @@ func newRecordList(headers []string, empty string) *recordList {
 		row := container.NewGridWithColumns(len(headers))
 		for col, name := range headers {
 			if header {
-				row.Add(widget.NewButton(name, func() {
+				btn := widget.NewButton(name, func() {
 					if r.sortColumn == col {
 						r.descending = !r.descending
 					} else {
@@ -169,7 +169,10 @@ func newRecordList(headers []string, empty string) *recordList {
 						r.descending = false
 					}
 					r.rebuild()
-				}))
+				})
+				btn.Alignment = widget.ButtonAlignLeading
+				btn.Importance = widget.LowImportance
+				row.Add(btn)
 				continue
 			}
 			label := widget.NewLabel(name)

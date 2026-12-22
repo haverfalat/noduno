@@ -73,7 +73,7 @@ func installAdminApp() (string, error) {
 	desktopEntry := fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=Noduno Admin
-Comment=Institutional Device Management Console
+Comment=Device Management Console
 Exec=%s
 Icon=noduno-admin
 Terminal=false

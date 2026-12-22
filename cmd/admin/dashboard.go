@@ -12,7 +12,6 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -78,15 +77,11 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		w.SetTitle("Noduno")
 	}
 	b := &dashboard{Window: w, api: c, admin: admin,
-		done: make(chan struct{}), details: make(map[int64]*computerWindow), status: widget.NewLabel("Loading…"),
+		done: make(chan struct{}), details: make(map[int64]*computerWindow), status: widget.NewLabel("Loading..."),
 		bulk: newBulkEngine(), notifs: newNotificationCenter()}
-	b.filesTab = b.newWorkspace(nil, "files", "Files", b.filesView)
-	b.termTab = b.newWorkspace(nil, "terminal", "Terminal", b.terminalView)
-	b.filesTab.item.Icon = theme.FileIcon()
-	b.termTab.item.Icon = theme.DocumentCreateIcon()
 	lazyDash := map[*container.TabItem]func() fyne.CanvasObject{}
 	addDashLazy := func(title string, icon fyne.Resource, build func() fyne.CanvasObject) *container.TabItem {
-		item := container.NewTabItemWithIcon(title, icon, container.NewCenter(widget.NewLabel("Loading "+title+"…")))
+		item := container.NewTabItemWithIcon(title, icon, container.NewCenter(widget.NewLabel("Loading "+title+"...")))
 		lazyDash[item] = build
 		return item
 	}
@@ -95,11 +90,11 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		container.NewTabItemWithIcon("Devices", theme.ComputerIcon(), b.devicePage()),
 		container.NewTabItemWithIcon("Groups", theme.FolderIcon(), b.groupPage()),
 		container.NewTabItemWithIcon("Bulk Jobs", theme.ListIcon(), b.bulkJobsPage()),
-		addDashLazy("Scheduler", theme.HistoryIcon(), b.schedulerPage),
+		addDashLazy("Schedules", theme.HistoryIcon(), b.schedulerPage),
 		addDashLazy("Exports", theme.DownloadIcon(), b.exportPage),
 		addDashLazy("Updates", theme.UploadIcon(), b.updatesPage),
-		addDashLazy("Transport", theme.SettingsIcon(), b.transportPage),
-		addDashLazy("Audit Logs", theme.DocumentIcon(), func() fyne.CanvasObject { return b.auditPage(b.Window, 0) }),
+		addDashLazy("Transport", theme.MailForwardIcon(), b.transportPage),
+		addDashLazy("Audit Log", theme.DocumentIcon(), func() fyne.CanvasObject { return b.auditPage(b.Window, 0) }),
 	)
 	if browserServer() != "" && w.Canvas().Size().Width < 760 {
 		b.tabs.SetTabLocation(container.TabLocationBottom)
@@ -108,7 +103,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	}
 
 	if admin {
-		b.tabs.Append(addDashLazy("IAM & Access", theme.AccountIcon(), b.iamPage))
+		b.tabs.Append(addDashLazy("Access Control", theme.AccountIcon(), b.iamPage))
 	}
 	b.openPalette = b.bindCommandPalette(b.Window, nil)
 
@@ -209,13 +204,13 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		notifBtn.Refresh()
 	}
 
-	paletteBtn := widget.NewButtonWithIcon("⌘K", theme.SearchIcon(), func() {
+	paletteBtn := widget.NewButtonWithIcon("Cmd+K", theme.SearchIcon(), func() {
 		if b.openPalette != nil {
 			b.openPalette()
 		}
 	})
 	paletteBtn.Importance = widget.LowImportance
-	helpBtn := widget.NewButtonWithIcon("?", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
+	helpBtn := widget.NewButtonWithIcon("Shortcuts", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
 	helpBtn.Importance = widget.LowImportance
 
 	var mobileMenuBtn *widget.Button
@@ -251,7 +246,8 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	if mobile {
 		topRow = container.NewBorder(nil, nil, mobileMenuBtn, container.NewHBox(paletteBtn, notifBtn), breadcrumb)
 	} else {
-		topRow = container.NewHScroll(container.NewHBox(breadcrumb, layout.NewSpacer(), paletteBtn, densitySel, themeSel, notifBtn, helpBtn))
+		rightTools := container.NewHBox(paletteBtn, densitySel, themeSel, notifBtn, helpBtn)
+		topRow = container.NewBorder(nil, nil, breadcrumb, rightTools, nil)
 	}
 	topBar := container.NewVBox(
 		topRow,
@@ -275,13 +271,28 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	changePW := widget.NewButtonWithIcon("Password", theme.SettingsIcon(), b.changeOwnPassword)
 	exit := widget.NewButtonWithIcon("Sign out", theme.LogoutIcon(), func() { b.signOut(false) })
 	refresh.Importance, changePW.Importance, exit.Importance = widget.LowImportance, widget.LowImportance, widget.LowImportance
-	footer := container.NewVBox(widget.NewSeparator(), container.NewHScroll(container.NewHBox(b.status, layout.NewSpacer(), refresh, changePW, exit)))
+	var footerRow fyne.CanvasObject = container.NewBorder(nil, nil, b.status, container.NewHBox(refresh, changePW, exit), nil)
+	if mobile {
+		footerRow = container.NewHScroll(container.NewHBox(b.status, refresh, changePW, exit))
+	}
+	footer := container.NewVBox(widget.NewSeparator(), footerRow)
 	var mainCenter fyne.CanvasObject = b.tabs
 	if mobileBody != nil {
 		mainCenter = mobileBody
 	} else if desktopBody != nil {
 		sideCol := container.NewVBox()
+		sectionBreaks := map[int]string{
+			0: "FLEET",
+			3: "AUTOMATION",
+			5: "SYSTEM",
+		}
 		for i, it := range b.tabs.Items {
+			if sec, ok := sectionBreaks[i]; ok {
+				if i > 0 {
+					sideCol.Add(widget.NewSeparator())
+				}
+				sideCol.Add(widget.NewLabelWithStyle(sec, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
+			}
 			idx := i
 			btn := widget.NewButtonWithIcon(it.Text, it.Icon, func() {
 				b.tabs.SelectIndex(idx)
@@ -296,7 +307,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 			sideCol.Add(btn)
 		}
 		minW := canvas.NewRectangle(color.Transparent)
-		minW.SetMinSize(fyne.NewSize(168, 1))
+		minW.SetMinSize(fyne.NewSize(176, 1))
 		sidebar := container.NewHBox(
 			container.NewPadded(container.NewStack(minW, container.NewVScroll(sideCol))),
 			widget.NewSeparator(),

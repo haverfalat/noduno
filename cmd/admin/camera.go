@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"noduno/internal/transport"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,7 +13,6 @@ import (
 
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -21,6 +21,11 @@ import (
 )
 
 func (b *dashboard) cameraView(d protocol.Device) sessionView {
+	sv, _ := b.cameraViewWithControl(d, nil)
+	return sv
+}
+
+func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)) (sessionView, *mediaViewControl) {
 	scope := newScope()
 	preview := canvas.NewImageFromImage(nil)
 	preview.FillMode = canvas.ImageFillContain
@@ -32,11 +37,56 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 	var mu sync.Mutex
 	var activeStream *client.Stream
 	var devices []protocol.CameraDevice
+	var latestImg image.Image
 	selectedID := ""
 	streaming := false
 	fpsVal := 30
 	reqW, reqH := 1280, 720
 	qualVal := 75
+	rec := newVideoSegmentRecorder(d.Host, "camera", 15)
+	var autoRecord atomic.Bool
+	var recBtn *widget.Button
+	notifySave := func(msg string) {
+		scope.update(func() { status.SetText(msg) })
+		if onSave != nil {
+			onSave(msg)
+		}
+	}
+	updateRecBtn := func(active bool) {
+		scope.update(func() {
+			if recBtn == nil {
+				return
+			}
+			if active {
+				recBtn.SetText("Stop Rec")
+				recBtn.SetIcon(theme.MediaStopIcon())
+				recBtn.Importance = widget.DangerImportance
+			} else {
+				recBtn.SetText("Record")
+				recBtn.SetIcon(theme.MediaRecordIcon())
+				recBtn.Importance = widget.MediumImportance
+			}
+		})
+	}
+	stopRec := func() {
+		if !rec.Active() {
+			return
+		}
+		path := rec.Stop()
+		updateRecBtn(false)
+		if path != "" {
+			notifySave("Saved camera recording: " + filepath.Base(path))
+		}
+	}
+	startRec := func() {
+		if rec.Active() {
+			return
+		}
+		rec.Start(min(fpsVal, 30))
+		updateRecBtn(true)
+		notifySave("Recording camera to " + recordingsDirDisplay(d.Host))
+	}
+	scope.add(stopRec)
 
 	type control struct {
 		stream *client.Stream
@@ -179,12 +229,41 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 		sendStart()
 	})
 
+	takeSnapshot := func() (string, error) {
+		mu.Lock()
+		im := latestImg
+		mu.Unlock()
+		path, err := saveSnapshotImage(d.Host, "camera", im)
+		if err != nil {
+			notifySave("Camera snapshot failed: " + err.Error())
+			return "", err
+		}
+		notifySave("Saved camera photo: " + filepath.Base(path))
+		return path, nil
+	}
+
+	shotBtn := widget.NewButtonWithIcon("Photo", theme.DocumentSaveIcon(), func() {
+		_, _ = takeSnapshot()
+	})
+
+	recBtn = widget.NewButtonWithIcon("Record", theme.MediaRecordIcon(), func() {
+		if rec.Active() {
+			stopRec()
+		} else {
+			startRec()
+		}
+	})
+
+	folderBtn := widget.NewButtonWithIcon("", theme.FolderOpenIcon(), func() {
+		openRecordingsFolder(recordingsDirDisplay(d.Host))
+	})
+
 	refreshBtn := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), func() {
 		send(protocol.CameraFrame{Kind: "list"})
 	})
 
 	toolbar := container.NewVBox(
-		container.NewHScroll(container.NewHBox(camSelect, resSelect, fpsSelect, qualSelect, toggleBtn, refreshBtn, layout.NewSpacer())),
+		container.NewHScroll(container.NewHBox(camSelect, resSelect, fpsSelect, qualSelect, toggleBtn, shotBtn, recBtn, folderBtn, refreshBtn)),
 		deviceInfo,
 	)
 
@@ -218,6 +297,15 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 					return
 				}
 				if im != nil {
+					mu.Lock()
+					latestImg = im
+					mu.Unlock()
+					if autoRecord.Load() && !rec.Active() {
+						startRec()
+					}
+					if rec.Active() {
+						rec.WriteImage(im)
+					}
 					preview.Image = im
 					preview.Refresh()
 				} else {
@@ -304,8 +392,20 @@ func (b *dashboard) cameraView(d protocol.Device) sessionView {
 		}
 	}()
 
+	ctrl := &mediaViewControl{
+		setAutoRecord: func(on bool) {
+			autoRecord.Store(on)
+			if on {
+				startRec()
+			} else {
+				stopRec()
+			}
+		},
+		snapshot:    takeSnapshot,
+		isRecording: rec.Active,
+	}
 	return sessionView{
 		scope:   scope,
 		content: container.NewBorder(toolbar, container.NewHScroll(status), nil, nil, container.NewStack(preview)),
-	}
+	}, ctrl
 }

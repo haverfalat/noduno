@@ -11,7 +11,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -76,7 +75,7 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 
 	w.overviewTab = newScrollTab("Overview", theme.HomeIcon())
 	w.audioTab = newScrollTab("Audio", theme.VolumeUpIcon())
-	w.networkTab = newScrollTab("Network", theme.MailForwardIcon())
+	w.networkTab = newScrollTab("Interfaces", theme.MailForwardIcon())
 	w.storageTab = newScrollTab("Storage", theme.StorageIcon())
 
 	regTitle := "System Config"
@@ -87,49 +86,53 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	// Lazy-load heavy tabs on first visit to prevent opening 8+ WebSockets on window open.
 	lazyBuilders := map[*container.TabItem]func() fyne.CanvasObject{}
 	addLazy := func(title string, icon fyne.Resource, build func() fyne.CanvasObject) *container.TabItem {
-		placeholder := container.NewCenter(widget.NewLabel("Loading " + title + "…"))
+		placeholder := container.NewCenter(widget.NewLabel("Loading " + title + "..."))
 		item := container.NewTabItemWithIcon(title, icon, placeholder)
 		lazyBuilders[item] = build
 		return item
 	}
 
-	// Logical grouping with scrollable sidebar (zero 3-dot overflow):
-	w.tabs.Section("CONTROL & MEDIA")
+	surveillanceTab := addLazy("Surveillance", theme.VisibilityIcon(), func() fyne.CanvasObject { return b.surveillanceView(w) })
+
+	// Clean power-user sidebar grouping:
+	w.tabs.Section("LIVE & MEDIA")
 	w.tabs.Append(w.overviewTab)
+	w.tabs.Append(surveillanceTab)
 	w.tabs.Append(w.screen.item)
-	w.tabs.Append(w.terminals.item)
-	w.tabs.Append(w.files.item)
 	w.tabs.Append(w.camera.item)
 	w.tabs.Append(w.audioTab)
 
-	w.tabs.Section("NETWORKING")
-	w.tabs.Append(w.networkTab)
-	w.tabs.Append(addLazy("Port Forwarding", theme.MediaPlayIcon(), func() fyne.CanvasObject { return b.portForwardView(w) }))
-	w.tabs.Append(addLazy("VPN Routes", theme.SettingsIcon(), func() fyne.CanvasObject { return b.vpnRoutesView(w) }))
-	w.tabs.Append(addLazy("Diagnostics", theme.SearchIcon(), func() fyne.CanvasObject { return b.diagnosticsView(w) }))
+	w.tabs.Section("ACCESS")
+	w.tabs.Append(w.terminals.item)
+	w.tabs.Append(w.files.item)
+	w.tabs.Append(addLazy("Clipboard", theme.ContentPasteIcon(), func() fyne.CanvasObject { return b.clipboardView(w) }))
+	w.tabs.Append(addLazy("Popups", theme.WarningIcon(), func() fyne.CanvasObject { return b.popupView(w) }))
 
-	w.tabs.Section("SYSTEM & HARDWARE")
+	w.tabs.Section("SYSTEM")
 	w.tabs.Append(addLazy("Processes", theme.ListIcon(), func() fyne.CanvasObject { return b.processesView(w) }))
 	w.tabs.Append(addLazy("Services", theme.CheckButtonCheckedIcon(), func() fyne.CanvasObject { return b.servicesView(w) }))
 	w.tabs.Append(w.storageTab)
 	w.tabs.Append(addLazy(regTitle, theme.DocumentIcon(), func() fyne.CanvasObject { return b.registryView(w) }))
 	w.tabs.Append(addLazy("Hardware", theme.InfoIcon(), func() fyne.CanvasObject { return b.hardwareView(w) }))
-	w.tabs.Append(addLazy("System Tools", theme.GridIcon(), func() fyne.CanvasObject { return b.systemToolsView(w) }))
+	w.tabs.Append(addLazy("Tools", theme.GridIcon(), func() fyne.CanvasObject { return b.systemToolsView(w) }))
 
-	w.tabs.Section("MONITORING & CONFIG")
-	w.tabs.Append(addLazy("Monitoring", theme.VisibilityIcon(), func() fyne.CanvasObject { return b.monitoringView(w) }))
-	w.tabs.Append(addLazy("Alerts / Popups", theme.WarningIcon(), func() fyne.CanvasObject { return b.popupView(w) }))
-	w.tabs.Append(addLazy("Clipboard", theme.ContentPasteIcon(), func() fyne.CanvasObject { return b.clipboardView(w) }))
-	w.tabs.Append(addLazy("Location", theme.NavigateNextIcon(), func() fyne.CanvasObject { return b.locationView(w) }))
-	w.tabs.Append(addLazy("Audit Logs", theme.HistoryIcon(), func() fyne.CanvasObject { return b.auditPage(w.Window, d.ID) }))
-	w.tabs.Append(addLazy("Agent Config", theme.SettingsIcon(), func() fyne.CanvasObject { return b.agentConfigView(w) }))
+	w.tabs.Section("NETWORK")
+	w.tabs.Append(w.networkTab)
+	w.tabs.Append(addLazy("Port Forwarding", theme.MediaPlayIcon(), func() fyne.CanvasObject { return b.portForwardView(w) }))
+	w.tabs.Append(addLazy("VPN Routes", theme.NavigateNextIcon(), func() fyne.CanvasObject { return b.vpnRoutesView(w) }))
+	w.tabs.Append(addLazy("Diagnostics", theme.SearchIcon(), func() fyne.CanvasObject { return b.diagnosticsView(w) }))
+
+	w.tabs.Section("LOGS & CONFIG")
+	w.tabs.Append(addLazy("Metrics", theme.InfoIcon(), func() fyne.CanvasObject { return b.monitoringView(w) }))
+	w.tabs.Append(addLazy("Location", theme.SearchIcon(), func() fyne.CanvasObject { return b.locationView(w) }))
+	w.tabs.Append(addLazy("Audit Log", theme.HistoryIcon(), func() fyne.CanvasObject { return b.auditPage(w.Window, d.ID) }))
+	w.tabs.Append(addLazy("Agent Settings", theme.SettingsIcon(), func() fyne.CanvasObject { return b.agentConfigView(w) }))
 
 	w.tabs.OnSelected = func(item *container.TabItem) {
 		b.logUI(d.ID, "device.tab", item.Text, map[string]any{"tab": item.Text})
 		if build, ok := lazyBuilders[item]; ok {
 			delete(lazyBuilders, item)
 			item.Content = build()
-			w.tabs.Refresh()
 		}
 	}
 
@@ -138,17 +141,14 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 		for idx, item := range w.tabs.Items {
 			i := idx
 			acts = append(acts, paletteAction{
-				label: fmt.Sprintf("%s, %s", d.Host, item.Text),
+				label: fmt.Sprintf("%s / %s", d.Host, item.Text),
 				run:   func() { w.tabs.SelectIndex(i) },
 			})
 		}
 		return acts
 	})
 
-	quickTerm := widget.NewButton("Terminal", func() { w.terminals.start() })
-	quickFiles := widget.NewButton("Files", func() { w.files.start() })
-	quickScreen := widget.NewButton("Screen", func() { w.screen.start() })
-	quickRestart := widget.NewButton("Restart Agent", func() {
+	quickRestart := widget.NewButtonWithIcon("Restart Agent", theme.ViewRefreshIcon(), func() {
 		dialog.ShowConfirm("Restart Agent", "Restart the Noduno agent worker on "+d.Host+"?", func(ok bool) {
 			if !ok {
 				return
@@ -156,12 +156,12 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 			go func() { _, _ = b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "agent.restart"}) }()
 		}, w)
 	})
-	popTab := widget.NewButton("Pop out", func() {
+	popTab := widget.NewButtonWithIcon("Pop Out", theme.ViewFullScreenIcon(), func() {
 		cur := w.tabs.Selected()
 		if cur == nil {
 			return
 		}
-		pop := fyne.CurrentApp().NewWindow(d.Host + ", " + cur.Text + ", Noduno")
+		pop := fyne.CurrentApp().NewWindow(d.Host + " / " + cur.Text)
 		pop.SetContent(cur.Content)
 		if isNarrowWindow(b.Window) {
 			pop.Resize(b.Window.Canvas().Size())
@@ -170,23 +170,26 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 		}
 		pop.Show()
 	})
-	quickTerm.Importance = widget.LowImportance
-	quickFiles.Importance = widget.LowImportance
-	quickScreen.Importance = widget.LowImportance
 	quickRestart.Importance = widget.LowImportance
 	popTab.Importance = widget.LowImportance
-	headerLeft := container.NewHBox(widget.NewIcon(theme.ComputerIcon()), heading(d.Host), widget.NewLabel(d.Group+", "+platform(d.OS)))
-	headerRight := container.NewHBox(quickTerm, quickFiles, quickScreen, quickRestart, popTab, widget.NewSeparator(), container.NewCenter(w.status))
-	header := container.NewHScroll(container.NewBorder(nil, nil, headerLeft, headerRight, layout.NewSpacer()))
-	w.remove = widget.NewButtonWithIcon("Remove device", theme.DeleteIcon(), func() {
-		dialog.ShowConfirm("Remove device", "Stop accepting reports from "+d.Host+" and delete this record?", func(ok bool) {
+	headerLeft := container.NewHBox(widget.NewIcon(theme.ComputerIcon()), heading(d.Host), widget.NewLabel(d.Group+" / "+platform(d.OS)))
+	headerRight := container.NewHBox(quickRestart, popTab, widget.NewSeparator(), container.NewCenter(w.status))
+	header := container.NewVBox(
+		container.NewBorder(nil, nil, headerLeft, headerRight, nil),
+		widget.NewSeparator(),
+	)
+	w.remove = widget.NewButtonWithIcon("Remove Device", theme.DeleteIcon(), func() {
+		dialog.ShowConfirm("Remove Device", "Stop accepting reports from "+d.Host+" and delete this record?", func(ok bool) {
 			if ok {
 				b.request("DELETE", fmt.Sprintf("/devices/%d", d.ID), nil, nil, func() { w.Close(); b.refresh() })
 			}
 		}, w)
 	})
 	w.remove.Importance = widget.DangerImportance
-	footer := container.NewHScroll(container.NewHBox(w.lastSeen, layout.NewSpacer(), w.remove))
+	footer := container.NewVBox(
+		widget.NewSeparator(),
+		container.NewBorder(nil, nil, w.lastSeen, w.remove, nil),
+	)
 	w.SetContent(container.NewPadded(container.NewBorder(header, footer, nil, nil, w.tabs)))
 	b.updateWindow(w, d)
 	if isNarrowWindow(b.Window) {
@@ -285,7 +288,7 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	if verText == "" {
 		verText = "unknown"
 	}
-	osChip := statusChip(theme.ComputerIcon(), fmt.Sprintf("%s / %s · Agent %s", platform(d.OS), d.Arch, verText), color.NRGBA{R: 70, G: 110, B: 180, A: 45})
+	osChip := statusChip(theme.ComputerIcon(), fmt.Sprintf("%s / %s | Agent %s", platform(d.OS), d.Arch, verText), color.NRGBA{R: 70, G: 110, B: 180, A: 45})
 	chips := container.NewHBox(onlineChip, osChip)
 	if r.SessionHelper != nil {
 		if r.SessionHelper.Connected {
@@ -313,7 +316,15 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 		}, w)
 	}
 
-	btnScreen := primary("Screen", theme.ComputerIcon(), func() { w.screen.start() })
+	btnSurv := primary("Surveillance", theme.VisibilityIcon(), func() {
+		for idx, it := range w.tabs.Items {
+			if it.Text == "Surveillance" {
+				w.tabs.SelectIndex(idx)
+				return
+			}
+		}
+	})
+	btnScreen := widget.NewButtonWithIcon("Remote Desktop", theme.ComputerIcon(), func() { w.screen.start() })
 	btnTerm := widget.NewButtonWithIcon("Terminal", theme.DocumentCreateIcon(), func() { w.terminals.start() })
 	btnFiles := widget.NewButtonWithIcon("Files", theme.FolderOpenIcon(), func() { w.files.start() })
 	btnCam := widget.NewButtonWithIcon("Camera", theme.MediaVideoIcon(), func() { w.camera.start() })
@@ -335,6 +346,7 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	btnShutdown.Importance = widget.DangerImportance
 
 	if !d.Online {
+		btnSurv.Disable()
 		btnScreen.Disable()
 		btnTerm.Disable()
 		btnFiles.Disable()
@@ -348,8 +360,9 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 		btnShutdown.Disable()
 	}
 
-	actionCard := widget.NewCard("Quick Access & Power Controls", "", container.NewVBox(
-		container.NewHScroll(container.NewHBox(btnScreen, btnTerm, btnFiles, btnCam, btnAudio, btnLock, btnDemo, btnWebsites, layout.NewSpacer(), btnRestartAgent, btnSleep, btnReboot, btnShutdown)),
+	actionCard := widget.NewCard("Quick Actions", "", container.NewVBox(
+		container.NewHScroll(container.NewHBox(btnSurv, btnScreen, btnTerm, btnFiles, btnCam, btnAudio)),
+		container.NewHScroll(container.NewHBox(btnLock, btnDemo, btnWebsites, widget.NewSeparator(), btnRestartAgent, btnSleep, btnReboot, btnShutdown)),
 	))
 
 	topSection := container.NewVBox(container.NewHScroll(chips), actionCard)
@@ -359,22 +372,22 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 		m := r.Metrics
 		tempSub := fmt.Sprintf("%d active processes", m.ActiveProcs)
 		if m.TempC > 0 {
-			tempSub = fmt.Sprintf("%.1f °C · %s", m.TempC, tempSub)
+			tempSub = fmt.Sprintf("%.1f C | %s", m.TempC, tempSub)
 		}
 		memUsed := ""
 		if d.Memory > 0 && r.MemoryAvailable > 0 && d.Memory >= r.MemoryAvailable {
 			memUsed = fmt.Sprintf("%s / %s", size(d.Memory-r.MemoryAvailable), size(d.Memory))
 		} else {
-			memUsed = fmt.Sprintf("%.1f%% utilized", m.MemPct)
+			memUsed = fmt.Sprintf("%.1f%% used", m.MemPct)
 		}
-		netSub := fmt.Sprintf("↓ %s/s   ↑ %s/s", transferSize(m.NetRxBps), transferSize(m.NetTxBps))
-		battText := "AC / Desktop"
+		netSub := fmt.Sprintf("RX %s/s | TX %s/s", transferSize(m.NetRxBps), transferSize(m.NetTxBps))
+		battText := "AC Power"
 		battPct := 100.0
 		if m.BatteryPct >= 0 {
 			battPct = float64(m.BatteryPct)
 			battText = fmt.Sprintf("%d%%", m.BatteryPct)
 			if m.BatteryCharging {
-				battText += " ⚡"
+				battText += " (Charging)"
 			}
 		}
 		gauges := container.NewGridWithColumns(4,

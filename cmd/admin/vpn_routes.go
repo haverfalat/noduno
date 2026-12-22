@@ -17,7 +17,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"noduno/internal/protocol"
@@ -31,8 +30,8 @@ func (b *dashboard) vpnRoutesView(w *computerWindow) fyne.CanvasObject {
 	w.onClose = append(w.onClose, scope.close)
 	deviceID := w.device.ID
 
-	list := newRecordList([]string{"Name", "Subnet CIDR", "Status", "Activated For (Admin / Groups / Devices)", "Updated (UTC)"}, "No VPN routes defined for this device. Click Add Route to create one (e.g. 10.0.0.0/16).")
-	status := widget.NewLabel("Define per-device subnet CIDRs (e.g. 10.0.0.0/16), activate for Local Admin, full Groups, or specific Devices, and run a local Reverse Proxy.")
+	list := newRecordList([]string{"Name", "Subnet CIDR", "Status", "Activated For", "Updated (UTC)"}, "No VPN routes defined for this device. Click Add Route to create one (e.g. 10.0.0.0/16).")
+	status := widget.NewLabel("Per-device subnet CIDRs (e.g. 10.0.0.0/16). Activate for Local Admin, Groups, or Devices, or start a local Reverse Proxy.")
 	status.Wrapping = fyne.TextWrapWord
 
 	var mu sync.Mutex
@@ -477,14 +476,15 @@ func (b *dashboard) vpnRoutesView(w *computerWindow) fyne.CanvasObject {
 			openEditor(&r)
 		}
 	})
-	toggleBtn := widget.NewButtonWithIcon("Activate / Deactivate", theme.MediaPlayIcon(), toggleActive)
-	tunnelBtn := widget.NewButtonWithIcon("Tunnel IP:Port", theme.ComputerIcon(), tunnelViaRoute)
-	proxyBtn = widget.NewButtonWithIcon("Start SOCKS5/HTTP Proxy", theme.SettingsIcon(), toggleReverseProxy)
+	toggleBtn := widget.NewButtonWithIcon("Toggle", theme.MediaPlayIcon(), toggleActive)
+	tunnelBtn := widget.NewButtonWithIcon("Tunnel", theme.ComputerIcon(), tunnelViaRoute)
+	proxyBtn = widget.NewButtonWithIcon("Reverse Proxy", theme.SettingsIcon(), toggleReverseProxy)
 	delBtn := widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), deleteRule)
 	delBtn.Importance = widget.DangerImportance
 	refBtn := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), reload)
 
-	bar := container.NewHScroll(container.NewHBox(addBtn, editBtn, toggleBtn, tunnelBtn, proxyBtn, delBtn, layout.NewSpacer(), refBtn))
+	leftTools := container.NewHScroll(container.NewHBox(addBtn, editBtn, toggleBtn, tunnelBtn, proxyBtn, delBtn))
+	bar := container.NewBorder(nil, nil, nil, refBtn, leftTools)
 	reload()
 	return container.NewPadded(container.NewBorder(bar, status, nil, nil, list.Container))
 }

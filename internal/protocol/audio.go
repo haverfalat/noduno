@@ -6,7 +6,7 @@ const (
 )
 
 type AudioStreamFrame struct {
-	Kind       string        `json:"kind"` // "list", "start", "stop", "level", "audio", "config", "error"
+	Kind       string        `json:"kind"` // "list", "start", "stop", "level", "audio", "config", "error", "talk_start", "talk_data", "talk_stop"
 	Inputs     []InputDevice `json:"inputs,omitempty"`
 	Outputs    []Output      `json:"outputs,omitempty"`
 	Device     string        `json:"device,omitempty"`
