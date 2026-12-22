@@ -196,6 +196,14 @@ var bulkHandlers = map[string]bulkHandler{
 		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "media.stop"})
 		return "Media stopped", err
 	},
+	"media.pause": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
+		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "media.pause"})
+		return "Media paused", err
+	},
+	"media.resume": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
+		_, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "media.resume"})
+		return "Media resumed", err
+	},
 	"sys.hardware": func(_ context.Context, b *dashboard, d protocol.Device, _ map[string]string) (string, error) {
 		resp, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: "hw.list"})
 		if err != nil || resp.Hardware == nil {

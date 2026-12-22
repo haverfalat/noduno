@@ -951,6 +951,57 @@ func adminPCMRMS(pcm []byte) float64 {
 	return rms
 }
 
+type audioBroadcastSession struct {
+	mu      sync.Mutex
+	stopCh  chan struct{}
+	streams []*client.Stream
+	active  bool
+	count   int
+}
+
+func (s *audioBroadcastSession) stop() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if !s.active {
+		s.mu.Unlock()
+		return
+	}
+	s.active = false
+	ch := s.stopCh
+	s.stopCh = nil
+	sts := s.streams
+	s.streams = nil
+	s.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
+	for _, st := range sts {
+		_ = st.WriteJSON(protocol.AudioStreamFrame{Kind: "talk_stop"})
+		_ = st.Close()
+	}
+}
+
+func (b *dashboard) buildBroadcastBar() fyne.CanvasObject {
+	b.broadcastLabel = widget.NewLabel("")
+	b.broadcastVU = widget.NewProgressBar()
+	stopBtn := widget.NewButtonWithIcon("Stop Broadcast", theme.MediaStopIcon(), func() {
+		if b.activeBroadcast != nil {
+			b.activeBroadcast.stop()
+			b.activeBroadcast = nil
+		}
+		if b.broadcastBar != nil {
+			b.broadcastBar.Hide()
+		}
+	})
+	stopBtn.Importance = widget.DangerImportance
+	row := container.NewBorder(nil, nil, b.broadcastLabel, stopBtn, b.broadcastVU)
+	b.broadcastBar = container.NewVBox(row, widget.NewSeparator())
+	b.broadcastBar.Hide()
+	return b.broadcastBar
+}
+
 func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []protocol.Device) {
 	if parent == nil {
 		parent = b.Window
@@ -995,74 +1046,45 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 	})
 	targetSel.SetSelected("Default Remote Output")
 
-	vu := widget.NewProgressBar()
-	status := widget.NewLabel(fmt.Sprintf("Ready to broadcast to %d online device(s)", len(online)))
+	status := widget.NewLabel(fmt.Sprintf("Broadcasts live in the background to %d online device(s) while you use Noduno.", len(online)))
+	status.Wrapping = fyne.TextWrapWord
 
-	var mu sync.Mutex
-	var stopCh chan struct{}
-	var streams []*client.Stream
-	active := false
-
-	var toggleBtn *widget.Button
-	stopBroadcast := func(msg string) {
-		mu.Lock()
-		was := active
-		active = false
-		ch := stopCh
-		stopCh = nil
-		sts := streams
-		streams = nil
-		mu.Unlock()
-		if ch != nil {
-			close(ch)
+	var dlg dialog.Dialog
+	startBtn := primary("Start Background Broadcast", theme.VolumeUpIcon(), func() {
+		if b.activeBroadcast != nil {
+			b.activeBroadcast.stop()
+			b.activeBroadcast = nil
 		}
-		for _, st := range sts {
-			_ = st.WriteJSON(protocol.AudioStreamFrame{Kind: "talk_stop"})
-			_ = st.Close()
+		sess := &audioBroadcastSession{
+			stopCh: make(chan struct{}),
+			active: true,
+			count:  len(online),
 		}
-		if was {
-			fyne.Do(func() {
-				localSel.Enable()
-				targetSel.Enable()
-				vu.SetValue(0)
-				if toggleBtn != nil {
-					toggleBtn.SetText("Start Broadcast")
-					toggleBtn.SetIcon(theme.VolumeUpIcon())
-					toggleBtn.Importance = widget.HighImportance
-				}
-				if msg != "" {
-					status.SetText(msg)
-				}
-			})
-		}
-	}
-
-	toggleBtn = primary("Start Broadcast", theme.VolumeUpIcon(), func() {
-		mu.Lock()
-		isActive := active
-		mu.Unlock()
-		if isActive {
-			stopBroadcast("Broadcast stopped")
-			return
-		}
-		mu.Lock()
-		active = true
-		done := make(chan struct{})
-		stopCh = done
+		b.activeBroadcast = sess
 		micID := selectedLocal
 		outTarget := targetOut
-		mu.Unlock()
-
-		localSel.Disable()
-		targetSel.Disable()
-		toggleBtn.SetText("Stop Broadcast")
-		toggleBtn.SetIcon(theme.MediaStopIcon())
-		toggleBtn.Importance = widget.DangerImportance
-		status.SetText(fmt.Sprintf("Connecting to %d device(s)...", len(online)))
+		if b.broadcastLabel != nil {
+			b.broadcastLabel.SetText(fmt.Sprintf("Connecting Audio Broadcast (%d devices)...", len(online)))
+		}
+		if b.broadcastBar != nil {
+			b.broadcastBar.Show()
+		}
+		if dlg != nil {
+			dlg.Hide()
+		}
 
 		go func() {
-			finalMsg := "Broadcast stopped"
-			defer func() { stopBroadcast(finalMsg) }()
+			defer func() {
+				sess.stop()
+				fyne.Do(func() {
+					if b.activeBroadcast == sess {
+						b.activeBroadcast = nil
+						if b.broadcastBar != nil {
+							b.broadcastBar.Hide()
+						}
+					}
+				})
+			}()
 			const rate = 24000
 			const latency = 60
 
@@ -1093,29 +1115,33 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 			}
 			wg.Wait()
 
-			mu.Lock()
-			if !active {
-				mu.Unlock()
+			sess.mu.Lock()
+			if !sess.active {
+				sess.mu.Unlock()
 				for _, st := range opened {
 					_ = st.Close()
 				}
 				return
 			}
-			streams = opened
-			mu.Unlock()
+			sess.streams = opened
+			sess.mu.Unlock()
 
 			if len(opened) == 0 {
-				finalMsg = "Failed to connect to any target device"
+				if b.notifs != nil {
+					fyne.Do(func() { b.notifs.Add("error", "Broadcast Audio", "Failed to connect to any target device") })
+				}
 				return
 			}
 			fyne.Do(func() {
-				status.SetText(fmt.Sprintf("Broadcasting live to %d / %d device(s)", len(opened), len(online)))
+				if b.broadcastLabel != nil {
+					b.broadcastLabel.SetText(fmt.Sprintf("LIVE Broadcast Audio (%d / %d devices)", len(opened), len(online)))
+				}
 			})
 
 			var lastVU time.Time
-			err := captureLocalMic(micID, rate, latency, done, func(pcm []byte) bool {
+			err := captureLocalMic(micID, rate, latency, sess.stopCh, func(pcm []byte) bool {
 				select {
-				case <-done:
+				case <-sess.stopCh:
 					return false
 				default:
 				}
@@ -1125,9 +1151,9 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 					Channels:   1,
 					Data:       append([]byte(nil), pcm...),
 				}
-				mu.Lock()
-				cur := append([]*client.Stream(nil), streams...)
-				mu.Unlock()
+				sess.mu.Lock()
+				cur := append([]*client.Stream(nil), sess.streams...)
+				sess.mu.Unlock()
 				for _, st := range cur {
 					_ = st.WriteJSON(frame)
 				}
@@ -1135,12 +1161,17 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 				if now.Sub(lastVU) >= 40*time.Millisecond {
 					lastVU = now
 					lvl := adminPCMRMS(pcm)
-					fyne.Do(func() { vu.SetValue(min(1.0, lvl*2.5)) })
+					fyne.Do(func() {
+						if b.broadcastVU != nil {
+							b.broadcastVU.SetValue(min(1.0, lvl*2.5))
+						}
+					})
 				}
 				return true
 			})
-			if err != nil {
-				finalMsg = "Mic error: " + err.Error()
+			if err != nil && b.notifs != nil {
+				msg := err.Error()
+				fyne.Do(func() { b.notifs.Add("error", "Broadcast Audio", "Mic error: "+msg) })
 			}
 		}()
 	})
@@ -1150,12 +1181,11 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 			widget.NewFormItem("Local Source", localSel),
 			widget.NewFormItem("Remote Output", targetSel),
 		),
-		container.NewBorder(nil, nil, widget.NewLabel("Level"), toggleBtn, vu),
 		status,
+		startBtn,
 	)
-	dlg := dialog.NewCustom(fmt.Sprintf("Broadcast Audio (%d devices)", len(online)), "Close", body, parent)
-	dlg.SetOnClosed(func() { stopBroadcast("Broadcast stopped") })
-	fitDialog(dlg, parent, 540, 260)
+	dlg = dialog.NewCustom(fmt.Sprintf("Broadcast Audio (%d devices)", len(online)), "Cancel", body, parent)
+	fitDialog(dlg, parent, 520, 240)
 	dlg.Show()
 }
 

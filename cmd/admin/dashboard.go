@@ -47,6 +47,10 @@ type dashboard struct {
 	refreshUpdatesUI  func()
 	refreshIAM        func()
 	activeCast        *screenCastSession
+	activeBroadcast   *audioBroadcastSession
+	broadcastBar      *fyne.Container
+	broadcastLabel    *widget.Label
+	broadcastVU       *widget.ProgressBar
 }
 
 func isNarrowWindow(w fyne.Window) bool {
@@ -251,6 +255,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	topBar := container.NewVBox(
 		topRow,
 		b.buildCastBar(),
+		b.buildBroadcastBar(),
 		widget.NewSeparator(),
 	)
 
@@ -365,6 +370,10 @@ func (b *dashboard) stop() {
 		close(b.done)
 	}
 
+	if b.activeBroadcast != nil {
+		b.activeBroadcast.stop()
+		b.activeBroadcast = nil
+	}
 	if b.filesTab != nil {
 		b.filesTab.close()
 	}

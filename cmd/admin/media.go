@@ -23,7 +23,7 @@ type videoPreview struct {
 	scope                 *viewScope
 	show                  func(image.Image, string)
 	base                  *image.RGBA
-	bufs                  [2]*image.RGBA
+	bufs                  [3]*image.RGBA
 	bufIdx                int
 	patchBuf              *image.RGBA
 	seq                   uint64
@@ -40,7 +40,7 @@ type videoPreview struct {
 }
 
 func (v *videoPreview) nextCanvas(w, h int) *image.RGBA {
-	v.bufIdx ^= 1
+	v.bufIdx = (v.bufIdx + 1) % len(v.bufs)
 	dst := v.bufs[v.bufIdx]
 	if dst == nil || dst.Rect.Dx() != w || dst.Rect.Dy() != h {
 		dst = image.NewRGBA(image.Rect(0, 0, w, h))

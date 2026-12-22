@@ -255,6 +255,22 @@ var catalog = []ActionDef{
 		Risk: RiskLow, TimeoutSeconds: 15,
 		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
 	},
+	{
+		ID: "media.pause", Name: "Pause Remote Media Player", Category: "Media", Version: 1,
+		Description:        "Pause active media playback across selected devices.",
+		RequiredPermission: permissions.PermDevicesManage, RequiredCapability: capabilities.CapSysMgmt,
+		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
+		Risk: RiskLow, TimeoutSeconds: 15,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
+	},
+	{
+		ID: "media.resume", Name: "Resume Remote Media Player", Category: "Media", Version: 1,
+		Description:        "Resume paused media playback across selected devices.",
+		RequiredPermission: permissions.PermDevicesManage, RequiredCapability: capabilities.CapSysMgmt,
+		SupportedOS: allOS, RequireOnline: true, RequireManage: true,
+		Risk: RiskLow, TimeoutSeconds: 15,
+		BulkEligible: true, ScheduleEligible: true, AuditCategory: events.CatSysMgmt,
+	},
 
 	// Service Management
 	{

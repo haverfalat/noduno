@@ -31,6 +31,7 @@ type remoteCanvas struct {
 	onRune    func(r rune)
 	onKey     func(action string, key fyne.KeyName, mods []string)
 	onTopEdge func(nearTop bool)
+	onFocus   func()
 	focused   bool
 	modMu     sync.Mutex
 	modsHeld  map[string]bool
@@ -125,7 +126,12 @@ func (rc *remoteCanvas) Scrolled(e *fyne.ScrollEvent) {
 		rc.onScroll(nx, ny, float64(e.Scrolled.DX), float64(e.Scrolled.DY))
 	}
 }
-func (rc *remoteCanvas) FocusGained() { rc.focused = true }
+func (rc *remoteCanvas) FocusGained() {
+	rc.focused = true
+	if rc.onFocus != nil {
+		rc.onFocus()
+	}
+}
 func (rc *remoteCanvas) FocusLost() {
 	rc.focused = false
 	rc.modMu.Lock()
@@ -367,6 +373,11 @@ func (b *dashboard) screenViewWithControl(d protocol.Device, onSave func(string)
 		})
 	}
 
+	rc.onFocus = func() {
+		// Force a fresh full keyframe on focus return to prevent stale GPU backbuffer flashes.
+		sendConfig()
+		rc.img.Refresh()
+	}
 	rc.onMouse = func(action string, x, y float64, button string) {
 		if !controlEnabled {
 			return
