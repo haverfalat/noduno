@@ -28,7 +28,7 @@ func nativeVPNRoutes(stream *client.Stream) {
 			return
 		}
 		start := time.Now()
-		conn, err := net.DialTimeout("tcp4", net.JoinHostPort(host, strconv.Itoa(int(req.TargetPort))), 5*time.Second)
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(int(req.TargetPort))), 5*time.Second)
 		if err != nil {
 			_ = stream.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "error", Error: err.Error()}, 5*time.Second)
 			return
@@ -42,18 +42,21 @@ func nativeVPNRoutes(stream *client.Stream) {
 			_ = stream.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "error", Error: "target IP and port are required"}, 5*time.Second)
 			return
 		}
-		conn, err := net.DialTimeout("tcp4", net.JoinHostPort(host, strconv.Itoa(int(req.TargetPort))), 5*time.Second)
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(int(req.TargetPort))), 5*time.Second)
 		if err != nil {
 			_ = stream.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "error", Error: err.Error()}, 5*time.Second)
 			return
 		}
 		defer conn.Close()
+		tc, ok := conn.(*net.TCPConn)
+		if !ok {
+			_ = stream.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "error", Error: "non-TCP connection returned by dialer"}, 5*time.Second)
+			return
+		}
 		if err := stream.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "ready"}, 5*time.Second); err != nil {
 			return
 		}
-		if tc, ok := conn.(*net.TCPConn); ok {
-			_ = stream.RelayTCP(context.Background(), tc)
-		}
+		_ = stream.RelayTCP(context.Background(), tc)
 	default:
 		response, err := vpnRoutes(req)
 		if err != nil {

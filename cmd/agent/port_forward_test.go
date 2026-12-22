@@ -82,3 +82,128 @@ func TestPortForwardLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVPNRoutesProbeAndConnect(t *testing.T) {
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	// Probe
+	probeStream := remoteConnection(t, nativeVPNRoutes)
+	if err := probeStream.WriteJSON(protocol.VPNRoutesFrame{Kind: "probe", TargetIP: "127.0.0.1", TargetPort: port}); err != nil {
+		t.Fatal(err)
+	}
+	var probeReply protocol.VPNRoutesFrame
+	if err := probeStream.ReadJSON(&probeReply); err != nil || probeReply.Kind != "ready" {
+		t.Fatalf("vpn probe: %+v, %v", probeReply, err)
+	}
+
+	// Drain probe connection
+	if c, err := ln.Accept(); err == nil {
+		_ = c.Close()
+	}
+
+	// Connect + echo
+	done := make(chan error, 1)
+	go func() {
+		conn, err := ln.AcceptTCP()
+		if err != nil {
+			done <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		buf, err := io.ReadAll(conn)
+		if err == nil {
+			_, err = conn.Write(append([]byte("vpn:"), buf...))
+		}
+		done <- err
+	}()
+
+	connStream := remoteConnection(t, nativeVPNRoutes)
+	if err := connStream.WriteJSON(protocol.VPNRoutesFrame{Kind: "connect", TargetIP: "127.0.0.1", TargetPort: port}); err != nil {
+		t.Fatal(err)
+	}
+	var ready protocol.VPNRoutesFrame
+	if err := connStream.ReadJSON(&ready); err != nil || ready.Kind != "ready" {
+		t.Fatalf("vpn connect ready: %+v, %v", ready, err)
+	}
+
+	localLn, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer localLn.Close()
+	clientConn, err := net.DialTCP("tcp4", nil, localLn.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientConn.Close()
+	_ = clientConn.SetDeadline(time.Now().Add(5 * time.Second))
+	tunnelConn, err := localLn.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tunnelConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	relayErr := make(chan error, 1)
+	go func() { relayErr <- connStream.RelayTCP(ctx, tunnelConn) }()
+
+	msg := []byte("cidr-hello")
+	if _, err := clientConn.Write(msg); err != nil {
+		t.Fatal(err)
+	}
+	if err := clientConn.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(clientConn)
+	if err != nil || string(got) != "vpn:cidr-hello" {
+		t.Fatalf("vpn reply %q: %v", string(got), err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-relayErr; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPortForwardAndVPNRoutesIPv6(t *testing.T) {
+	ln, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer ln.Close()
+	port := uint16(ln.Addr().(*net.TCPAddr).Port)
+
+	// Port forward over IPv6
+	pfStream := remoteConnection(t, nativePortForward)
+	if err := pfStream.WriteJSON(protocol.PortForwardFrame{Kind: "open", Host: "::1", Port: port}); err != nil {
+		t.Fatal(err)
+	}
+	var pfReply protocol.PortForwardFrame
+	if err := pfStream.ReadJSON(&pfReply); err != nil || pfReply.Kind != "ready" {
+		t.Fatalf("IPv6 port forward: %+v, %v", pfReply, err)
+	}
+	if c, err := ln.Accept(); err == nil {
+		_ = c.Close()
+	}
+
+	// VPN routes probe over IPv6
+	vpnStream := remoteConnection(t, nativeVPNRoutes)
+	if err := vpnStream.WriteJSON(protocol.VPNRoutesFrame{Kind: "probe", TargetIP: "::1", TargetPort: port}); err != nil {
+		t.Fatal(err)
+	}
+	var vpnReply protocol.VPNRoutesFrame
+	if err := vpnStream.ReadJSON(&vpnReply); err != nil || vpnReply.Kind != "ready" {
+		t.Fatalf("IPv6 vpn probe: %+v, %v", vpnReply, err)
+	}
+	if c, err := ln.Accept(); err == nil {
+		_ = c.Close()
+	}
+}

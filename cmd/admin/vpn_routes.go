@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+	"noduno/internal/client"
 	"noduno/internal/protocol"
 )
 
@@ -489,24 +490,42 @@ func (b *dashboard) vpnRoutesView(w *computerWindow) fyne.CanvasObject {
 	return container.NewPadded(container.NewBorder(bar, status, nil, nil, list.Container))
 }
 
-func (b *dashboard) relayVPNTarget(ctx context.Context, deviceID int64, ip string, port uint16, conn *net.TCPConn) {
-	defer conn.Close()
+func (b *dashboard) openVPNStream(ctx context.Context, deviceID int64, ip string, port uint16) (*client.Stream, func() bool, error) {
 	st, err := b.api.OpenSession(deviceID, protocol.VPNRoutesSession)
 	if err != nil {
-		return
+		return nil, nil, err
 	}
-	defer st.Close()
 	stop := context.AfterFunc(ctx, func() { st.Close() })
-	defer stop()
-	if st.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "connect", TargetIP: ip, TargetPort: port}, 10*time.Second) != nil {
-		return
+	st.SetReadLimit(64 << 10)
+	if err := st.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "connect", TargetIP: ip, TargetPort: port}, 10*time.Second); err != nil {
+		stop()
+		st.Close()
+		return nil, nil, err
 	}
 	var rep protocol.VPNRoutesFrame
 	_ = st.SetReadDeadline(time.Now().Add(20 * time.Second))
-	if st.ReadJSON(&rep) != nil || rep.Kind != "ready" {
-		return
+	if err := st.ReadJSON(&rep); err != nil {
+		stop()
+		st.Close()
+		return nil, nil, err
+	}
+	if rep.Kind != "ready" {
+		stop()
+		st.Close()
+		return nil, nil, fmt.Errorf("device connection failed: %s", rep.Error)
 	}
 	_ = st.SetReadDeadline(time.Time{})
+	return st, stop, nil
+}
+
+func (b *dashboard) relayVPNTarget(ctx context.Context, deviceID int64, ip string, port uint16, conn *net.TCPConn) {
+	defer conn.Close()
+	st, stop, err := b.openVPNStream(ctx, deviceID, ip, port)
+	if err != nil {
+		return
+	}
+	defer stop()
+	defer st.Close()
 	_ = st.RelayTCP(ctx, conn)
 }
 
@@ -554,6 +573,12 @@ func (b *dashboard) handleVPNProxyConn(ctx context.Context, deviceID int64, conn
 				return
 			}
 			host = string(d)
+		case 0x04: // IPv6
+			var ip [16]byte
+			if _, err := io.ReadFull(br, ip[:]); err != nil {
+				return
+			}
+			host = net.IP(ip[:]).String()
 		default:
 			_, _ = conn.Write([]byte{0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 			return
@@ -567,8 +592,17 @@ func (b *dashboard) handleVPNProxyConn(ctx context.Context, deviceID int64, conn
 			_, _ = conn.Write([]byte{0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 			return
 		}
-		_, _ = conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
-		b.relayVPNBuffered(ctx, deviceID, host, port, conn, br)
+		st, stop, err := b.openVPNStream(ctx, deviceID, host, port)
+		if err != nil {
+			_, _ = conn.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
+			return
+		}
+		defer stop()
+		defer st.Close()
+		if _, err := conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}); err != nil {
+			return
+		}
+		flushBufferedAndRelay(ctx, st, conn, br)
 		return
 	}
 
@@ -591,35 +625,36 @@ func (b *dashboard) handleVPNProxyConn(ctx context.Context, deviceID int64, conn
 		_, _ = io.WriteString(conn, "HTTP/1.1 403 Forbidden\r\n\r\n")
 		return
 	}
-	_, _ = io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n")
-	b.relayVPNBuffered(ctx, deviceID, host, uint16(p), conn, br)
+	st, stop, err := b.openVPNStream(ctx, deviceID, host, uint16(p))
+	if err != nil {
+		_, _ = io.WriteString(conn, "HTTP/1.1 502 Bad Gateway\r\n\r\n")
+		return
+	}
+	defer stop()
+	defer st.Close()
+	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		return
+	}
+	flushBufferedAndRelay(ctx, st, conn, br)
 }
 
-func (b *dashboard) relayVPNBuffered(ctx context.Context, deviceID int64, ip string, port uint16, conn *net.TCPConn, br *bufio.Reader) {
-	if br.Buffered() > 0 {
-		// Drain any already-buffered bytes before handing raw TCPConn to RelayTCP.
-		st, err := b.api.OpenSession(deviceID, protocol.VPNRoutesSession)
+func flushBufferedAndRelay(ctx context.Context, st *client.Stream, conn *net.TCPConn, br *bufio.Reader) {
+	// Drain any already-buffered bytes in protocol-sized chunks before handing the raw TCPConn to RelayTCP.
+	for br.Buffered() > 0 {
+		n := br.Buffered()
+		if n > protocol.PortForwardChunkSize {
+			n = protocol.PortForwardChunkSize
+		}
+		chunk := make([]byte, n)
+		read, err := br.Read(chunk)
+		if read > 0 {
+			if werr := st.WriteJSONTimeout(protocol.PortForwardFrame{Kind: "data", Data: chunk[:read]}, 10*time.Second); werr != nil {
+				return
+			}
+		}
 		if err != nil {
 			return
 		}
-		defer st.Close()
-		stop := context.AfterFunc(ctx, func() { st.Close() })
-		defer stop()
-		if st.WriteJSONTimeout(protocol.VPNRoutesFrame{Kind: "connect", TargetIP: ip, TargetPort: port}, 10*time.Second) != nil {
-			return
-		}
-		var rep protocol.VPNRoutesFrame
-		_ = st.SetReadDeadline(time.Now().Add(20 * time.Second))
-		if st.ReadJSON(&rep) != nil || rep.Kind != "ready" {
-			return
-		}
-		_ = st.SetReadDeadline(time.Time{})
-		pre := make([]byte, br.Buffered())
-		if n, _ := br.Read(pre); n > 0 {
-			_ = st.WriteJSONTimeout(protocol.PortForwardFrame{Kind: "data", Data: pre[:n]}, 10*time.Second)
-		}
-		_ = st.RelayTCP(ctx, conn)
-		return
 	}
-	b.relayVPNTarget(ctx, deviceID, ip, port, conn)
+	_ = st.RelayTCP(ctx, conn)
 }
