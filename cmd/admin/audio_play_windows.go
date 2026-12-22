@@ -40,18 +40,24 @@ type waveOutHeader struct {
 const winPlayBufCount = 6
 
 type audioPlayer struct {
-	mu           sync.Mutex
-	handle       uintptr
-	ring         []byte
-	ringRead     int
-	ringWrite    int
-	ringCount    int
-	prefillBytes int
-	priming      bool
-	lastSample   int16
-	stopCh       chan struct{}
-	doneCh       chan struct{}
-	closed       bool
+	mu          sync.Mutex
+	handle      uintptr
+	ring        []int16
+	ringRead    int
+	ringWrite   int
+	ringCount   int
+	targetSamp  int
+	lowSamp     int
+	highSamp    int
+	priming     bool
+	emptyStreak int
+	fracPos     float64
+	curSample   int16
+	nextSample  int16
+	havePair    bool
+	stopCh      chan struct{}
+	doneCh      chan struct{}
+	closed      bool
 }
 
 func newAudioPlayer(rate int) *audioPlayer {
@@ -70,65 +76,114 @@ func newAudioPlayer(rate int) *audioPlayer {
 	if result, _, _ := openWaveOut.Call(uintptr(unsafe.Pointer(&handle)), ^uintptr(0), uintptr(unsafe.Pointer(&format)), 0, 0, 0); result != 0 {
 		return nil
 	}
-	bufBytes := ((rate * 2 * 25) / 1000) &^ 1
-	if bufBytes < 800 {
-		bufBytes = 800
+	bufSamp := (rate * 25) / 1000
+	if bufSamp < 400 {
+		bufSamp = 400
 	}
-	ringCap := ((rate * 2 * 600) / 1000) &^ 1
-	if ringCap < bufBytes*16 {
-		ringCap = bufBytes * 16
-	}
-	prefill := ((rate * 2 * 80) / 1000) &^ 1
+	ringCap := max(rate, bufSamp*20)
 	p := &audioPlayer{
-		handle:       handle,
-		ring:         make([]byte, ringCap),
-		prefillBytes: prefill,
-		priming:      true,
-		stopCh:       make(chan struct{}),
-		doneCh:       make(chan struct{}),
+		handle:     handle,
+		ring:       make([]int16, ringCap),
+		targetSamp: (rate * 100) / 1000,
+		lowSamp:    (rate * 50) / 1000,
+		highSamp:   (rate * 180) / 1000,
+		priming:    true,
+		stopCh:     make(chan struct{}),
+		doneCh:     make(chan struct{}),
 	}
-	go p.pump(bufBytes)
+	go p.pump(bufSamp * 2)
 	return p
 }
 
+func (p *audioPlayer) popLocked() int16 {
+	if p.ringCount <= 0 {
+		return 0
+	}
+	s := p.ring[p.ringRead]
+	p.ringRead = (p.ringRead + 1) % len(p.ring)
+	p.ringCount--
+	return s
+}
+
 func (p *audioPlayer) pull(dst []byte) {
-	want := len(dst)
+	wantSamp := len(dst) / 2
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.priming && p.ringCount >= p.prefillBytes {
+	if p.priming && p.ringCount >= p.targetSamp {
 		p.priming = false
+		p.emptyStreak = 0
 	}
-	got := 0
-	if !p.priming && p.ringCount > 0 {
-		got = min(p.ringCount, want)
-		first := min(len(p.ring)-p.ringRead, got)
-		copy(dst[:first], p.ring[p.ringRead:p.ringRead+first])
-		if got > first {
-			copy(dst[first:got], p.ring[:got-first])
+	if p.priming || p.ringCount == 0 {
+		clear(dst)
+		fade := min(wantSamp, 32)
+		tail := int32(p.curSample)
+		for i := 0; i < fade; i++ {
+			u := uint16(int16(tail * int32(fade-1-i) / int32(fade)))
+			dst[i*2] = byte(u)
+			dst[i*2+1] = byte(u >> 8)
 		}
-		p.ringRead = (p.ringRead + got) % len(p.ring)
-		p.ringCount -= got
-		if got >= 2 {
-			p.lastSample = int16(uint16(dst[got-2]) | uint16(dst[got-1])<<8)
-		}
-	}
-	if got < want {
-		clear(dst[got:])
-		remSamples := (want - got) / 2
-		if remSamples > 32 {
-			remSamples = 32
-		}
-		tail := int32(p.lastSample)
-		for i := 0; i < remSamples; i++ {
-			s := int16(tail * int32(remSamples-1-i) / int32(remSamples))
-			u := uint16(s)
-			dst[got+i*2] = byte(u)
-			dst[got+i*2+1] = byte(u >> 8)
-		}
-		p.lastSample = 0
-		if p.ringCount == 0 {
+		p.curSample = 0
+		p.nextSample = 0
+		p.havePair = false
+		p.emptyStreak++
+		if p.emptyStreak >= 3 {
 			p.priming = true
 		}
+		return
+	}
+
+	p.emptyStreak = 0
+	step := 1.0
+	if p.ringCount > p.highSamp {
+		excess := min(4.0, float64(p.ringCount-p.targetSamp)/float64(p.targetSamp))
+		step = 1.0 + 0.002*excess
+	} else if p.ringCount < p.lowSamp {
+		deficit := min(1.0, float64(p.targetSamp-p.ringCount)/float64(p.targetSamp))
+		step = 1.0 - 0.003*deficit
+	}
+
+	if !p.havePair && p.ringCount >= 2 {
+		p.curSample = p.popLocked()
+		p.nextSample = p.popLocked()
+		p.fracPos = 0
+		p.havePair = true
+	}
+
+	produced := 0
+	for produced < wantSamp && p.havePair {
+		v := float64(p.curSample) + (float64(p.nextSample)-float64(p.curSample))*p.fracPos
+		if v > 32767 {
+			v = 32767
+		} else if v < -32768 {
+			v = -32768
+		}
+		u := uint16(int16(v))
+		dst[produced*2] = byte(u)
+		dst[produced*2+1] = byte(u >> 8)
+		produced++
+		p.fracPos += step
+		for p.fracPos >= 1.0 {
+			p.fracPos -= 1.0
+			p.curSample = p.nextSample
+			if p.ringCount > 0 {
+				p.nextSample = p.popLocked()
+			} else {
+				p.havePair = false
+				break
+			}
+		}
+	}
+	if produced < wantSamp {
+		clear(dst[produced*2:])
+		rem := wantSamp - produced
+		fade := min(rem, 32)
+		tail := int32(p.curSample)
+		for i := 0; i < fade; i++ {
+			u := uint16(int16(tail * int32(fade-1-i) / int32(fade)))
+			dst[(produced+i)*2] = byte(u)
+			dst[(produced+i)*2+1] = byte(u >> 8)
+		}
+		p.curSample = 0
 	}
 }
 
@@ -148,7 +203,6 @@ func (p *audioPlayer) pump(bufBytes int) {
 			break
 		}
 		prepared++
-		// Queue initial silence so hardware clock starts smoothly without gaps.
 		writeWaveOut.Call(p.handle, uintptr(unsafe.Pointer(&hdrs[i])), unsafe.Sizeof(hdrs[i]))
 	}
 	defer func() {
@@ -185,41 +239,41 @@ func (p *audioPlayer) Write(pcm []byte) {
 	if p == nil || len(pcm) < 2 {
 		return
 	}
-	n := len(pcm) &^ 1
+	nSamp := len(pcm) / 2
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return
 	}
 	capN := len(p.ring)
-	maxBacklog := (capN * 6) / 10
-	if p.ringCount+n > maxBacklog {
-		drop := ((p.ringCount + n) - (p.prefillBytes * 2)) &^ 1
+	emergencyCap := (capN * 7) / 10
+	if p.ringCount+nSamp > emergencyCap {
+		drop := (p.ringCount + nSamp) - p.targetSamp
 		if drop > p.ringCount {
-			drop = p.ringCount &^ 1
+			drop = p.ringCount
 		}
 		if drop > 0 {
 			p.ringRead = (p.ringRead + drop) % capN
 			p.ringCount -= drop
 		}
 	}
-	if n > capN {
-		pcm = pcm[n-capN:]
-		n = capN
+	startIdx := 0
+	if nSamp > capN {
+		startIdx = nSamp - capN
+		nSamp = capN
 	}
 	free := capN - p.ringCount
-	if n > free {
-		drop := ((n - free) + 1) &^ 1
+	if nSamp > free {
+		drop := nSamp - free
 		p.ringRead = (p.ringRead + drop) % capN
 		p.ringCount -= drop
 	}
-	first := min(capN-p.ringWrite, n)
-	copy(p.ring[p.ringWrite:p.ringWrite+first], pcm[:first])
-	if n > first {
-		copy(p.ring[:n-first], pcm[first:n])
+	for i := 0; i < nSamp; i++ {
+		off := (startIdx + i) * 2
+		p.ring[p.ringWrite] = int16(uint16(pcm[off]) | uint16(pcm[off+1])<<8)
+		p.ringWrite = (p.ringWrite + 1) % capN
 	}
-	p.ringWrite = (p.ringWrite + n) % capN
-	p.ringCount += n
+	p.ringCount += nSamp
 }
 
 func (p *audioPlayer) Close() {

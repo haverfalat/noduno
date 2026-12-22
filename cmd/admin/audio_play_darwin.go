@@ -15,22 +15,36 @@ typedef struct {
 	AudioQueueRef queue;
 	AudioQueueBufferRef bufs[NODUNO_PLAY_BUFS];
 	pthread_mutex_t mu;
-	unsigned char *ring;
-	int ringCap;
-	int ringRead;
-	int ringWrite;
-	int ringCount;
-	int prefillBytes;
+	int16_t *ring;
+	int ringCap;     // in samples
+	int ringRead;    // in samples
+	int ringWrite;   // in samples
+	int ringCount;   // in samples
+	int targetSamp;  // ideal fill (~100ms)
+	int lowSamp;     // slow-down threshold (~50ms)
+	int highSamp;    // speed-up threshold (~180ms)
 	int priming;
+	int emptyStreak;
 	int stopped;
-	int16_t lastSample;
+	double fracPos;  // fractional read phase [0, 1)
+	int16_t curSample;
+	int16_t nextSample;
+	int havePair;
 } NodunoAQPlay;
+
+static inline int16_t popSampleLocked(NodunoAQPlay *p) {
+	if (p->ringCount <= 0) return 0;
+	int16_t s = p->ring[p->ringRead];
+	p->ringRead = (p->ringRead + 1) % p->ringCap;
+	p->ringCount--;
+	return s;
+}
 
 static void nodunoAQPlayCallback(void *inUserData, AudioQueueRef inAQ, AudioQueueBufferRef inBuffer) {
 	NodunoAQPlay *p = (NodunoAQPlay *)inUserData;
 	if (!p) return;
-	int want = (int)inBuffer->mAudioDataBytesCapacity;
-	unsigned char *dst = (unsigned char *)inBuffer->mAudioData;
+	int wantSamp = (int)(inBuffer->mAudioDataBytesCapacity / 2);
+	int16_t *dst = (int16_t *)inBuffer->mAudioData;
 
 	pthread_mutex_lock(&p->mu);
 	if (p->stopped) {
@@ -38,44 +52,83 @@ static void nodunoAQPlayCallback(void *inUserData, AudioQueueRef inAQ, AudioQueu
 		return;
 	}
 	if (p->priming) {
-		if (p->ringCount >= p->prefillBytes) {
+		if (p->ringCount >= p->targetSamp) {
 			p->priming = 0;
+			p->emptyStreak = 0;
 		}
 	}
-	int got = 0;
-	if (!p->priming && p->ringCount > 0) {
-		got = p->ringCount < want ? p->ringCount : want;
-		int first = p->ringCap - p->ringRead;
-		if (first > got) first = got;
-		memcpy(dst, p->ring + p->ringRead, first);
-		if (got > first) {
-			memcpy(dst + first, p->ring, got - first);
+	if (p->priming || p->ringCount == 0) {
+		int16_t tail = p->curSample;
+		int fade = wantSamp < 32 ? wantSamp : 32;
+		for (int i = 0; i < fade; i++) {
+			dst[i] = (int16_t)((int32_t)tail * (fade - 1 - i) / fade);
 		}
-		p->ringRead = (p->ringRead + got) % p->ringCap;
-		p->ringCount -= got;
-		if (got >= 2) {
-			p->lastSample = *(int16_t *)(dst + got - 2);
-		}
-	}
-	int16_t tail = p->lastSample;
-	if (got < want) {
-		// Smoothly fade to zero on underrun to avoid audible clicks/pops, then re-prime.
-		int remBytes = want - got;
-		memset(dst + got, 0, remBytes);
-		int fadeSamples = remBytes / 2;
-		if (fadeSamples > 32) fadeSamples = 32;
-		int16_t *out16 = (int16_t *)(dst + got);
-		for (int i = 0; i < fadeSamples; i++) {
-			out16[i] = (int16_t)((int32_t)tail * (fadeSamples - 1 - i) / fadeSamples);
-		}
-		p->lastSample = 0;
-		if (p->ringCount == 0) {
+		for (int i = fade; i < wantSamp; i++) dst[i] = 0;
+		p->curSample = 0;
+		p->nextSample = 0;
+		p->havePair = 0;
+		p->emptyStreak++;
+		if (p->emptyStreak >= 3) {
 			p->priming = 1;
 		}
+		pthread_mutex_unlock(&p->mu);
+		inBuffer->mAudioDataByteSize = (UInt32)(wantSamp * 2);
+		AudioQueueEnqueueBuffer(inAQ, inBuffer, 0, NULL);
+		return;
+	}
+
+	p->emptyStreak = 0;
+	// Smooth adaptive clock-drift compensation (+/- 0.5% max, inaudible to human ears):
+	// prevents both slow underruns and hard backlog trims over long sessions.
+	double step = 1.0;
+	if (p->ringCount > p->highSamp) {
+		double excess = (double)(p->ringCount - p->targetSamp) / (double)p->targetSamp;
+		if (excess > 4.0) excess = 4.0;
+		step = 1.0 + 0.002 * excess;
+	} else if (p->ringCount < p->lowSamp) {
+		double deficit = (double)(p->targetSamp - p->ringCount) / (double)p->targetSamp;
+		if (deficit > 1.0) deficit = 1.0;
+		step = 1.0 - 0.003 * deficit;
+	}
+
+	if (!p->havePair && p->ringCount >= 2) {
+		p->curSample = popSampleLocked(p);
+		p->nextSample = popSampleLocked(p);
+		p->fracPos = 0.0;
+		p->havePair = 1;
+	}
+
+	int produced = 0;
+	while (produced < wantSamp && p->havePair) {
+		double v = (double)p->curSample + ((double)p->nextSample - (double)p->curSample) * p->fracPos;
+		if (v > 32767.0) v = 32767.0;
+		if (v < -32768.0) v = -32768.0;
+		dst[produced++] = (int16_t)v;
+		p->fracPos += step;
+		while (p->fracPos >= 1.0) {
+			p->fracPos -= 1.0;
+			p->curSample = p->nextSample;
+			if (p->ringCount > 0) {
+				p->nextSample = popSampleLocked(p);
+			} else {
+				p->havePair = 0;
+				break;
+			}
+		}
+	}
+	if (produced < wantSamp) {
+		int16_t tail = p->curSample;
+		int rem = wantSamp - produced;
+		int fade = rem < 32 ? rem : 32;
+		for (int i = 0; i < fade; i++) {
+			dst[produced + i] = (int16_t)((int32_t)tail * (fade - 1 - i) / fade);
+		}
+		for (int i = fade; i < rem; i++) dst[produced + i] = 0;
+		p->curSample = 0;
 	}
 	pthread_mutex_unlock(&p->mu);
 
-	inBuffer->mAudioDataByteSize = (UInt32)want;
+	inBuffer->mAudioDataByteSize = (UInt32)(wantSamp * 2);
 	AudioQueueEnqueueBuffer(inAQ, inBuffer, 0, NULL);
 }
 
@@ -93,17 +146,17 @@ static NodunoAQPlay* nodunoOpenPlay(int sampleRate) {
 	NodunoAQPlay *p = (NodunoAQPlay *)calloc(1, sizeof(NodunoAQPlay));
 	if (!p) return NULL;
 	pthread_mutex_init(&p->mu, NULL);
-	// 20ms per AudioQueue buffer, 600ms ring capacity, 80ms jitter prefill.
-	int bufBytes = (sampleRate * 2 * 20) / 1000;
-	if (bufBytes < 640) bufBytes = 640;
-	bufBytes &= ~1;
-	p->ringCap = (sampleRate * 2 * 600) / 1000;
-	if (p->ringCap < bufBytes * 16) p->ringCap = bufBytes * 16;
-	p->ringCap &= ~1;
-	p->prefillBytes = (sampleRate * 2 * 80) / 1000;
-	p->prefillBytes &= ~1;
+	int bufSamp = (sampleRate * 20) / 1000;
+	if (bufSamp < 320) bufSamp = 320;
+	int bufBytes = bufSamp * 2;
+
+	p->ringCap = sampleRate; // 1000ms capacity
+	if (p->ringCap < bufSamp * 20) p->ringCap = bufSamp * 20;
+	p->targetSamp = (sampleRate * 100) / 1000;
+	p->lowSamp = (sampleRate * 50) / 1000;
+	p->highSamp = (sampleRate * 180) / 1000;
 	p->priming = 1;
-	p->ring = (unsigned char *)calloc(1, p->ringCap);
+	p->ring = (int16_t *)calloc(p->ringCap, sizeof(int16_t));
 	if (!p->ring) {
 		pthread_mutex_destroy(&p->mu);
 		free(p);
@@ -139,40 +192,39 @@ static NodunoAQPlay* nodunoOpenPlay(int sampleRate) {
 }
 
 static void nodunoWritePlay(NodunoAQPlay *p, const unsigned char *data, int len) {
-	if (!p || len <= 0) return;
-	len &= ~1;
-	if (len <= 0) return;
+	if (!p || len < 2) return;
+	int nSamp = len / 2;
+	const int16_t *src = (const int16_t *)data;
 	pthread_mutex_lock(&p->mu);
 	if (!p->stopped) {
-		// If backlog exceeds 360ms, trim oldest samples cleanly to keep latency low without crackling.
-		int maxBacklog = (p->ringCap * 6) / 10;
-		if (p->ringCount + len > maxBacklog) {
-			int drop = (p->ringCount + len) - (p->prefillBytes * 2);
+		// Only emergency-trim if network stalled >700ms; normal drift is handled smoothly by adaptive step.
+		int emergencyCap = (p->ringCap * 7) / 10;
+		if (p->ringCount + nSamp > emergencyCap) {
+			int drop = (p->ringCount + nSamp) - p->targetSamp;
 			if (drop > p->ringCount) drop = p->ringCount;
-			drop &= ~1;
 			if (drop > 0) {
 				p->ringRead = (p->ringRead + drop) % p->ringCap;
 				p->ringCount -= drop;
 			}
 		}
-		if (len > p->ringCap) {
-			data += (len - p->ringCap);
-			len = p->ringCap;
+		if (nSamp > p->ringCap) {
+			src += (nSamp - p->ringCap);
+			nSamp = p->ringCap;
 		}
-		int freeSpace = p->ringCap - p->ringCount;
-		if (len > freeSpace) {
-			int drop = (len - freeSpace + 1) & ~1;
+		int freeSamp = p->ringCap - p->ringCount;
+		if (nSamp > freeSamp) {
+			int drop = nSamp - freeSamp;
 			p->ringRead = (p->ringRead + drop) % p->ringCap;
 			p->ringCount -= drop;
 		}
 		int first = p->ringCap - p->ringWrite;
-		if (first > len) first = len;
-		memcpy(p->ring + p->ringWrite, data, first);
-		if (len > first) {
-			memcpy(p->ring, data + first, len - first);
+		if (first > nSamp) first = nSamp;
+		memcpy(p->ring + p->ringWrite, src, first * sizeof(int16_t));
+		if (nSamp > first) {
+			memcpy(p->ring, src + first, (nSamp - first) * sizeof(int16_t));
 		}
-		p->ringWrite = (p->ringWrite + len) % p->ringCap;
-		p->ringCount += len;
+		p->ringWrite = (p->ringWrite + nSamp) % p->ringCap;
+		p->ringCount += nSamp;
 	}
 	pthread_mutex_unlock(&p->mu);
 }
