@@ -43,6 +43,7 @@ func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)
 	fpsVal := 30
 	reqW, reqH := 1280, 720
 	qualVal := 75
+	rotAngle := 0
 	rec := newVideoSegmentRecorder(d.Host, "camera", 15)
 	var autoRecord atomic.Bool
 	var recBtn *widget.Button
@@ -258,12 +259,26 @@ func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)
 		openRecordingsFolder(recordingsDirDisplay(d.Host))
 	})
 
+	var rotateBtn *widget.Button
+	rotateBtn = widget.NewButtonWithIcon("0°", theme.MediaReplayIcon(), func() {
+		mu.Lock()
+		rotAngle = (rotAngle + 90) % 360
+		ang := rotAngle
+		im := latestImg
+		mu.Unlock()
+		rotateBtn.SetText(fmt.Sprintf("%d°", ang))
+		if im != nil {
+			preview.Image = rotateImage(im, ang)
+			preview.Refresh()
+		}
+	})
+
 	refreshBtn := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), func() {
 		send(protocol.CameraFrame{Kind: "list"})
 	})
 
 	toolbar := container.NewVBox(
-		container.NewHScroll(container.NewHBox(camSelect, resSelect, fpsSelect, qualSelect, toggleBtn, shotBtn, recBtn, folderBtn, refreshBtn)),
+		container.NewHScroll(container.NewHBox(camSelect, resSelect, fpsSelect, qualSelect, toggleBtn, rotateBtn, shotBtn, recBtn, folderBtn, refreshBtn)),
 		deviceInfo,
 	)
 
@@ -299,6 +314,7 @@ func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)
 				if im != nil {
 					mu.Lock()
 					latestImg = im
+					ang := rotAngle
 					mu.Unlock()
 					if autoRecord.Load() && !rec.Active() {
 						startRec()
@@ -306,7 +322,7 @@ func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)
 					if rec.Active() {
 						rec.WriteImage(im)
 					}
-					preview.Image = im
+					preview.Image = rotateImage(im, ang)
 					preview.Refresh()
 				} else {
 					status.SetText(msg)
@@ -408,4 +424,43 @@ func (b *dashboard) cameraViewWithControl(d protocol.Device, onSave func(string)
 		scope:   scope,
 		content: container.NewBorder(toolbar, container.NewHScroll(status), nil, nil, container.NewStack(preview)),
 	}, ctrl
+}
+
+func rotateImage(src image.Image, angle int) image.Image {
+	if src == nil || angle%360 == 0 {
+		return src
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return src
+	}
+	switch angle % 360 {
+	case 90:
+		dst := image.NewRGBA(image.Rect(0, 0, h, w))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.Set(h-1-y, x, src.At(b.Min.X+x, b.Min.Y+y))
+			}
+		}
+		return dst
+	case 180:
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.Set(w-1-x, h-1-y, src.At(b.Min.X+x, b.Min.Y+y))
+			}
+		}
+		return dst
+	case 270:
+		dst := image.NewRGBA(image.Rect(0, 0, h, w))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				dst.Set(y, w-1-x, src.At(b.Min.X+x, b.Min.Y+y))
+			}
+		}
+		return dst
+	default:
+		return src
+	}
 }

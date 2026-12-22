@@ -85,6 +85,8 @@ func installAdminApp() (string, error) {
   <key>CFBundleVersion</key><string>%s</string>
   <key>CFBundleIconFile</key><string>icon.png</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSScreenCaptureUsageDescription</key><string>Noduno Admin uses Screen Recording to cast your display or a selected window to managed devices.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Noduno Admin uses your microphone for two-way voice talkback to managed devices.</string>
 </dict>
 </plist>
 `, adminVersion, adminVersion)
@@ -107,4 +109,40 @@ func uninstallAdminApp() error {
 
 func launchInstalledAdmin() error {
 	return exec.Command("open", "-n", adminAppBundleDir()).Start()
+}
+
+// ensureInstalledMacPlist ensures an existing Noduno Admin.app bundle has up-to-date
+// macOS privacy usage descriptions (Microphone + Screen Recording) after self-updates.
+func ensureInstalledMacPlist() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	idx := strings.Index(exe, ".app/Contents/MacOS/")
+	if idx < 0 {
+		return
+	}
+	bundle := exe[:idx+4]
+	plistPath := filepath.Join(bundle, "Contents", "Info.plist")
+	raw, err := os.ReadFile(plistPath)
+	if err != nil {
+		return
+	}
+	text := string(raw)
+	if strings.Contains(text, "NSMicrophoneUsageDescription") && strings.Contains(text, "NSScreenCaptureUsageDescription") {
+		return
+	}
+	insert := ""
+	if !strings.Contains(text, "NSScreenCaptureUsageDescription") {
+		insert += "  <key>NSScreenCaptureUsageDescription</key><string>Noduno Admin uses Screen Recording to cast your display or a selected window to managed devices.</string>\n"
+	}
+	if !strings.Contains(text, "NSMicrophoneUsageDescription") {
+		insert += "  <key>NSMicrophoneUsageDescription</key><string>Noduno Admin uses your microphone for two-way voice talkback to managed devices.</string>\n"
+	}
+	updated := strings.Replace(text, "</dict>", insert+"</dict>", 1)
+	if updated != text {
+		_ = os.WriteFile(plistPath, []byte(updated), 0644)
+		_ = exec.Command("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", bundle).Run()
+	}
 }

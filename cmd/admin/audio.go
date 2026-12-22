@@ -762,7 +762,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 	}
 
 	var talkBtn *widget.Button
-	stopTalk := func() {
+	stopTalkWith := func(finalStatus string) {
 		mu.Lock()
 		wasTalking := talking
 		talking = false
@@ -788,10 +788,13 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 					talkBtn.SetIcon(theme.VolumeUpIcon())
 					talkBtn.Importance = widget.HighImportance
 				}
-				status.SetText("Stopped")
+				if finalStatus != "" {
+					status.SetText(finalStatus)
+				}
 			})
 		}
 	}
+	stopTalk := func() { stopTalkWith("Stopped") }
 	scope.add(stopTalk)
 
 	startTalk := func() {
@@ -815,12 +818,13 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 		status.SetText("Connecting...")
 
 		go func() {
-			defer stopTalk()
+			finalStatus := "Stopped"
+			defer func() { stopTalkWith(finalStatus) }()
 			const rate = 24000
 			const latency = 60
 			stream, err := b.api.OpenSession(d.ID, "audio")
 			if err != nil {
-				scope.update(func() { status.SetText("Talkback failed: " + err.Error()) })
+				finalStatus = "Talkback failed: " + err.Error()
 				return
 			}
 			releasePriority := client.InteractiveStream()
@@ -841,7 +845,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 				SampleRate: rate,
 				Channels:   1,
 			}); err != nil {
-				scope.update(func() { status.SetText("Talkback handshake failed: " + err.Error()) })
+				finalStatus = "Handshake failed: " + err.Error()
 				return
 			}
 
@@ -853,16 +857,14 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 						return
 					}
 					if f.Kind == "error" && f.Error != "" {
-						msg := f.Error
-						scope.update(func() { status.SetText("Remote playback error: " + msg) })
-						stopTalk()
+						stopTalkWith("Remote playback error: " + f.Error)
 						return
 					}
 				}
 			}()
 
 			scope.update(func() {
-				status.SetText("Live talkback active (" + targetSelect.Selected + ")")
+				status.SetText("Live (" + targetSelect.Selected + ")")
 			})
 
 			var lastVU time.Time
@@ -889,7 +891,7 @@ func (b *dashboard) newAudioTalkbackPanel(d protocol.Device, scope *viewScope, r
 				return true
 			})
 			if err != nil {
-				scope.update(func() { status.SetText("Local mic error: " + err.Error()) })
+				finalStatus = "Mic error: " + err.Error()
 			}
 		}()
 	}

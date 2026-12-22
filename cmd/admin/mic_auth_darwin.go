@@ -48,6 +48,7 @@ import "C"
 import "fmt"
 
 func requestLocalMicPermission() error {
+	ensureInstalledMacPlist()
 	var errBuf [512]C.char
 	if C.nodunoAdminRequestMicAuth(&errBuf[0], 512) == 0 {
 		return fmt.Errorf("%s", C.GoString(&errBuf[0]))

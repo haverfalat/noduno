@@ -85,7 +85,10 @@ func (s *Stream) ServeDirectUpgrade() bool {
 	if err != nil {
 		return false
 	}
-	ln, err := net.Listen("tcp4", "0.0.0.0:0")
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		ln, err = net.Listen("tcp4", "0.0.0.0:0")
+	}
 	if err != nil {
 		_ = s.writeHandshake(transport.DirectOffer{Type: "direct_offer"}, time.Second)
 		return false
@@ -105,16 +108,16 @@ func (s *Stream) ServeDirectUpgrade() bool {
 	})
 	defer closeListener()
 
-	// Accept at most one authenticated peer within 1.5s.
+	// Accept at most one authenticated peer within 2.5s (covers Wi-Fi/Ethernet ARP + VLAN hops).
 	go func() {
 		defer closeListener()
-		_ = ln.(*net.TCPListener).SetDeadline(time.Now().Add(1500 * time.Millisecond))
+		_ = ln.(*net.TCPListener).SetDeadline(time.Now().Add(2500 * time.Millisecond))
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
-			cipher, err := transport.DirectServerHandshake(conn, kp, token, 500*time.Millisecond)
+			cipher, err := transport.DirectServerHandshake(conn, kp, token, 1100*time.Millisecond)
 			if err != nil {
 				_ = conn.Close()
 				select {
@@ -231,7 +234,7 @@ func (s *Stream) TryDirectUpgrade() bool {
 		wg.Add(1)
 		go func(target string) {
 			defer wg.Done()
-			conn, cipher, rtt, err := transport.DirectClientHandshake(target, serverPub, token, 400*time.Millisecond)
+			conn, cipher, rtt, err := transport.DirectClientHandshake(target, serverPub, token, 1100*time.Millisecond)
 			if err != nil {
 				return
 			}
@@ -254,7 +257,7 @@ func (s *Stream) TryDirectUpgrade() bool {
 			winner = &res
 		default:
 		}
-	case <-time.After(450 * time.Millisecond):
+	case <-time.After(1200 * time.Millisecond):
 	}
 
 	go func() {

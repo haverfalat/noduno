@@ -117,6 +117,20 @@ class MainActivity : AppCompatActivity() {
         }
         val btnAdmin = makeButton("7. Enable Device Admin (OS Lock)") { requestDeviceAdmin() }
         val btnScreen = makeButton("8. Grant Screen Capture (MediaProjection)") { requestScreenCapture() }
+        val btnUpdate = makeButton("9. Check for Agent Update (v${BuildConfig.VERSION_NAME})") {
+            statusText.text = "Checking for updates..."
+            scope.launch(Dispatchers.IO) {
+                val msg = try {
+                    checkForAndroidUpdateStatic(this@MainActivity, http, force = true)
+                } catch (t: Throwable) {
+                    "Update check failed: ${t.message}"
+                }
+                withContext(Dispatchers.Main) {
+                    statusText.text = msg
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
 
         root.addView(title)
         root.addView(statusText)
@@ -131,6 +145,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(btnAccess)
         root.addView(btnAdmin)
         root.addView(btnScreen)
+        root.addView(btnUpdate)
 
         setContentView(scroll)
         refreshStatus()

@@ -77,9 +77,12 @@ func LocalDirectAddrs(port int) []string {
 			if !ok {
 				continue
 			}
-			ip := ipNet.IP.To4()
-			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+			ip := ipNet.IP
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
 				continue
+			}
+			if ip4 := ip.To4(); ip4 != nil {
+				ip = ip4
 			}
 			s := ip.String()
 			if seen[s] {
