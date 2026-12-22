@@ -115,7 +115,11 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 		}
 		scope.update(func() {
 			if !st.Active {
-				statusLbl.SetText("Idle")
+				if st.Error != "" {
+					statusLbl.SetText("Playback error: " + st.Error)
+				} else {
+					statusLbl.SetText("Idle")
+				}
 				posBar.SetValue(0)
 				timeLbl.SetText("00:00 / 00:00")
 				if playPauseBtn != nil {
@@ -134,7 +138,11 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 			if st.Controller != "" {
 				who = " | Controlled by " + st.Controller
 			}
-			statusLbl.SetText(fmt.Sprintf("%s: %s (%s)%s", stateWord, st.Title, st.Mode, who))
+			errSuffix := ""
+			if st.Error != "" {
+				errSuffix = " | Error: " + st.Error
+			}
+			statusLbl.SetText(fmt.Sprintf("%s: %s (%s)%s%s", stateWord, st.Title, st.Mode, who, errSuffix))
 			if st.DurationSec > 0 {
 				posBar.SetValue(min(1.0, st.PositionSec/st.DurationSec))
 			} else {
@@ -226,7 +234,21 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 						scope.update(func() { statusLbl.SetText("Upload session failed: " + err.Error()) })
 						return
 					}
-					_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Transfer: protocol.NewID(), Offset: -1}, nil)
+					var lastUp time.Time
+					_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Transfer: protocol.NewID(), Offset: -1}, func(done, total int64) {
+						now := time.Now()
+						if now.Sub(lastUp) < 120*time.Millisecond && done != total {
+							return
+						}
+						lastUp = now
+						pct := 0
+						if total > 0 {
+							pct = int((done * 100) / total)
+						}
+						scope.update(func() {
+							statusLbl.SetText(fmt.Sprintf("Uploading %s: %d%% (%s / %s)", filepath.Base(localPath), pct, transferSize(done), transferSize(total)))
+						})
+					})
 					_ = f.Close()
 					_ = stream.Close()
 					if upErr != nil {
@@ -478,7 +500,25 @@ func (b *dashboard) openBroadcastMediaDialog(parent fyne.Window, targets []proto
 							_ = f.Close()
 							return
 						}
-						_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Transfer: protocol.NewID(), Offset: -1}, nil)
+						var lastUp time.Time
+						_, upErr := stream.UploadFile(f, protocol.FilesFrame{Op: "upload", Path: remoteDst, Total: st.Size(), Transfer: protocol.NewID(), Offset: -1}, func(done, total int64) {
+							now := time.Now()
+							if now.Sub(lastUp) < 150*time.Millisecond && done != total {
+								return
+							}
+							lastUp = now
+							prog := 0.0
+							if total > 0 {
+								prog = float64(done) / float64(total)
+							}
+							b.bgTasks.Upsert(bgTask{
+								ID:       taskID,
+								Icon:     theme.UploadIcon(),
+								Label:    fmt.Sprintf("Uploading %s to %s (%d%%)", title, d.Host, int(prog*100)),
+								Progress: prog,
+								OnStop:   stopAll,
+							})
+						})
 						_ = f.Close()
 						_ = stream.Close()
 						if upErr != nil {

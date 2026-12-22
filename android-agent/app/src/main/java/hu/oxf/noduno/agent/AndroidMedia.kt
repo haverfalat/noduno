@@ -634,12 +634,27 @@ internal fun NodunoAgentService.handleAndroidMediaOp(op: String, req: JSONObject
             AndroidManagedPlayer.ended = false
             AndroidManagedPlayer.durationSec = 0.0
 
-            val uri = if (src.startsWith("http://") || src.startsWith("https://")) Uri.parse(src) else Uri.fromFile(File(src))
+            val isRemoteURL = src.startsWith("http://") || src.startsWith("https://")
+            val localFile = if (!isRemoteURL) File(src) else null
+            if (localFile != null && !localFile.exists()) {
+                return AndroidManagedPlayer.toJson() to "Media file not found on Android: $src"
+            }
+            val uri = if (isRemoteURL) Uri.parse(src) else Uri.fromFile(localFile!!)
 
             if (kind == "audio") {
                 try {
                     val mp = android.media.MediaPlayer()
-                    mp.setDataSource(this, uri)
+                    mp.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    if (isRemoteURL) {
+                        mp.setDataSource(this, uri)
+                    } else {
+                        mp.setDataSource(localFile!!.absolutePath)
+                    }
                     mp.isLooping = loop
                     mp.setOnPreparedListener { p ->
                         AndroidManagedPlayer.durationSec = if (p.duration > 0) p.duration / 1000.0 else 0.0

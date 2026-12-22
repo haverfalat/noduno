@@ -121,15 +121,25 @@ $me.Add_MediaEnded({
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:%d/")
 $listener.Start()
+$script:pendingAr = $listener.BeginGetContext($null, $null)
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer
-$timer.Interval = [TimeSpan]::FromMilliseconds(80)
+$timer.Interval = [TimeSpan]::FromMilliseconds(40)
 $timer.Add_Tick({
-  while ($listener.IsListening) {
-    $ar = $listener.BeginGetContext($null, $null)
-    if (-not $ar.AsyncWaitHandle.WaitOne(1)) { break }
+  while ($listener.IsListening -and $script:pendingAr -ne $null -and $script:pendingAr.IsCompleted) {
+    $ctx = $null
     try {
-      $ctx = $listener.EndGetContext($ar)
+      $ctx = $listener.EndGetContext($script:pendingAr)
+    } catch {
+      $script:pendingAr = $null
+      break
+    }
+    try {
+      $script:pendingAr = $listener.BeginGetContext($null, $null)
+    } catch {
+      $script:pendingAr = $null
+    }
+    try {
       $path = $ctx.Request.Url.AbsolutePath
       $q = $ctx.Request.QueryString
       switch ($path) {
