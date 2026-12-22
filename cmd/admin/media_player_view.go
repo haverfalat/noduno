@@ -75,11 +75,44 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 
 	var playPauseBtn *widget.Button
 	var muteBtn *widget.Button
+	taskID := fmt.Sprintf("media:%d", d.ID)
+	var callMedia func(op string, req *protocol.MediaPlayRequest)
 
 	applyState := func(st protocol.MediaPlayState) {
 		mu.Lock()
 		curState = st
 		mu.Unlock()
+		if st.Active {
+			prog := -1.0
+			if st.DurationSec > 0 {
+				prog = min(1.0, st.PositionSec/st.DurationSec)
+			}
+			lbl := fmt.Sprintf("Media (%s): %s [%s/%s]", d.Host, st.Title, formatClock(st.PositionSec), formatClock(st.DurationSec))
+			if st.Ended {
+				lbl = fmt.Sprintf("Media (%s): %s [Ended]", d.Host, st.Title)
+			} else if !st.Playing {
+				lbl = fmt.Sprintf("Media (%s): %s [Paused]", d.Host, st.Title)
+			}
+			paused := !st.Playing
+			b.bgTasks.Upsert(bgTask{
+				ID:       taskID,
+				Icon:     theme.MediaPlayIcon(),
+				Label:    lbl,
+				Progress: prog,
+				Paused:   paused,
+				OnPause: func() {
+					if paused {
+						callMedia("media.resume", nil)
+					} else {
+						callMedia("media.pause", nil)
+					}
+				},
+				OnManage: func() { b.deviceDetails(d) },
+				OnStop:   func() { callMedia("media.stop", nil) },
+			})
+		} else {
+			b.bgTasks.Remove(taskID)
+		}
 		scope.update(func() {
 			if !st.Active {
 				statusLbl.SetText("Idle")
@@ -127,7 +160,7 @@ func (b *dashboard) mediaPlayerView(w *computerWindow) fyne.CanvasObject {
 		})
 	}
 
-	callMedia := func(op string, req *protocol.MediaPlayRequest) {
+	callMedia = func(op string, req *protocol.MediaPlayRequest) {
 		go func() {
 			resp, err := b.sysMgmtCall(d.ID, protocol.SysMgmtFrame{Op: op, MediaReq: req})
 			if err != nil {

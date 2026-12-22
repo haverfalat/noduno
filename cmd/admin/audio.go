@@ -983,25 +983,6 @@ func (s *audioBroadcastSession) stop() {
 	}
 }
 
-func (b *dashboard) buildBroadcastBar() fyne.CanvasObject {
-	b.broadcastLabel = widget.NewLabel("")
-	b.broadcastVU = widget.NewProgressBar()
-	stopBtn := widget.NewButtonWithIcon("Stop Broadcast", theme.MediaStopIcon(), func() {
-		if b.activeBroadcast != nil {
-			b.activeBroadcast.stop()
-			b.activeBroadcast = nil
-		}
-		if b.broadcastBar != nil {
-			b.broadcastBar.Hide()
-		}
-	})
-	stopBtn.Importance = widget.DangerImportance
-	row := container.NewBorder(nil, nil, b.broadcastLabel, stopBtn, b.broadcastVU)
-	b.broadcastBar = container.NewVBox(row, widget.NewSeparator())
-	b.broadcastBar.Hide()
-	return b.broadcastBar
-}
-
 func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []protocol.Device) {
 	if parent == nil {
 		parent = b.Window
@@ -1049,6 +1030,7 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 	status := widget.NewLabel(fmt.Sprintf("Broadcasts live in the background to %d online device(s) while you use Noduno.", len(online)))
 	status.Wrapping = fyne.TextWrapWord
 
+	const taskID = "broadcast:audio"
 	var dlg dialog.Dialog
 	startBtn := primary("Start Background Broadcast", theme.VolumeUpIcon(), func() {
 		if b.activeBroadcast != nil {
@@ -1063,28 +1045,26 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 		b.activeBroadcast = sess
 		micID := selectedLocal
 		outTarget := targetOut
-		if b.broadcastLabel != nil {
-			b.broadcastLabel.SetText(fmt.Sprintf("Connecting Audio Broadcast (%d devices)...", len(online)))
+		stopTask := func() {
+			if b.activeBroadcast == sess {
+				b.activeBroadcast = nil
+			}
+			sess.stop()
+			b.bgTasks.Remove(taskID)
 		}
-		if b.broadcastBar != nil {
-			b.broadcastBar.Show()
-		}
+		b.bgTasks.Upsert(bgTask{
+			ID:       taskID,
+			Icon:     theme.VolumeUpIcon(),
+			Label:    fmt.Sprintf("Connecting Audio Broadcast (%d devices)...", len(online)),
+			Progress: 0,
+			OnStop:   stopTask,
+		})
 		if dlg != nil {
 			dlg.Hide()
 		}
 
 		go func() {
-			defer func() {
-				sess.stop()
-				fyne.Do(func() {
-					if b.activeBroadcast == sess {
-						b.activeBroadcast = nil
-						if b.broadcastBar != nil {
-							b.broadcastBar.Hide()
-						}
-					}
-				})
-			}()
+			defer stopTask()
 			const rate = 24000
 			const latency = 60
 
@@ -1132,10 +1112,13 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 				}
 				return
 			}
-			fyne.Do(func() {
-				if b.broadcastLabel != nil {
-					b.broadcastLabel.SetText(fmt.Sprintf("LIVE Broadcast Audio (%d / %d devices)", len(opened), len(online)))
-				}
+			liveLabel := fmt.Sprintf("Broadcast Audio (%d / %d devices)", len(opened), len(online))
+			b.bgTasks.Upsert(bgTask{
+				ID:       taskID,
+				Icon:     theme.VolumeUpIcon(),
+				Label:    liveLabel,
+				Progress: 0,
+				OnStop:   stopTask,
 			})
 
 			var lastVU time.Time
@@ -1158,13 +1141,15 @@ func (b *dashboard) openBroadcastAudioDialog(parent fyne.Window, targets []proto
 					_ = st.WriteJSON(frame)
 				}
 				now := time.Now()
-				if now.Sub(lastVU) >= 40*time.Millisecond {
+				if now.Sub(lastVU) >= 60*time.Millisecond {
 					lastVU = now
 					lvl := adminPCMRMS(pcm)
-					fyne.Do(func() {
-						if b.broadcastVU != nil {
-							b.broadcastVU.SetValue(min(1.0, lvl*2.5))
-						}
+					b.bgTasks.Upsert(bgTask{
+						ID:       taskID,
+						Icon:     theme.VolumeUpIcon(),
+						Label:    liveLabel,
+						Progress: min(1.0, lvl*2.5),
+						OnStop:   stopTask,
 					})
 				}
 				return true

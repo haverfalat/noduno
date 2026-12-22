@@ -48,9 +48,7 @@ type dashboard struct {
 	refreshIAM        func()
 	activeCast        *screenCastSession
 	activeBroadcast   *audioBroadcastSession
-	broadcastBar      *fyne.Container
-	broadcastLabel    *widget.Label
-	broadcastVU       *widget.ProgressBar
+	bgTasks           *bgTaskManager
 }
 
 func isNarrowWindow(w fyne.Window) bool {
@@ -82,7 +80,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	}
 	b := &dashboard{Window: w, api: c, admin: admin,
 		done: make(chan struct{}), details: make(map[int64]*computerWindow), status: widget.NewLabel("Loading..."),
-		bulk: newBulkEngine(), notifs: newNotificationCenter()}
+		bulk: newBulkEngine(), notifs: newNotificationCenter(), bgTasks: newBgTaskManager()}
 	lazyDash := map[*container.TabItem]func() fyne.CanvasObject{}
 	addDashLazy := func(title string, icon fyne.Resource, build func() fyne.CanvasObject) *container.TabItem {
 		item := container.NewTabItemWithIcon(title, icon, container.NewCenter(widget.NewLabel("Loading "+title+"...")))
@@ -255,7 +253,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	topBar := container.NewVBox(
 		topRow,
 		b.buildCastBar(),
-		b.buildBroadcastBar(),
+		b.bgTasks.View(),
 		widget.NewSeparator(),
 	)
 
