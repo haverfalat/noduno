@@ -49,7 +49,7 @@ func (f *fileBrowser) uploadFolder() {
 					return err
 				}
 				if info.Mode()&os.ModeSymlink != 0 {
-					return fmt.Errorf("folder contains symbolic links")
+					return nil
 				}
 
 				rel, err := filepath.Rel(src, path)

@@ -111,7 +111,7 @@ func ZipPaths(dst string, paths []string) error {
 				return err
 			}
 			if info.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("archive contains symbolic link")
+				return nil
 			}
 			header, err := zip.FileInfoHeader(info)
 			if err != nil {
