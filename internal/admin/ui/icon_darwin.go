@@ -26,6 +26,6 @@ import "unsafe"
 
 func SetNativeDockIcon() {
 	if len(IconPNG) > 0 {
-		C.nodunoSetDockIcon(unsafe.Pointer(&iconPNG[0]), C.int(len(IconPNG)))
+		C.nodunoSetDockIcon(unsafe.Pointer(&IconPNG[0]), C.int(len(IconPNG)))
 	}
 }

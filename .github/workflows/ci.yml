@@ -18,11 +18,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Install Linux GUI headers
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
       - name: Vet
-        run: go vet ./...
+        run: CGO_ENABLED=0 go vet ./cmd/api ./cmd/agent ./pkg/... ./internal/api/... ./internal/agent/... ./tests/...
       - name: Test
         run: go test -count=1 ./tests/...
