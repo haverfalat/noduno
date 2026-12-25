@@ -268,20 +268,11 @@ func (b *Handler) outputPanel(w state.DeviceContext, o protocol.Output, editable
 		slider.SetValue(float64(*o.Volume))
 		percent.SetText(fmt.Sprintf("%d%%", *o.Volume))
 	}
-	volume := container.NewBorder(nil, nil, percent, nil, slider)
-	if !editable || !o.Adjustable {
-		slider.Disable()
-	}
-	if o.Volume == nil || !o.Adjustable {
-		volume = container.NewHBox(widget.NewLabel("Fixed volume"), percent)
-	}
 	var refreshTimer, timeout *time.Timer
 	send := func(s protocol.AudioSetting) {
 		id := w.Device.ID
-		if s.Volume != nil {
-			if *s.Volume == *o.Volume {
-				return
-			}
+		if s.Volume != nil && o.Volume != nil && *s.Volume == *o.Volume && s.Muted == nil {
+			return
 		}
 		b.Request("POST", fmt.Sprintf("/devices/%d/audio", id), s, nil, func() {
 			if b.DeviceWindow(id) != w.Window {
@@ -303,6 +294,29 @@ func (b *Handler) outputPanel(w state.DeviceContext, o protocol.Output, editable
 				})
 			})
 		})
+	}
+	muteLabel := "Mute"
+	muteIcon := theme.VolumeUpIcon()
+	if o.Muted {
+		muteLabel = "Unmute"
+		muteIcon = theme.VolumeMuteIcon()
+	}
+	muteBtn := widget.NewButtonWithIcon(muteLabel, muteIcon, func() {
+		next := !o.Muted
+		send(protocol.AudioSetting{Output: o.ID, Muted: &next})
+	})
+	if o.Muted {
+		muteBtn.Importance = widget.DangerImportance
+	}
+	if !editable || !o.Mutable {
+		muteBtn.Disable()
+	}
+	volume := container.NewBorder(nil, nil, percent, muteBtn, slider)
+	if !editable || !o.Adjustable {
+		slider.Disable()
+	}
+	if o.Volume == nil || !o.Adjustable {
+		volume = container.NewBorder(nil, nil, widget.NewLabel("Fixed volume"), muteBtn, percent)
 	}
 	if o.Default {
 		active := widget.NewLabel("Default")

@@ -55,7 +55,7 @@ func State(enabled bool) protocol.AudioState {
 	}
 	current, _ := pactl("get-default-sink")
 	for _, sink := range sinks {
-		o := protocol.Output{ID: sink.Name, Name: sink.Description, Default: sink.Name == strings.TrimSpace(string(current)), Loopback: sink.MonitorSource != ""}
+		o := protocol.Output{ID: sink.Name, Name: sink.Description, Default: sink.Name == strings.TrimSpace(string(current)), Muted: sink.Mute, Mutable: true, Loopback: sink.MonitorSource != ""}
 		if o.Name == "" {
 			o.Name = o.ID
 		}
@@ -127,13 +127,27 @@ func Set(s protocol.AudioSetting) bool {
 		_, err := pactl("set-default-sink", s.Output)
 		return err == nil
 	}
-	_, err := pactl("set-sink-volume", s.Output, strconv.Itoa(*s.Volume)+"%")
-	return err == nil
+	if s.Muted != nil {
+		val := "0"
+		if *s.Muted {
+			val = "1"
+		}
+		if _, err := pactl("set-sink-mute", s.Output, val); err != nil {
+			return false
+		}
+	}
+	if s.Volume != nil {
+		if _, err := pactl("set-sink-volume", s.Output, strconv.Itoa(*s.Volume)+"%"); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 type playbackSink struct {
 	Name, Description string
 	MonitorSource     string `json:"monitor_source"`
+	Mute              bool   `json:"mute"`
 	Volume            map[string]struct{ Value int }
 }
 

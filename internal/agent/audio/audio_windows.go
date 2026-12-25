@@ -47,8 +47,21 @@ func Set(s protocol.AudioSetting) bool {
 			applied = defaultEndpoint(o.ID)
 			return
 		}
-		if volume != nil && s.Volume != nil && *s.Volume >= 0 && *s.Volume <= 100 {
-			applied = volume.SetMasterVolumeLevelScalar(float32(*s.Volume)/100, nil) == nil
+		if volume != nil {
+			ok := true
+			if s.Muted != nil {
+				ok = volume.SetMute(*s.Muted, nil) == nil
+			}
+			if s.Volume != nil {
+				if *s.Volume >= 0 && *s.Volume <= 100 {
+					ok = ok && volume.SetMasterVolumeLevelScalar(float32(*s.Volume)/100, nil) == nil
+				} else {
+					ok = false
+				}
+			}
+			if s.Muted != nil || s.Volume != nil {
+				applied = ok
+			}
 		}
 	})
 	return applied
@@ -140,6 +153,11 @@ func visitEndpoint(d *wca.IMMDevice, active string, visit func(protocol.Output, 
 			level := int(math.Round(float64(scalar) * 100))
 			o.Volume = &level
 			o.Adjustable = true
+		}
+		var muted bool
+		if volume.GetMute(&muted) == nil {
+			o.Muted = muted
+			o.Mutable = true
 		}
 	}
 	visit(o, volume)

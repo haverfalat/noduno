@@ -104,7 +104,7 @@ func (s *Handler) audioSetting(c fiber.Ctx) error {
 	}
 	key := setting.Output
 	if setting.Default {
-		if setting.Volume != nil {
+		if setting.Volume != nil || setting.Muted != nil {
 			return fiber.ErrBadRequest
 		}
 		key = ""

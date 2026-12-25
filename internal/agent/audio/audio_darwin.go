@@ -13,6 +13,7 @@ static AudioObjectPropertyAddress devices = {kAudioHardwarePropertyDevices,kAudi
 static AudioObjectPropertyAddress active = {kAudioHardwarePropertyDefaultOutputDevice,kAudioObjectPropertyScopeGlobal,0};
 static AudioObjectPropertyAddress activeInput = {kAudioHardwarePropertyDefaultInputDevice,kAudioObjectPropertyScopeGlobal,0};
 static AudioObjectPropertyAddress volume = {kAudioHardwareServiceDeviceProperty_VirtualMainVolume,kAudioObjectPropertyScopeOutput,0};
+static AudioObjectPropertyAddress muteAddr = {kAudioDevicePropertyMute,kAudioObjectPropertyScopeOutput,0};
 
 static AudioDeviceID* listOutputs(UInt32 *count,AudioDeviceID *current) {
  UInt32 bytes=0;
@@ -25,7 +26,7 @@ static AudioDeviceID* listOutputs(UInt32 *count,AudioDeviceID *current) {
  AudioObjectGetPropertyData(kAudioObjectSystemObject,&active,0,NULL,&bytes,current);
  return ids;
 }
-static int readOutput(AudioDeviceID id,char *name,char *uid,Float32 *level,Boolean *adjustable) {
+static int readOutput(AudioDeviceID id,char *name,char *uid,Float32 *level,Boolean *adjustable,UInt32 *muted,Boolean *mutable) {
  AudioObjectPropertyAddress key={kAudioDevicePropertyStreams,kAudioObjectPropertyScopeOutput,0};
  UInt32 size=0;
  if(AudioObjectGetPropertyDataSize(id,&key,0,NULL,&size)!=0 || size==0) return 0;
@@ -42,12 +43,19 @@ static int readOutput(AudioDeviceID id,char *name,char *uid,Float32 *level,Boole
  size=sizeof(*level);
  if(AudioObjectGetPropertyData(id,&volume,0,NULL,&size,level)==0)
   AudioObjectIsPropertySettable(id,&volume,adjustable);
+ size=sizeof(*muted);
+ if(AudioObjectGetPropertyData(id,&muteAddr,0,NULL,&size,muted)==0)
+  AudioObjectIsPropertySettable(id,&muteAddr,mutable);
  return 1;
 }
-static int changeOutput(AudioDeviceID id, int makeDefault, int percent){
+static int changeOutput(AudioDeviceID id, int makeDefault, int percent, int mute){
  if(percent>=0){
   Float32 level=percent/100.0f;
   if(AudioObjectSetPropertyData(id,&volume,0,NULL,sizeof(level),&level)!=0)return 0;
+ }
+ if(mute>=0){
+  UInt32 m=(UInt32)(mute?1:0);
+  if(AudioObjectSetPropertyData(id,&muteAddr,0,NULL,sizeof(m),&m)!=0)return 0;
  }
  return !makeDefault || AudioObjectSetPropertyData(kAudioObjectSystemObject,&active,0,NULL,sizeof(id),&id)==0;
 }
@@ -115,12 +123,13 @@ func outputs() ([]protocol.Output, map[string]C.AudioDeviceID) {
 	lookup := map[string]C.AudioDeviceID{}
 	for _, id := range unsafe.Slice(ids, int(count)) {
 		var name, uid [512]C.char
-		var adjustable C.Boolean
+		var adjustable, mutable C.Boolean
+		var muted C.UInt32
 		level := C.Float32(-1)
-		if C.readOutput(id, &name[0], &uid[0], &level, &adjustable) == 0 {
+		if C.readOutput(id, &name[0], &uid[0], &level, &adjustable, &muted, &mutable) == 0 {
 			continue
 		}
-		o := protocol.Output{ID: C.GoString(&uid[0]), Name: C.GoString(&name[0]), Default: id == current, Adjustable: adjustable != 0, Loopback: loopback}
+		o := protocol.Output{ID: C.GoString(&uid[0]), Name: C.GoString(&name[0]), Default: id == current, Adjustable: adjustable != 0, Muted: muted != 0, Mutable: mutable != 0, Loopback: loopback}
 		if level >= 0 && level <= 1 {
 			percent := int(math.Round(float64(level) * 100))
 			o.Volume = &percent
@@ -185,9 +194,17 @@ func Set(s protocol.AudioSetting) bool {
 	if s.Volume != nil {
 		percent = *s.Volume
 	}
+	mute := -1
+	if s.Muted != nil {
+		if *s.Muted {
+			mute = 1
+		} else {
+			mute = 0
+		}
+	}
 	var active C.int
 	if s.Default {
 		active = 1
 	}
-	return C.changeOutput(lookup[s.Output], active, C.int(percent)) != 0
+	return C.changeOutput(lookup[s.Output], active, C.int(percent), C.int(mute)) != 0
 }

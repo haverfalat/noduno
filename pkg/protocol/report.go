@@ -81,6 +81,8 @@ type Output struct {
 	ID, Name            string
 	Default, Adjustable bool
 	Volume              *int
+	Muted               bool `json:",omitempty"`
+	Mutable             bool `json:",omitempty"`
 	Loopback            bool `json:",omitempty"`
 }
 
@@ -97,6 +99,7 @@ type AudioSetting struct {
 	Input   string
 	Default bool
 	Volume  *int
+	Muted   *bool `json:",omitempty"`
 }
 
 func (s AudioSetting) ValidFor(audio AudioState) bool {
@@ -111,12 +114,18 @@ func (s AudioSetting) ValidFor(audio AudioState) bool {
 		}
 		return false
 	}
-	if s.Output == "" || (s.Volume == nil && !s.Default) {
+	if s.Output == "" || (s.Volume == nil && s.Muted == nil && !s.Default) {
 		return false
 	}
 	for _, o := range audio.Outputs {
 		if o.ID == s.Output {
-			return s.Volume == nil || (o.Adjustable && o.Volume != nil && *s.Volume >= 0 && *s.Volume <= 100)
+			if s.Volume != nil && (!o.Adjustable || o.Volume == nil || *s.Volume < 0 || *s.Volume > 100) {
+				return false
+			}
+			if s.Muted != nil && !o.Mutable {
+				return false
+			}
+			return true
 		}
 	}
 	return false
