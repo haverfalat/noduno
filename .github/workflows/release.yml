@@ -214,7 +214,7 @@ jobs:
       - name: Cache ccache (admin-windows)
         uses: actions/cache@v4
         with:
-          path: ~/.cache/ccache
+          path: ${{ runner.temp }}/ccache
           key: ccache-admin-win-${{ hashFiles('go.sum') }}
           restore-keys: |
             ccache-admin-win-
@@ -227,10 +227,10 @@ jobs:
       - name: Build Windows Admin Console
         env:
           VER: ${{ needs.prepare.outputs.version }}
-          CCACHE_DIR: ~/.cache/ccache
+          CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
           set -eu
-          mkdir -p dist
+          mkdir -p dist "$CCACHE_DIR"
           CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="ccache x86_64-w64-mingw32-gcc" go build -trimpath -ldflags "-H windowsgui -s -w -X noduno/pkg/buildinfo.Version=$VER" -o dist/admin-windows-amd64.exe ./cmd/admin
       - uses: actions/upload-artifact@v4
         with:
