@@ -16,6 +16,13 @@ type Report struct {
 	LockState                            *DeviceLockState     `json:",omitempty"`
 	DemoActive                           bool                 `json:"demo_active,omitempty"`
 	DemoMode                             string               `json:"demo_mode,omitempty"`
+	VM                                   *VMInfo              `json:"vm,omitempty"`
+}
+
+type VMInfo struct {
+	Detected bool     `json:"detected"`
+	Vendor   string   `json:"vendor,omitempty"`
+	Signals  []string `json:"signals,omitempty"`
 }
 
 type UserSessionInfo struct {

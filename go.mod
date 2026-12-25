@@ -19,6 +19,7 @@ require (
 	github.com/kardianos/service v1.2.4
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018
 	github.com/klauspost/compress v1.20.3
+	github.com/klauspost/cpuid/v2 v2.4.2
 	github.com/moutend/go-wca v0.3.0
 	github.com/ncruces/zenity v0.10.15
 	github.com/robfig/cron/v3 v3.0.1

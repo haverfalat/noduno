@@ -15,6 +15,7 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
+	"noduno/internal/agent/collector"
 	"noduno/pkg/client"
 	"noduno/pkg/core/capabilities"
 	"noduno/pkg/protocol"
@@ -46,6 +47,14 @@ func inventory() protocol.Report {
 		r.Processor = cpus[0].ModelName
 	}
 	r.Cores, _ = cpu.Counts(false)
+	safeProbe("detectVM", func() {
+		vm := collector.DetectVM()
+		r.VM = &protocol.VMInfo{
+			Detected: vm.IsVM,
+			Vendor:   vm.Vendor,
+			Signals:  vm.Signals,
+		}
+	})
 	safeProbe("platformInfo", func() { platformInfo(&r) })
 	safeProbe("refreshUsage", func() { refreshUsage(&r) })
 	return r
