@@ -231,7 +231,6 @@ import "C"
 
 import (
 	"fmt"
-	"image"
 	"os/exec"
 	"time"
 	"unsafe"
