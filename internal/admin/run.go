@@ -16,6 +16,7 @@ import (
 
 	"noduno/internal/admin/ui"
 	"noduno/pkg/client"
+	"noduno/pkg/deployment"
 	"noduno/pkg/protocol"
 )
 
@@ -87,7 +88,13 @@ func login(w fyne.Window) {
 	origin := browserServer()
 	server.SetText(origin)
 	if origin == "" {
-		server.SetText(prefs.StringWithFallback("server", ""))
+		defaultServer := ""
+		if exe, err := os.Executable(); err == nil {
+			if emb, ok := deployment.ReadEmbeddedConfig(exe); ok && emb.Server != "" {
+				defaultServer = emb.Server
+			}
+		}
+		server.SetText(prefs.StringWithFallback("server", defaultServer))
 	}
 	submit := widget.NewButton("Sign in", nil)
 	submit.Importance = widget.HighImportance

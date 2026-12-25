@@ -25,6 +25,8 @@
    - `internal/admin` must not import `internal/api`, `internal/agent`, or `gorm`.
 4. **Security & audit:** Enforce IAM checks server-side on every endpoint, audit meaningful operations via `s.RecordEvent(...)`, never log secrets/tokens/private payloads, and never read `fiber.Ctx` inside a hijacked FastHTTP WebSocket callback.
 5. **Fyne thread safety:** Run all UI mutations from background goroutines inside `fyne.Do(...)` or `viewScope.Update(...)`.
+6. **Keep code small & idiomatic:** Split large files (350+ lines) into focused units, keep all tests under `tests/`, keep comments minimal (build tags, embeds, CGO preambles, non-obvious invariants), avoid em/en dashes, and format with `gofmt -s`.
+7. **Low-profile agent & installers:** Avoid frequent disk writes and leftover temp files (prune old OTA binaries). Stamp server/enrollment config via `deployment.WriteEmbeddedConfig` on installer downloads while keeping `/admin/release/` raw for SHA-256 self-update checks.
 
 ## Commands
 

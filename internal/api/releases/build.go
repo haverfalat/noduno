@@ -35,9 +35,26 @@ func ServerVersion() string {
 
 func ServerURL() string {
 	if v := os.Getenv("NODUNO_URL"); v != "" {
-		return v
+		return strings.TrimRight(v, "/")
 	}
 	return "http://127.0.0.1:8787"
+}
+
+func requestServerURL(c fiber.Ctx) string {
+	if v := strings.TrimSpace(os.Getenv("NODUNO_URL")); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	if host := strings.TrimSpace(c.Host()); host != "" {
+		scheme := strings.ToLower(strings.TrimSpace(c.Get("X-Forwarded-Proto")))
+		if scheme == "" {
+			scheme = c.Protocol()
+		}
+		if scheme == "" {
+			scheme = "https"
+		}
+		return scheme + "://" + host
+	}
+	return ServerURL()
 }
 
 func (s *Handler) groupSecret(name string) (string, error) {
@@ -72,7 +89,7 @@ func buildAgent(server, secret, version, goos, goarch string) (string, error) {
 		ext = ".exe"
 	}
 	out := filepath.Join(os.TempDir(), "noduno-agent-"+protocol.NewID()+ext)
-	ld := fmt.Sprintf("-X main.cfgServer=%s -X main.cfgToken=%s -X main.cfgVersion=%s", server, secret, version)
+	ld := fmt.Sprintf("-X noduno/pkg/buildinfo.Version=%s", version)
 	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ld, "-o", out, "./cmd/agent")
 	if cmd.Dir = os.Getenv("NODUNO_SOURCE"); cmd.Dir == "" {
 		cmd.Dir = "."
@@ -83,6 +100,15 @@ func buildAgent(server, secret, version, goos, goarch string) (string, error) {
 	}
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build failed: %w: %s", err, b)
+	}
+	stamped := filepath.Join(os.TempDir(), "noduno-agent-cfg-"+protocol.NewID()+ext)
+	if err := deployment.WriteEmbeddedConfig(out, stamped, deployment.EmbeddedConfig{
+		Server:  server,
+		Token:   secret,
+		Version: version,
+	}); err == nil {
+		_ = os.Remove(out)
+		out = stamped
 	}
 	buildCache[key] = out
 	return out, nil
@@ -112,7 +138,8 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		baseAPK := filepath.Join(releaseRoot(), release.SHA256)
 		servePath := baseAPK
 
-		key := "apk|" + ServerURL() + "|" + secret + "|" + release.SHA256
+		srvURL := requestServerURL(c)
+		key := "apk|" + srvURL + "|" + secret + "|" + release.SHA256
 		buildMu.Lock()
 		cached := buildCache[key]
 		buildMu.Unlock()
@@ -124,7 +151,7 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		if servePath == baseAPK {
 			out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+".apk")
 			if err := deployment.WriteAPKEmbeddedConfig(baseAPK, out, deployment.EmbeddedConfig{
-				Server:  ServerURL(),
+				Server:  srvURL,
 				Token:   secret,
 				Version: release.Version,
 			}); err == nil {
@@ -143,13 +170,14 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		return err
 	}
 
+	srvURL := requestServerURL(c)
 	var path string
 	manifestPath := filepath.Join(releaseRoot(), goos+"-"+goarch+".json")
 	var rel deployment.Release
 	if err := deployment.Read(manifestPath, &rel); err == nil && rel.SHA256 != "" {
 		baseBin := filepath.Join(releaseRoot(), rel.SHA256)
 		if st, serr := os.Stat(baseBin); serr == nil && st.Size() > 0 {
-			key := "trailer|" + ServerURL() + "|" + secret + "|" + rel.SHA256 + "|" + goos + "|" + goarch
+			key := "trailer|" + srvURL + "|" + secret + "|" + rel.SHA256 + "|" + goos + "|" + goarch
 			buildMu.Lock()
 			cached := buildCache[key]
 			buildMu.Unlock()
@@ -165,7 +193,7 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 				}
 				out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+ext)
 				if err := deployment.WriteEmbeddedConfig(baseBin, out, deployment.EmbeddedConfig{
-					Server:  ServerURL(),
+					Server:  srvURL,
 					Token:   secret,
 					Version: rel.Version,
 				}); err == nil {
@@ -178,7 +206,7 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		}
 	}
 	if path == "" {
-		path, err = buildAgent(ServerURL(), secret, ServerVersion(), goos, goarch)
+		path, err = buildAgent(srvURL, secret, ServerVersion(), goos, goarch)
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, err.Error())
 		}

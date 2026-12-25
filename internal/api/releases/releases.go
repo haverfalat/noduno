@@ -169,13 +169,45 @@ func (s *Handler) adminReleaseBinary(c fiber.Ctx) error {
 	if _, err := hex.DecodeString(hash); err != nil {
 		return fiber.ErrBadRequest
 	}
+	baseBin := filepath.Join(releaseRoot(), hash)
+	servePath := baseBin
+	if strings.HasPrefix(c.Path(), "/admin/installer/") {
+		srvURL := requestServerURL(c)
+		if srvURL != "" {
+			key := "admin-trailer|" + srvURL + "|" + hash + "|" + goos + "|" + goarch
+			buildMu.Lock()
+			cached := buildCache[key]
+			buildMu.Unlock()
+			if cached != "" {
+				if _, err := os.Stat(cached); err == nil {
+					servePath = cached
+				}
+			}
+			if servePath == baseBin {
+				ext := ""
+				if goos == "windows" {
+					ext = ".exe"
+				}
+				out := filepath.Join(os.TempDir(), "noduno-admin-inst-"+protocol.NewID()+ext)
+				if err := deployment.WriteEmbeddedConfig(baseBin, out, deployment.EmbeddedConfig{
+					Server:  srvURL,
+					Version: release.Version,
+				}); err == nil {
+					buildMu.Lock()
+					buildCache[key] = out
+					buildMu.Unlock()
+					servePath = out
+				}
+			}
+		}
+	}
 	filename := "noduno-admin-" + goos + "-" + goarch
 	if goos == "windows" {
 		filename += ".exe"
 	}
 	c.Set("Content-Type", "application/octet-stream")
 	c.Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	return c.SendFile(filepath.Join(releaseRoot(), hash))
+	return c.SendFile(servePath)
 }
 
 func (s *Handler) listReleases(c fiber.Ctx) error {

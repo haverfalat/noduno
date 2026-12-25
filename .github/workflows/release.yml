@@ -6,8 +6,18 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      bump:
+        description: 'Version bump (ignored if version is set)'
+        required: false
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - none
       version:
-        description: 'Release version (leave empty to use VERSION file)'
+        description: 'Explicit version override (e.g. 1.2.0)'
         required: false
         default: ''
 
@@ -15,10 +25,65 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve and bump version
+        id: ver
+        run: |
+          set -eu
+          CUR="$(tr -d '[:space:]' < VERSION)"
+          INPUT_VER="${{ github.event.inputs.version }}"
+          BUMP="${{ github.event.inputs.bump }}"
+
+          if [ -n "$INPUT_VER" ]; then
+            VER="${INPUT_VER#v}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+          elif [ -n "$BUMP" ] && [ "$BUMP" != "none" ]; then
+            IFS='.' read -r MAJ MIN PAT <<< "$CUR"
+            case "$BUMP" in
+              major) MAJ=$((MAJ + 1)); MIN=0; PAT=0 ;;
+              minor) MIN=$((MIN + 1)); PAT=0 ;;
+              patch) PAT=$((PAT + 1)) ;;
+            esac
+            VER="${MAJ}.${MIN}.${PAT}"
+          else
+            VER="$CUR"
+          fi
+
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$VER" != "$CUR" ]; then
+            printf '%s\n' "$VER" > VERSION
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add VERSION
+            git commit -m "chore: release ${TAG}"
+            git tag "$TAG"
+            git push origin "HEAD:${GITHUB_REF_NAME}" --tags
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
   test:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -33,17 +98,20 @@ jobs:
         with:
           path: ~/.cache/go-build
           key: go-build-test-${{ runner.os }}-${{ hashFiles('go.sum') }}
-      - name: Install Linux GUI headers for cmd/admin tests
+      - name: Install Linux GUI headers
         run: |
           sudo apt-get -o Acquire::Languages=none update -qq
           sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
-      - name: Run Go unit & architecture tests
+      - name: Run tests
         run: go test -count=1 ./tests/...
 
   build-pure-go:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -58,20 +126,11 @@ jobs:
         with:
           path: ~/.cache/go-build
           key: go-build-pure-${{ runner.os }}-${{ hashFiles('go.sum') }}
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Build pure-Go API and Agent binaries (no apt-get)
+      - name: Build pure-Go API and Agent binaries
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/api-linux-amd64 ./cmd/api
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
@@ -83,9 +142,12 @@ jobs:
           path: dist/
 
   build-admin-linux:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -104,20 +166,11 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Languages=none update -qq
           sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build Linux Admin Console
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/admin-linux-amd64 ./cmd/admin
       - uses: actions/upload-artifact@v4
@@ -126,9 +179,12 @@ jobs:
           path: dist/
 
   build-admin-windows:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -149,20 +205,11 @@ jobs:
             sudo apt-get -o Acquire::Languages=none update -qq
             sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64
           fi
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build Windows Admin Console
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -s -w -X noduno/pkg/buildinfo.Version=$VER" -o dist/admin-windows-amd64.exe ./cmd/admin
       - uses: actions/upload-artifact@v4
@@ -171,9 +218,12 @@ jobs:
           path: dist/
 
   build-web:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -188,19 +238,9 @@ jobs:
         with:
           path: ~/.cache/go-build
           key: go-build-web-${{ hashFiles('go.sum') }}
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build /web WASM bundle
         env:
-          ADMIN_VERSION: ${{ steps.ver.outputs.version }}
+          ADMIN_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
           mkdir -p dist
@@ -212,9 +252,12 @@ jobs:
           path: dist/
 
   build-android:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -223,20 +266,11 @@ jobs:
         with:
           gradle-version: '8.10.2'
           cache-read-only: false
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build Android APK
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           if [ -x android-agent/gradlew ]; then
             (cd android-agent && ./gradlew assembleDebug --no-daemon -PnodunoVersion="$VER")
@@ -250,9 +284,12 @@ jobs:
           path: dist/
 
   build-macos:
+    needs: prepare
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -267,20 +304,11 @@ jobs:
         with:
           path: ~/.cache/go-build
           key: go-build-macos-${{ hashFiles('go.sum') }}
-      - name: Resolve version
-        id: ver
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
-          fi
       - name: Build macOS Agent and Admin
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          VER="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
           CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER -extldflags '-Wl,-sectcreate,__TEXT,__info_plist,$PWD/cmd/admin/Info.plist'" -o dist/admin-darwin-arm64 ./cmd/admin
@@ -290,27 +318,22 @@ jobs:
           path: dist/
 
   publish:
-    needs: [test, build-pure-go, build-admin-linux, build-admin-windows, build-web, build-android, build-macos]
+    needs: [prepare, test, build-pure-go, build-admin-linux, build-admin-windows, build-web, build-android, build-macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Assemble release directory and noduno-manifest.json
-        id: rel
+        env:
+          VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
           mkdir -p release
           cp artifacts/*/* release/
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            VER="${{ github.event.inputs.version }}"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            VER="${GITHUB_REF_NAME#v}"
-          else
-            VER="$(cat VERSION 2>/dev/null || echo 1.0.5)"
-          fi
-          VER="${VER#v}"
-          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
           python3 - "$VER" <<'PY'
           import hashlib, json, os, sys
           ver = sys.argv[1]
@@ -347,8 +370,7 @@ jobs:
         id: latest_check
         run: |
           set -eu
-          CUR_TAG="${{ steps.rel.outputs.tag }}"
-          # Only mark Latest if no higher semver tag exists on the remote.
+          CUR_TAG="${{ needs.prepare.outputs.tag }}"
           HIGHEST=$(git ls-remote --tags origin 'refs/tags/v*' 2>/dev/null | awk '{print $2}' | sed 's|refs/tags/||; s|\^{}||' | sort -uV | tail -n 1 || true)
           if [ -z "$HIGHEST" ] || [ "$CUR_TAG" = "$HIGHEST" ]; then
             echo "make_latest=true" >> "$GITHUB_OUTPUT"
@@ -364,7 +386,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.rel.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
           make_latest: ${{ steps.latest_check.outputs.make_latest }}
           generate_release_notes: true
           files: release/*
