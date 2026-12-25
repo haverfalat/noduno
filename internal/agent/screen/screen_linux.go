@@ -12,11 +12,23 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/kbinani/screenshot"
 	xdraw "golang.org/x/image/draw"
 	"noduno/internal/agent/ipc"
 	"noduno/pkg/protocol"
+)
+
+var (
+	linuxEnvOnce     sync.Once
+	linuxDispMu      sync.Mutex
+	linuxDispCache   []linuxDisplay
+	linuxDispCacheAt time.Time
+	linuxCapMu       sync.Mutex
+	linuxCapBufs     [2]*image.RGBA
+	linuxCapSlot     int
 )
 
 func linuxGUIEnv() []string {
@@ -183,8 +195,33 @@ func queryLinuxDisplays() []linuxDisplay {
 
 func screenInputTrusted() bool { return true }
 
+func ensureLinuxGUIEnv() {
+	linuxEnvOnce.Do(applyLinuxGUIEnv)
+}
+
+func queryLinuxDisplaysCached() []linuxDisplay {
+	linuxDispMu.Lock()
+	if len(linuxDispCache) > 0 && time.Since(linuxDispCacheAt) < 2*time.Second {
+		cached := linuxDispCache
+		linuxDispMu.Unlock()
+		return cached
+	}
+	linuxDispMu.Unlock()
+
+	list := queryLinuxDisplays()
+	linuxDispMu.Lock()
+	linuxDispCache = list
+	linuxDispCacheAt = time.Now()
+	linuxDispMu.Unlock()
+	return list
+}
+
 func ListDisplays() []protocol.Display {
 	raw := queryLinuxDisplays()
+	linuxDispMu.Lock()
+	linuxDispCache = raw
+	linuxDispCacheAt = time.Now()
+	linuxDispMu.Unlock()
 	out := make([]protocol.Display, 0, len(raw))
 	for _, d := range raw {
 		out = append(out, protocol.Display{ID: d.id, Name: d.name, Width: d.w, Height: d.h, X: d.x, Y: d.y, Primary: d.primary})
@@ -193,13 +230,25 @@ func ListDisplays() []protocol.Display {
 }
 
 func linuxDisplayByID(id int) linuxDisplay {
-	raw := queryLinuxDisplays()
+	raw := queryLinuxDisplaysCached()
 	for _, d := range raw {
 		if d.id == id || (id == 0 && d.primary) {
 			return d
 		}
 	}
 	return raw[0]
+}
+
+func nextLinuxCapRGBA(w, h int) *image.RGBA {
+	linuxCapMu.Lock()
+	defer linuxCapMu.Unlock()
+	linuxCapSlot ^= 1
+	img := linuxCapBufs[linuxCapSlot]
+	if img == nil || img.Rect.Dx() != w || img.Rect.Dy() != h {
+		img = image.NewRGBA(image.Rect(0, 0, w, h))
+		linuxCapBufs[linuxCapSlot] = img
+	}
+	return img
 }
 
 func scaleLinuxImage(src image.Image, scale float64) image.Image {
@@ -209,13 +258,13 @@ func scaleLinuxImage(src image.Image, scale float64) image.Image {
 	b := src.Bounds()
 	w := max(1, int(float64(b.Dx())*scale))
 	h := max(1, int(float64(b.Dy())*scale))
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, b, xdraw.Src, nil)
+	dst := nextLinuxCapRGBA(w, h)
+	xdraw.NearestNeighbor.Scale(dst, dst.Bounds(), src, b, xdraw.Src, nil)
 	return dst
 }
 
 func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
-	applyLinuxGUIEnv()
+	ensureLinuxGUIEnv()
 	d := linuxDisplayByID(displayID)
 
 	if img, err := screenshot.CaptureRect(image.Rect(d.x, d.y, d.x+d.w, d.y+d.h)); err == nil && img != nil {
@@ -223,7 +272,7 @@ func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 	}
 
 	if _, err := exec.LookPath("grim"); err == nil {
-		out, err := linuxCmd("grim", "-t", "png", "-").Output()
+		out, err := linuxCmd("grim", "-t", "png", "-l", "0", "-").Output()
 		if err == nil && len(out) > 0 {
 			if im, derr := png.Decode(bytes.NewReader(out)); derr == nil {
 				return scaleLinuxImage(im, scale), nil

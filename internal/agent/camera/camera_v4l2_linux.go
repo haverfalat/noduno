@@ -171,7 +171,8 @@ func streamCameraV4L2(deviceID string, reqW, reqH, fps int, quality func() int, 
 	defer ticker.Stop()
 
 	var jpegBuf bytes.Buffer
-	var rgba *image.RGBA
+	var mjpgScratch []byte
+	var ycbcr *image.YCbCr
 	for {
 		select {
 		case <-stop:
@@ -190,19 +191,22 @@ func streamCameraV4L2(deviceID string, reqW, reqH, fps int, quality func() int, 
 			}
 			var payload []byte
 			if isMJPEG {
-				payload = make([]byte, n)
+				if cap(mjpgScratch) < n {
+					mjpgScratch = make([]byte, n)
+				}
+				payload = mjpgScratch[:n]
 				copy(payload, raw[:n])
 			} else if n >= w*h*2 {
-				if rgba == nil || rgba.Bounds().Dx() != w || rgba.Bounds().Dy() != h {
-					rgba = image.NewRGBA(image.Rect(0, 0, w, h))
+				if ycbcr == nil || ycbcr.Rect.Dx() != w || ycbcr.Rect.Dy() != h {
+					ycbcr = image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio422)
 				}
-				yuyvToRGBA(raw[:w*h*2], w, h, rgba)
+				yuyvToYCbCr422(raw[:w*h*2], w, h, ycbcr)
 				jpegBuf.Reset()
 				q := quality()
 				if q < 10 || q > 95 {
 					q = 75
 				}
-				if err := jpeg.Encode(&jpegBuf, rgba, &jpeg.Options{Quality: q}); err == nil {
+				if err := jpeg.Encode(&jpegBuf, ycbcr, &jpeg.Options{Quality: q}); err == nil {
 					payload = jpegBuf.Bytes()
 				}
 			}
@@ -214,38 +218,19 @@ func streamCameraV4L2(deviceID string, reqW, reqH, fps int, quality func() int, 
 	}
 }
 
-func yuyvToRGBA(src []byte, w, h int, dst *image.RGBA) {
-	pix := dst.Pix
-	di := 0
-	for si := 0; si+3 < len(src) && di+7 < len(pix); si += 4 {
-		y0 := int(src[si])
-		u := int(src[si+1]) - 128
-		y1 := int(src[si+2])
-		v := int(src[si+3]) - 128
-
-		rOff := (359 * v) >> 8
-		gOff := (-88*u - 183*v) >> 8
-		bOff := (454 * u) >> 8
-
-		pix[di] = clampU8(y0 + rOff)
-		pix[di+1] = clampU8(y0 + gOff)
-		pix[di+2] = clampU8(y0 + bOff)
-		pix[di+3] = 255
-
-		pix[di+4] = clampU8(y1 + rOff)
-		pix[di+5] = clampU8(y1 + gOff)
-		pix[di+6] = clampU8(y1 + bOff)
-		pix[di+7] = 255
-		di += 8
+func yuyvToYCbCr422(src []byte, w, h int, dst *image.YCbCr) {
+	yDst, cbDst, crDst := dst.Y, dst.Cb, dst.Cr
+	si := 0
+	for y := 0; y < h; y++ {
+		yi := y * dst.YStride
+		ci := y * dst.CStride
+		for x := 0; x+1 < w && si+3 < len(src); x += 2 {
+			yDst[yi+x] = src[si]
+			cbDst[ci] = src[si+1]
+			yDst[yi+x+1] = src[si+2]
+			crDst[ci] = src[si+3]
+			ci++
+			si += 4
+		}
 	}
-}
-
-func clampU8(v int) uint8 {
-	if v < 0 {
-		return 0
-	}
-	if v > 255 {
-		return 255
-	}
-	return uint8(v)
 }

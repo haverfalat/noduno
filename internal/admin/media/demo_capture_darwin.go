@@ -201,7 +201,7 @@ static int nodunoCaptureAdminSourceJPEG(int isWindow, uint32_t targetID, int qua
 		CGContextRef ctx = CGBitmapContextCreate(NULL, nw, nh, 8, nw * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
 		CGColorSpaceRelease(cs);
 		if (ctx) {
-			CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+			CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
 			CGContextDrawImage(ctx, CGRectMake(0, 0, nw, nh), img);
 			CGImageRef scaled = CGBitmapContextCreateImage(ctx);
 			CGContextRelease(ctx);

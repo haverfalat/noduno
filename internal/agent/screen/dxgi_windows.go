@@ -114,7 +114,8 @@ type dxgiCapturer struct {
 	staging    uintptr
 	srcW, srcH int
 	hasFrame   bool
-	lastScaled *image.RGBA
+	scaledBufs [2]*image.RGBA
+	scaledSlot int
 	lastScaleW int
 	lastScaleH int
 }
@@ -142,7 +143,8 @@ func (d *dxgiCapturer) resetLocked() {
 	comRelease(&d.dev)
 	d.srcW, d.srcH = 0, 0
 	d.hasFrame = false
-	d.lastScaled = nil
+	d.scaledBufs = [2]*image.RGBA{}
+	d.scaledSlot = 0
 }
 
 func (d *dxgiCapturer) initForRectLocked(target winRect) error {
@@ -259,8 +261,8 @@ func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
 			if d.hasFrame && d.staging != 0 {
 				dstW := max(1, int(float64(d.srcW)*scale))
 				dstH := max(1, int(float64(d.srcH)*scale))
-				if d.lastScaled != nil && d.lastScaleW == dstW && d.lastScaleH == dstH {
-					return d.lastScaled, nil
+				if cur := d.scaledBufs[d.scaledSlot]; cur != nil && d.lastScaleW == dstW && d.lastScaleH == dstH {
+					return cur, nil
 				}
 				return d.mapStagingLocked(scale)
 			}
@@ -276,8 +278,8 @@ func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
 			syscall.SyscallN(comVtbl(d.dupl, 14), d.dupl)
 			dstW := max(1, int(float64(d.srcW)*scale))
 			dstH := max(1, int(float64(d.srcH)*scale))
-			if d.lastScaled != nil && d.lastScaleW == dstW && d.lastScaleH == dstH {
-				return d.lastScaled, nil
+			if cur := d.scaledBufs[d.scaledSlot]; cur != nil && d.lastScaleW == dstW && d.lastScaleH == dstH {
+				return cur, nil
 			}
 			return d.mapStagingLocked(scale)
 		}

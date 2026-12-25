@@ -4,6 +4,7 @@ package screen
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"noduno/internal/agent/ipc"
+	"noduno/pkg/media/codec"
 	"noduno/pkg/protocol"
 )
 
@@ -110,11 +112,10 @@ var (
 	winCapMu   sync.Mutex
 	winCapBufs [2]*image.RGBA
 	winCapSlot int
+	winCapRaw  []byte
 )
 
-func nextWinCapRGBA(w, h int) *image.RGBA {
-	winCapMu.Lock()
-	defer winCapMu.Unlock()
+func nextWinCapRGBAUnlocked(w, h int) *image.RGBA {
 	winCapSlot ^= 1
 	img := winCapBufs[winCapSlot]
 	if img == nil || img.Rect.Dx() != w || img.Rect.Dy() != h {
@@ -122,6 +123,35 @@ func nextWinCapRGBA(w, h int) *image.RGBA {
 		winCapBufs[winCapSlot] = img
 	}
 	return img
+}
+
+func scaleBGRAToRGBAUnlocked(src []byte, srcPitch, srcW, srcH, dstW, dstH int) *image.RGBA {
+	img := nextWinCapRGBAUnlocked(dstW, dstH)
+	scaleBGRAToRGBAInto(img, src, srcPitch, srcW, srcH, dstW, dstH)
+	return img
+}
+
+func scaleBGRAToRGBAInto(img *image.RGBA, src []byte, srcPitch, srcW, srcH, dstW, dstH int) {
+	if dstW == srcW && dstH == srcH {
+		codec.SwapRBAlpha255(img.Pix, img.Stride, src, 0, srcPitch, dstW, dstH)
+		return
+	}
+	stepX := (srcW << 16) / dstW
+	stepY := (srcH << 16) / dstH
+	rowBytes := dstW * 4
+	for y := 0; y < dstH; y++ {
+		sy := (y * stepY) >> 16
+		sRow := src[sy*srcPitch : sy*srcPitch+srcW*4]
+		dRow := img.Pix[y*img.Stride : y*img.Stride+rowBytes]
+		fx := 0
+		for di := 0; di < rowBytes; di += 4 {
+			si := (fx >> 16) * 4
+			v := binary.LittleEndian.Uint32(sRow[si:])
+			rb := ((v & 0x000000FF) << 16) | ((v & 0x00FF0000) >> 16)
+			binary.LittleEndian.PutUint32(dRow[di:], (v&0x0000FF00)|rb|0xFF000000)
+			fx += stepX
+		}
+	}
 }
 
 func screenInputTrusted() bool { return true }
@@ -256,10 +286,19 @@ func CaptureDisplayDirect(displayID int, scale float64) (image.Image, error) {
 	bi.Planes = 1
 	bi.BitCount = 32
 
-	rawBGRA := make([]byte, srcW*srcH*4)
-	if rows, _, _ := procGetDIBits.Call(hdcScreen, hbm, 0, uintptr(srcH), uintptr(unsafe.Pointer(&rawBGRA[0])), uintptr(unsafe.Pointer(&bi)), 0); rows != uintptr(srcH) {
+	need := srcW * srcH * 4
+	winCapMu.Lock()
+	if cap(winCapRaw) < need {
+		winCapRaw = make([]byte, need)
+	}
+	rawBGRA := winCapRaw[:need]
+	rows, _, _ := procGetDIBits.Call(hdcScreen, hbm, 0, uintptr(srcH), uintptr(unsafe.Pointer(&rawBGRA[0])), uintptr(unsafe.Pointer(&bi)), 0)
+	if rows != uintptr(srcH) {
+		winCapMu.Unlock()
 		return nil, fmt.Errorf("GetDIBits returned %d of %d rows", rows, srcH)
 	}
 	dstW, dstH := max(1, int(float64(srcW)*scale)), max(1, int(float64(srcH)*scale))
-	return scaleBGRAToRGBA(rawBGRA, srcW*4, srcW, srcH, dstW, dstH), nil
+	img := scaleBGRAToRGBAUnlocked(rawBGRA, srcW*4, srcW, srcH, dstW, dstH)
+	winCapMu.Unlock()
+	return img, nil
 }

@@ -1,8 +1,10 @@
 package realtime
 
 import (
+	"bufio"
 	"io"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/fasthttp/websocket"
@@ -13,6 +15,12 @@ const (
 	maxBufferedRelayPayload = 256 << 10
 	relayBatchSize          = 64 << 10
 )
+
+var relayWriterPool = sync.Pool{
+	New: func() any {
+		return bufio.NewWriterSize(nil, relayBatchSize)
+	},
+}
 
 func RelayChunk(dst, src *websocket.Conn, session string, scratch *[]byte) (int, []byte, bool, error) {
 	kind, r, err := src.NextReader()
@@ -70,14 +78,23 @@ func relayBinary(dst *websocket.Conn, kind int, src io.Reader, header []byte, si
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write(header); err != nil {
+	bw := relayWriterPool.Get().(*bufio.Writer)
+	bw.Reset(w)
+	defer func() {
+		bw.Reset(nil)
+		relayWriterPool.Put(bw)
+	}()
+	if _, err := bw.Write(header); err != nil {
 		return err
 	}
 	*scratch = slices.Grow((*scratch)[:0], relayBatchSize)
-	if _, err := io.CopyBuffer(w, io.LimitReader(src, int64(size)), (*scratch)[:relayBatchSize]); err != nil {
+	if _, err := io.CopyBuffer(bw, io.LimitReader(src, int64(size)), (*scratch)[:relayBatchSize]); err != nil {
 		return err
 	}
 	if err := requireEOF(src); err != nil {
+		return err
+	}
+	if err := bw.Flush(); err != nil {
 		return err
 	}
 	return w.Close()

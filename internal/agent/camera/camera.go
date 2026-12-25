@@ -3,27 +3,14 @@ package camera
 import (
 	"bytes"
 	"fmt"
-	"image"
-	"image/jpeg"
 	agentflow "noduno/internal/agent/flow"
 	"sync"
 	"time"
 
 	"noduno/pkg/client"
+	"noduno/pkg/media/codec"
 	"noduno/pkg/protocol"
 )
-
-func bgraToRGBA(w, h int, bgra []byte) *image.RGBA {
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	n := min(len(bgra), len(img.Pix))
-	for i := 0; i+3 < n; i += 4 {
-		img.Pix[i] = bgra[i+2]
-		img.Pix[i+1] = bgra[i+1]
-		img.Pix[i+2] = bgra[i]
-		img.Pix[i+3] = 255
-	}
-	return img
-}
 
 func Serve(conn *client.Stream) {
 	var writeMu sync.Mutex
@@ -119,9 +106,8 @@ func Serve(conn *client.Stream) {
 					}
 					payload := data
 					if !isJPEG {
-						img := bgraToRGBA(w, h, data)
 						buf.Reset()
-						if jpeg.Encode(&buf, img, &jpeg.Options{Quality: max(min(quality, 35), quality-flow.Level*8)}) != nil {
+						if codec.EncodeBGRAJPEG(&buf, data, w*4, w, h, max(min(quality, 35), quality-flow.Level*8)) != nil {
 							return false
 						}
 						payload = buf.Bytes()

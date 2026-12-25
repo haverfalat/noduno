@@ -4,10 +4,19 @@ package lock
 
 import (
 	"bytes"
-	"image"
 	"image/jpeg"
 	"unsafe"
+
+	"noduno/pkg/media/codec"
 )
+
+var (
+	pDemoGetStockObject = lockG32.NewProc("GetStockObject")
+	demoDecodeBufs      [2][]byte
+	demoDecodeSlot      int
+)
+
+const stockBlackBrush = 4
 
 func paintDemoFrame(hwnd, hdc uintptr) {
 	var rc winRECT
@@ -44,8 +53,8 @@ func paintDemoFrame(hwnd, hdc uintptr) {
 		oldBmp, _, _ := pSelectObject.Call(bb.dc, bb.bmp)
 		drawTarget := bb.dc
 
-		blackBrush, _, _ := pCreateSolidBrush.Call(0x00000000)
-		if fw > 0 && fh > 0 && len(pix) > 0 {
+		blackBrush, _, _ := pDemoGetStockObject.Call(stockBlackBrush)
+		if fw > 0 && fh > 0 && len(pix) >= fw*fh*4 {
 			dstW := cw
 			dstH := (cw * int32(fh)) / int32(fw)
 			if dstH > ch {
@@ -89,7 +98,6 @@ func paintDemoFrame(hwnd, hdc uintptr) {
 		} else {
 			pFillRect.Call(drawTarget, uintptr(unsafe.Pointer(&rc)), blackBrush)
 		}
-		pDeleteObject.Call(blackBrush)
 
 		pDemoBitBlt.Call(hdc, 0, 0, uintptr(cw), uintptr(ch), bb.dc, 0, 0, srcCopy)
 		pSelectObject.Call(bb.dc, oldBmp)
@@ -98,78 +106,19 @@ func paintDemoFrame(hwnd, hdc uintptr) {
 }
 
 func decodeAndPaintDemoFrame(jpegBytes []byte) {
-	img, err := jpeg.Decode(bytes.NewReader(jpegBytes))
-	if err != nil {
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(jpegBytes))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return
 	}
-	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	bgra := make([]byte, w*h*4)
-	switch src := img.(type) {
-	case *image.YCbCr:
-		yBase := src.Y
-		cbBase := src.Cb
-		crBase := src.Cr
-		yStride := src.YStride
-		cStride := src.CStride
-		sr := src.SubsampleRatio
-		di := 0
-		for y := 0; y < h; y++ {
-			yi := (y + b.Min.Y - src.Rect.Min.Y) * yStride
-			cy := y + b.Min.Y - src.Rect.Min.Y
-			switch sr {
-			case image.YCbCrSubsampleRatio420, image.YCbCrSubsampleRatio440:
-				cy /= 2
-			}
-			ciRow := cy * cStride
-			for x := 0; x < w; x++ {
-				cx := x + b.Min.X - src.Rect.Min.X
-				yy := int32(yBase[yi+cx]) * 0x10101
-				switch sr {
-				case image.YCbCrSubsampleRatio420, image.YCbCrSubsampleRatio422:
-					cx /= 2
-				case image.YCbCrSubsampleRatio411, image.YCbCrSubsampleRatio410:
-					cx /= 4
-				}
-				cb := int32(cbBase[ciRow+cx]) - 128
-				cr := int32(crBase[ciRow+cx]) - 128
-				r := (yy + 91881*cr) >> 16
-				g := (yy - 22554*cb - 46802*cr) >> 16
-				bl := (yy + 116130*cb) >> 16
-				if r < 0 {
-					r = 0
-				} else if r > 255 {
-					r = 255
-				}
-				if g < 0 {
-					g = 0
-				} else if g > 255 {
-					g = 255
-				}
-				if bl < 0 {
-					bl = 0
-				} else if bl > 255 {
-					bl = 255
-				}
-				bgra[di+0] = byte(bl)
-				bgra[di+1] = byte(g)
-				bgra[di+2] = byte(r)
-				bgra[di+3] = 255
-				di += 4
-			}
-		}
-	default:
-		i := 0
-		for y := b.Min.Y; y < b.Max.Y; y++ {
-			for x := b.Min.X; x < b.Max.X; x++ {
-				r, g, bl, a := src.At(x, y).RGBA()
-				bgra[i+0] = uint8(bl >> 8)
-				bgra[i+1] = uint8(g >> 8)
-				bgra[i+2] = uint8(r >> 8)
-				bgra[i+3] = uint8(a >> 8)
-				i += 4
-			}
-		}
+	w, h := cfg.Width, cfg.Height
+	need := w * h * 4
+	demoDecodeSlot ^= 1
+	if cap(demoDecodeBufs[demoDecodeSlot]) < need {
+		demoDecodeBufs[demoDecodeSlot] = make([]byte, need)
+	}
+	bgra := demoDecodeBufs[demoDecodeSlot][:need]
+	if err := codec.DecodeJPEGIntoBGRA(jpegBytes, bgra, w*4, w, h); err != nil {
+		return
 	}
 
 	demoMu.Lock()

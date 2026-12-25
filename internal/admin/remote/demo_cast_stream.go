@@ -2,6 +2,7 @@ package remote
 
 import (
 	"fmt"
+	"hash/maphash"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,6 +78,10 @@ func (b *Handler) castToTargets(sess *screenCastSession, targets []protocol.Devi
 
 	var frameCount atomic.Int64
 	consecFail := 0
+	var lastHash uint64
+	var lastLen int
+	var lastSent time.Time
+	hashSeed := maphash.MakeSeed()
 	for {
 		select {
 		case <-ch:
@@ -115,6 +120,14 @@ func (b *Handler) castToTargets(sess *screenCastSession, targets []protocol.Devi
 				continue
 			}
 			consecFail = 0
+			now := time.Now()
+			h := maphash.Bytes(hashSeed, jpegBytes)
+			if len(jpegBytes) == lastLen && h == lastHash && now.Sub(lastSent) < 2*time.Second {
+				continue
+			}
+			lastHash = h
+			lastLen = len(jpegBytes)
+			lastSent = now
 			n := frameCount.Add(1)
 
 			mf := client.MediaFrame{

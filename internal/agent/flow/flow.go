@@ -44,8 +44,8 @@ func (f *Controller) Ready(now time.Time, fps int, negotiated bool) bool {
 		return false
 	}
 	ack := f.Ack.Load()
-	maxInflight := uint64(3)
-	maxBudget := 1 << 20
+	maxInflight := uint64(4)
+	maxBudget := 2 << 20
 	if f.Direct {
 		maxInflight = mediaFlowSlots
 		maxBudget = 16 << 20
@@ -54,7 +54,7 @@ func (f *Controller) Ready(now time.Time, fps int, negotiated bool) bool {
 		if f.Direct {
 			f.budget = 8 << 20
 		} else {
-			f.budget = 96 << 10
+			f.budget = 256 << 10
 		}
 	}
 	if ack > f.measured && ack <= f.Seq {
@@ -62,21 +62,21 @@ func (f *Controller) Ready(now time.Time, fps int, negotiated bool) bool {
 		if stamp := f.sentAt[ack%mediaFlowSlots]; !stamp.IsZero() {
 			delay := now.Sub(stamp)
 			highThresh := 250 * time.Millisecond
-			lowThresh := 90 * time.Millisecond
+			lowThresh := 100 * time.Millisecond
 			if f.Direct {
 				highThresh = 350 * time.Millisecond
 				lowThresh = 180 * time.Millisecond
 			}
 			if delay > highThresh && f.sizes[ack%mediaFlowSlots] > 32<<10 {
 				if f.Direct {
-					f.budget = max(256<<10, f.budget/2)
+					f.budget = max(256<<10, f.budget*3/4)
 					f.Level = min(4, max(f.Level, 1))
 				} else {
-					f.budget = 48 << 10
-					f.Level = max(f.Level, 2)
+					f.budget = max(96<<10, f.budget*3/4)
+					f.Level = min(4, max(f.Level, 1))
 				}
 			} else if delay < lowThresh {
-				step := 64 << 10
+				step := 96 << 10
 				if f.Direct {
 					step = 256 << 10
 				}
@@ -115,6 +115,9 @@ func (f *Controller) Advance(size int) uint64 {
 }
 
 func ChangedArea(prev, cur *image.RGBA) image.Rectangle {
+	if prev == cur {
+		return image.Rectangle{}
+	}
 	r := cur.Bounds()
 	if prev == nil || prev.Bounds() != r || prev.Stride != cur.Stride {
 		return r

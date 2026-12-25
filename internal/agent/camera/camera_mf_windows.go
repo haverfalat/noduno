@@ -4,9 +4,7 @@ package camera
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
-	"image"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -151,7 +149,8 @@ func streamCameraMF(camIdx, reqW, reqH int, quality func() int, stop <-chan stru
 		return fmt.Errorf("unsupported Media Foundation camera output format")
 	}
 
-	var rgbaBuf *image.RGBA
+	var flipBGRA []byte
+	var mjpgScratch []byte
 	var jpegOut bytes.Buffer
 
 	for {
@@ -218,47 +217,38 @@ func streamCameraMF(camIdx, reqW, reqH int, quality func() int, stop <-chan stru
 		raw := unsafe.Slice((*byte)(unsafe.Pointer(pData)), int(curLen))
 		var jpgBytes []byte
 		if isMJPG {
-
 			if len(raw) > 4 && raw[0] == 0xFF && raw[1] == 0xD8 {
-				jpgBytes = make([]byte, len(raw))
+				if cap(mjpgScratch) < len(raw) {
+					mjpgScratch = make([]byte, len(raw))
+				}
+				jpgBytes = mjpgScratch[:len(raw)]
 				copy(jpgBytes, raw)
 			}
 		} else {
 			absStride := absInt(stride)
 			if absStride >= w*4 && len(raw) >= absStride*h {
-				if rgbaBuf == nil || rgbaBuf.Rect.Dx() != w || rgbaBuf.Rect.Dy() != h {
-					rgbaBuf = image.NewRGBA(image.Rect(0, 0, w, h))
-				}
-				rowBytes := w * 4
-				bottomUp := stride < 0
-				for y := 0; y < h; y++ {
-					sy := y
-					if bottomUp {
-						sy = h - 1 - y
+				src := raw
+				srcStride := absStride
+				if stride < 0 {
+					rowBytes := w * 4
+					need := rowBytes * h
+					if cap(flipBGRA) < need {
+						flipBGRA = make([]byte, need)
 					}
-					sRow := raw[sy*absStride : sy*absStride+rowBytes]
-					dRow := rgbaBuf.Pix[y*rgbaBuf.Stride : y*rgbaBuf.Stride+rowBytes]
-					i := 0
-					for ; i+8 <= rowBytes; i += 8 {
-						v := binary.LittleEndian.Uint64(sRow[i:])
-						rb := ((v & 0x000000FF000000FF) << 16) | ((v & 0x00FF000000FF0000) >> 16)
-						binary.LittleEndian.PutUint64(dRow[i:], (v&0xFF00FF00FF00FF00)|rb|0xFF000000FF000000)
+					src = flipBGRA[:need]
+					for y := 0; y < h; y++ {
+						sy := h - 1 - y
+						copy(src[y*rowBytes:(y+1)*rowBytes], raw[sy*absStride:sy*absStride+rowBytes])
 					}
-					for ; i+4 <= rowBytes; i += 4 {
-						dRow[i] = sRow[i+2]
-						dRow[i+1] = sRow[i+1]
-						dRow[i+2] = sRow[i]
-						dRow[i+3] = 255
-					}
+					srcStride = rowBytes
 				}
 				jpegOut.Reset()
 				q := 75
 				if quality != nil {
 					q = max(20, min(95, quality()))
 				}
-				if codec.EncodeJPEG(&jpegOut, rgbaBuf, q) == nil && jpegOut.Len() > 0 {
-					jpgBytes = make([]byte, jpegOut.Len())
-					copy(jpgBytes, jpegOut.Bytes())
+				if codec.EncodeBGRAJPEG(&jpegOut, src, srcStride, w, h, q) == nil && jpegOut.Len() > 0 {
+					jpgBytes = jpegOut.Bytes()
 				}
 			}
 		}

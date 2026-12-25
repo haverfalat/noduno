@@ -4,13 +4,15 @@ package media
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
+
+	"noduno/pkg/media/codec"
 )
 
 var (
@@ -33,6 +35,8 @@ var (
 	pDemoCreateDIBSection = demoWinG32.NewProc("CreateDIBSection")
 	pDemoSelectObject     = demoWinG32.NewProc("SelectObject")
 	pDemoDeleteObject     = demoWinG32.NewProc("DeleteObject")
+	pDemoSetStretchMode   = demoWinG32.NewProc("SetStretchBltMode")
+	pDemoStretchBlt       = demoWinG32.NewProc("StretchBlt")
 	pDemoBitBlt           = demoWinG32.NewProc("BitBlt")
 	pDemoGdiFlush         = demoWinG32.NewProc("GdiFlush")
 )
@@ -51,20 +55,45 @@ type localWinMonitor struct {
 	Primary bool
 }
 
+var demoMonitorEnumCB = syscall.NewCallback(func(hMon uintptr, _ uintptr, _ *demoWinRect, out *[]localWinMonitor) uintptr {
+	var mi demoMonitorInfo
+	mi.CbSize = uint32(unsafe.Sizeof(mi))
+	if r, _, _ := pDemoGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+		*out = append(*out, localWinMonitor{
+			Rect:    mi.RcMonitor,
+			Primary: mi.DwFlags&1 != 0,
+		})
+	}
+	return 1
+})
+
+var demoWindowEnumCB = syscall.NewCallback(func(hwnd uintptr, out *[]CastSource) uintptr {
+	vis, _, _ := pDemoIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	var buf [256]uint16
+	n, _, _ := pDemoGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	if n == 0 {
+		return 1
+	}
+	title := strings.TrimSpace(syscall.UTF16ToString(buf[:n]))
+	if title == "" {
+		return 1
+	}
+	*out = append(*out, CastSource{
+		ID:    fmt.Sprintf("window:%d", hwnd),
+		Label: "Window: " + title,
+	})
+	if len(*out) >= 40 {
+		return 0
+	}
+	return 1
+})
+
 func enumLocalWinMonitors() []localWinMonitor {
 	var mons []localWinMonitor
-	cb := syscall.NewCallback(func(hMon uintptr, _ uintptr, _ *demoWinRect, _ uintptr) uintptr {
-		var mi demoMonitorInfo
-		mi.CbSize = uint32(unsafe.Sizeof(mi))
-		if r, _, _ := pDemoGetMonitorInfoW.Call(hMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
-			mons = append(mons, localWinMonitor{
-				Rect:    mi.RcMonitor,
-				Primary: mi.DwFlags&1 != 0,
-			})
-		}
-		return 1
-	})
-	pDemoEnumDisplayMons.Call(0, 0, cb, 0)
+	pDemoEnumDisplayMons.Call(0, 0, demoMonitorEnumCB, uintptr(unsafe.Pointer(&mons)))
 	return mons
 }
 
@@ -80,6 +109,59 @@ type demoBitmapInfoHeader struct {
 	BiYPelsPerMeter int32
 	BiClrUsed       uint32
 	BiClrImportant  uint32
+}
+
+type demoWinCapCache struct {
+	mu         sync.Mutex
+	hdcMem     uintptr
+	hbmp       uintptr
+	bitsPtr    unsafe.Pointer
+	w, h       int
+	scaledBGRA []byte
+	jpegBuf    bytes.Buffer
+}
+
+var demoWinCap demoWinCapCache
+
+func (c *demoWinCapCache) ensureDIBLocked(hdcScreen uintptr, w, h int) error {
+	if c.hdcMem == 0 {
+		c.hdcMem, _, _ = pDemoCreateCompatDC.Call(hdcScreen)
+		if c.hdcMem == 0 {
+			return fmt.Errorf("CreateCompatibleDC failed")
+		}
+	}
+	if c.hbmp != 0 && c.w == w && c.h == h && c.bitsPtr != nil {
+		return nil
+	}
+	if c.hbmp != 0 {
+		pDemoDeleteObject.Call(c.hbmp)
+		c.hbmp = 0
+		c.bitsPtr = nil
+	}
+	bmi := demoBitmapInfoHeader{
+		BiSize:        uint32(unsafe.Sizeof(demoBitmapInfoHeader{})),
+		BiWidth:       int32(w),
+		BiHeight:      -int32(h),
+		BiPlanes:      1,
+		BiBitCount:    32,
+		BiCompression: 0,
+	}
+	var bitsPtr unsafe.Pointer
+	hbmp, _, _ := pDemoCreateDIBSection.Call(
+		hdcScreen,
+		uintptr(unsafe.Pointer(&bmi)),
+		0,
+		uintptr(unsafe.Pointer(&bitsPtr)),
+		0, 0,
+	)
+	if hbmp == 0 || bitsPtr == nil {
+		return fmt.Errorf("CreateDIBSection failed (%dx%d)", w, h)
+	}
+	c.hbmp = hbmp
+	c.bitsPtr = bitsPtr
+	c.w = w
+	c.h = h
+	return nil
 }
 
 func ListLocalCastSources() []CastSource {
@@ -111,31 +193,7 @@ func ListLocalCastSources() []CastSource {
 			})
 		}
 	}
-
-	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
-		vis, _, _ := pDemoIsWindowVisible.Call(hwnd)
-		if vis == 0 {
-			return 1
-		}
-		var buf [256]uint16
-		n, _, _ := pDemoGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-		if n == 0 {
-			return 1
-		}
-		title := strings.TrimSpace(syscall.UTF16ToString(buf[:n]))
-		if title == "" {
-			return 1
-		}
-		sources = append(sources, CastSource{
-			ID:    fmt.Sprintf("window:%d", hwnd),
-			Label: "Window: " + title,
-		})
-		if len(sources) >= 40 {
-			return 0
-		}
-		return 1
-	})
-	pDemoEnumWindows.Call(cb, 0)
+	pDemoEnumWindows.Call(demoWindowEnumCB, uintptr(unsafe.Pointer(&sources)))
 	return sources
 }
 
@@ -184,83 +242,74 @@ func captureWinRectOrWindow(hwnd uintptr, srcX, srcY, sw, sh, quality, maxWidth 
 	if sw <= 0 || sh <= 0 {
 		return nil, fmt.Errorf("invalid capture dimensions %dx%d", sw, sh)
 	}
+	dw, dh := sw, sh
+	if maxWidth > 0 && sw > maxWidth {
+		dw = maxWidth
+		dh = max(1, (sh*maxWidth)/sw)
+	}
+	dibW, dibH := dw, dh
+	if hwnd != 0 {
+		dibW, dibH = sw, sh
+	}
+
 	hdcScreen, _, _ := pDemoGetDC.Call(0)
 	if hdcScreen == 0 {
 		return nil, fmt.Errorf("GetDC failed")
 	}
 	defer pDemoReleaseDC.Call(0, hdcScreen)
 
-	hdcMem, _, _ := pDemoCreateCompatDC.Call(hdcScreen)
-	if hdcMem == 0 {
-		return nil, fmt.Errorf("CreateCompatibleDC failed")
-	}
-	defer pDemoDeleteDC.Call(hdcMem)
+	demoWinCap.mu.Lock()
+	defer demoWinCap.mu.Unlock()
 
-	bmi := demoBitmapInfoHeader{
-		BiSize:        uint32(unsafe.Sizeof(demoBitmapInfoHeader{})),
-		BiWidth:       int32(sw),
-		BiHeight:      -int32(sh),
-		BiPlanes:      1,
-		BiBitCount:    32,
-		BiCompression: 0,
+	if err := demoWinCap.ensureDIBLocked(hdcScreen, dibW, dibH); err != nil {
+		return nil, err
 	}
-	var bitsPtr unsafe.Pointer
-	hbmp, _, _ := pDemoCreateDIBSection.Call(
-		hdcScreen,
-		uintptr(unsafe.Pointer(&bmi)),
-		0,
-		uintptr(unsafe.Pointer(&bitsPtr)),
-		0, 0,
-	)
-	if hbmp == 0 || bitsPtr == nil {
-		return nil, fmt.Errorf("CreateDIBSection failed (%dx%d)", sw, sh)
-	}
-	defer pDemoDeleteObject.Call(hbmp)
 
-	old, _, _ := pDemoSelectObject.Call(hdcMem, hbmp)
+	old, _, _ := pDemoSelectObject.Call(demoWinCap.hdcMem, demoWinCap.hbmp)
 	if hwnd != 0 {
-		ok, _, _ := pDemoPrintWindow.Call(hwnd, hdcMem, 2)
+		ok, _, _ := pDemoPrintWindow.Call(hwnd, demoWinCap.hdcMem, 2)
 		if ok == 0 {
 			hdcWin, _, _ := pDemoGetWindowDC.Call(hwnd)
 			if hdcWin != 0 {
-				pDemoBitBlt.Call(hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcWin, 0, 0, 0x00CC0020)
+				pDemoBitBlt.Call(demoWinCap.hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcWin, 0, 0, 0x00CC0020)
 				pDemoReleaseDC.Call(hwnd, hdcWin)
 			}
 		}
+	} else if dw == sw && dh == sh {
+		pDemoBitBlt.Call(demoWinCap.hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcScreen, uintptr(int32(srcX)), uintptr(int32(srcY)), 0x00CC0020|0x40000000)
 	} else {
-		pDemoBitBlt.Call(hdcMem, 0, 0, uintptr(sw), uintptr(sh), hdcScreen, uintptr(int32(srcX)), uintptr(int32(srcY)), 0x00CC0020|0x40000000)
+		pDemoSetStretchMode.Call(demoWinCap.hdcMem, 4)
+		pDemoStretchBlt.Call(demoWinCap.hdcMem, 0, 0, uintptr(dw), uintptr(dh), hdcScreen, uintptr(int32(srcX)), uintptr(int32(srcY)), uintptr(sw), uintptr(sh), 0x00CC0020|0x40000000)
 	}
 	pDemoGdiFlush.Call()
-	pDemoSelectObject.Call(hdcMem, old)
+	pDemoSelectObject.Call(demoWinCap.hdcMem, old)
 
-	pix := unsafe.Slice((*byte)(bitsPtr), sw*sh*4)
+	bgra := unsafe.Slice((*byte)(demoWinCap.bitsPtr), dibW*dibH*4)
+	if dibW != dw || dibH != dh {
+		need := dw * dh * 4
+		if cap(demoWinCap.scaledBGRA) < need {
+			demoWinCap.scaledBGRA = make([]byte, need)
+		}
+		dst := demoWinCap.scaledBGRA[:need]
+		stepX := (dibW << 16) / dw
+		stepY := (dibH << 16) / dh
+		for y := 0; y < dh; y++ {
+			sy := (y * stepY) >> 16
+			sRow := bgra[sy*dibW*4 : (sy+1)*dibW*4]
+			dRow := dst[y*dw*4 : (y+1)*dw*4]
+			fx := 0
+			for di := 0; di < dw*4; di += 4 {
+				si := (fx >> 16) * 4
+				binary.LittleEndian.PutUint32(dRow[di:], binary.LittleEndian.Uint32(sRow[si:]))
+				fx += stepX
+			}
+		}
+		bgra = dst
+	}
 
-	dw, dh := sw, sh
-	if maxWidth > 0 && sw > maxWidth {
-		dw = maxWidth
-		dh = (sh * maxWidth) / sw
-		if dh < 1 {
-			dh = 1
-		}
-	}
-	img := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	for y := 0; y < dh; y++ {
-		sy := (y * sh) / dh
-		rowOff := sy * sw * 4
-		dstRow := y * img.Stride
-		for x := 0; x < dw; x++ {
-			sx := (x * sw) / dw
-			si := rowOff + sx*4
-			di := dstRow + x*4
-			img.Pix[di+0] = pix[si+2]
-			img.Pix[di+1] = pix[si+1]
-			img.Pix[di+2] = pix[si+0]
-			img.Pix[di+3] = 255
-		}
-	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+	demoWinCap.jpegBuf.Reset()
+	if err := codec.EncodeBGRAJPEG(&demoWinCap.jpegBuf, bgra, dw*4, dw, dh, quality); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return append([]byte(nil), demoWinCap.jpegBuf.Bytes()...), nil
 }

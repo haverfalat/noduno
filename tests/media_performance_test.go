@@ -13,6 +13,7 @@ import (
 
 	"noduno/internal/admin/media"
 	"noduno/internal/admin/state"
+	"noduno/internal/agent/screen"
 	"noduno/pkg/client"
 	"noduno/pkg/media/codec"
 )
@@ -129,4 +130,57 @@ func BenchmarkScreenPNGEncoding(b *testing.B) {
 			}
 		}
 	})
+}
+
+func BenchmarkBGRACodec1080p(b *testing.B) {
+	const w, h = 1920, 1080
+	bgra := make([]byte, w*h*4)
+	for i := 0; i < len(bgra); i += 4 {
+		bgra[i], bgra[i+1], bgra[i+2], bgra[i+3] = byte(i), byte(i>>7), byte(i>>14), 255
+	}
+	var jpg bytes.Buffer
+	if err := codec.EncodeBGRAJPEG(&jpg, bgra, w*4, w, h, 78); err != nil {
+		b.Fatal(err)
+	}
+	b.Run("encode-bgra", func(b *testing.B) {
+		var out bytes.Buffer
+		b.ReportAllocs()
+		for b.Loop() {
+			out.Reset()
+			if err := codec.EncodeBGRAJPEG(&out, bgra, w*4, w, h, 78); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("decode-bgra", func(b *testing.B) {
+		dst := make([]byte, w*h*4)
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := codec.DecodeJPEGIntoBGRA(jpg.Bytes(), dst, w*4, w, h); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func BenchmarkDesktopTiles1080p(b *testing.B) {
+	const w, h = 1920, 1080
+	prev := image.NewRGBA(image.Rect(0, 0, w, h))
+	cur := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 64; y < 320; y++ {
+		for x := 128; x < 640; x++ {
+			i := cur.PixOffset(x, y)
+			cur.Pix[i], cur.Pix[i+1], cur.Pix[i+2], cur.Pix[i+3] = 200, 120, 40, 255
+		}
+	}
+	var buf bytes.Buffer
+	var scratch *image.RGBA
+	b.ReportAllocs()
+	for b.Loop() {
+		buf.Reset()
+		img, patch, _, _ := screen.DesktopRegionInto(prev, cur, true, true, &buf, &scratch)
+		if img == nil || !patch {
+			b.Fatal("expected tiled patch")
+		}
+	}
 }

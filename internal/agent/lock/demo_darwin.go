@@ -8,9 +8,13 @@ package lock
 
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <pthread.h>
 #import <stdlib.h>
 
 static NSMutableArray<NSImageView *> *nodunoDemoImageViews = nil;
+static pthread_mutex_t nodunoDemoFrameMu = PTHREAD_MUTEX_INITIALIZER;
+static NSData *nodunoDemoPendingData = nil;
+static int nodunoDemoRenderQueued = 0;
 
 static CGEventRef nodunoDemoTapCB(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
 	if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
@@ -98,16 +102,33 @@ static void nodunoStartDarwinDemoViewer(int fullscreen, const char *titleUtf8) {
 
 static void nodunoUpdateDarwinDemoFrame(const void *bytes, int length) {
 	if (!bytes || length <= 0) return;
-	NSData *data = [NSData dataWithBytes:bytes length:(NSUInteger)length];
+	NSData *data = [[NSData alloc] initWithBytes:bytes length:(NSUInteger)length];
+	pthread_mutex_lock(&nodunoDemoFrameMu);
+	if (nodunoDemoPendingData) {
+		[nodunoDemoPendingData release];
+	}
+	nodunoDemoPendingData = data;
+	int shouldDispatch = !nodunoDemoRenderQueued;
+	nodunoDemoRenderQueued = 1;
+	pthread_mutex_unlock(&nodunoDemoFrameMu);
+	if (!shouldDispatch) return;
+
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (nodunoDemoImageViews && [nodunoDemoImageViews count] > 0) {
-			NSImage *img = [[NSImage alloc] initWithData:data];
+		pthread_mutex_lock(&nodunoDemoFrameMu);
+		NSData *latest = nodunoDemoPendingData;
+		nodunoDemoPendingData = nil;
+		nodunoDemoRenderQueued = 0;
+		pthread_mutex_unlock(&nodunoDemoFrameMu);
+		if (latest && nodunoDemoImageViews && [nodunoDemoImageViews count] > 0) {
+			NSImage *img = [[NSImage alloc] initWithData:latest];
 			if (img) {
 				for (NSImageView *iv in nodunoDemoImageViews) {
 					[iv setImage:img];
 				}
+				[img release];
 			}
 		}
+		if (latest) [latest release];
 	});
 }
 */
@@ -143,6 +164,7 @@ func RunDarwinViewer() {
 
 	go func() {
 		var hdr [4]byte
+		var buf []byte
 		for {
 			if _, err := io.ReadFull(os.Stdin, hdr[:]); err != nil {
 				os.Exit(0)
@@ -151,11 +173,14 @@ func RunDarwinViewer() {
 			if sz == 0 || sz > 16<<20 {
 				continue
 			}
-			buf := make([]byte, sz)
-			if _, err := io.ReadFull(os.Stdin, buf); err != nil {
+			if cap(buf) < int(sz) {
+				buf = make([]byte, sz)
+			}
+			frame := buf[:sz]
+			if _, err := io.ReadFull(os.Stdin, frame); err != nil {
 				os.Exit(0)
 			}
-			C.nodunoUpdateDarwinDemoFrame(unsafe.Pointer(&buf[0]), C.int(sz))
+			C.nodunoUpdateDarwinDemoFrame(unsafe.Pointer(&frame[0]), C.int(sz))
 		}
 	}()
 

@@ -179,6 +179,7 @@ func Serve(conn *client.Stream) {
 	}
 	var lastHash uint64
 	var prev *image.RGBA
+	var tileScratch *image.RGBA
 	var lastKey time.Time
 	var buf bytes.Buffer
 	var pngEncoder codec.PNGStreamEncoder
@@ -249,7 +250,7 @@ func Serve(conn *client.Stream) {
 			buf.Reset()
 			rgba, ok := img.(*image.RGBA)
 			if ok {
-				img, m.Patch, m.X, m.Y = DesktopRegion(prev, rgba, v2 && start.Sub(lastKey) < 15*time.Second, tiles.Load(), &buf)
+				img, m.Patch, m.X, m.Y = DesktopRegionInto(prev, rgba, v2 && start.Sub(lastKey) < 15*time.Second, tiles.Load(), &buf, &tileScratch)
 				if img == nil {
 					continue
 				}

@@ -5,9 +5,18 @@ package media
 import (
 	"bytes"
 	"fmt"
-	"image/jpeg"
+	"image"
+	"sync"
 
 	"github.com/kbinani/screenshot"
+	xdraw "golang.org/x/image/draw"
+	"noduno/pkg/media/codec"
+)
+
+var (
+	demoOtherMu     sync.Mutex
+	demoOtherScaled *image.RGBA
+	demoOtherBuf    bytes.Buffer
 )
 
 func HasLocalScreenCapturePermission() bool     { return true }
@@ -31,7 +40,7 @@ func ListLocalCastSources() []CastSource {
 	return out
 }
 
-func CaptureLocalSourceJPEG(sourceID string, quality int, _ int) ([]byte, error) {
+func CaptureLocalSourceJPEG(sourceID string, quality int, maxWidth int) ([]byte, error) {
 	idx := 0
 	_, _ = fmt.Sscanf(sourceID, "display:%d", &idx)
 	n := screenshot.NumActiveDisplays()
@@ -48,9 +57,25 @@ func CaptureLocalSourceJPEG(sourceID string, quality int, _ int) ([]byte, error)
 	if quality <= 0 || quality > 100 {
 		quality = 75
 	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+
+	demoOtherMu.Lock()
+	defer demoOtherMu.Unlock()
+
+	var target image.Image = img
+	b := img.Bounds()
+	if maxWidth > 0 && b.Dx() > maxWidth {
+		dw := maxWidth
+		dh := max(1, (b.Dy()*maxWidth)/b.Dx())
+		if demoOtherScaled == nil || demoOtherScaled.Rect.Dx() != dw || demoOtherScaled.Rect.Dy() != dh {
+			demoOtherScaled = image.NewRGBA(image.Rect(0, 0, dw, dh))
+		}
+		xdraw.NearestNeighbor.Scale(demoOtherScaled, demoOtherScaled.Bounds(), img, b, xdraw.Src, nil)
+		target = demoOtherScaled
+	}
+
+	demoOtherBuf.Reset()
+	if err := codec.EncodeJPEG(&demoOtherBuf, target, quality); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return append([]byte(nil), demoOtherBuf.Bytes()...), nil
 }

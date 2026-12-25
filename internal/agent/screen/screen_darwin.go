@@ -55,14 +55,19 @@ static void nodunoPixelSize(uint32_t displayID, int *w, int *h) {
  CGDisplayModeRelease(mode);
 }
 
+static CGColorSpaceRef nodunoRGBColorSpace(void) {
+	static CGColorSpaceRef cs = NULL;
+	if (!cs) cs = CGColorSpaceCreateDeviceRGB();
+	return cs;
+}
+
 static int nodunoCaptureRGBA(uint32_t displayID, int dstW, int dstH, unsigned char *out) {
 	CGImageRef img = nodunoDisplayImage((CGDirectDisplayID)displayID);
 	if (!img) return 0;
-	CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef cs = nodunoRGBColorSpace();
 	if (!cs) { CGImageRelease(img); return 0; }
 	CGContextRef ctx = CGBitmapContextCreate(out, (size_t)dstW, (size_t)dstH, 8, (size_t)dstW * 4, cs,
-		kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-	CGColorSpaceRelease(cs);
+		kCGImageAlphaNoneSkipLast | kCGBitmapByteOrder32Big);
 	if (!ctx) { CGImageRelease(img); return 0; }
 	CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
 	CGContextDrawImage(ctx, CGRectMake(0, 0, dstW, dstH), img);
@@ -148,8 +153,25 @@ import (
 	"noduno/pkg/protocol"
 )
 
-var macMouseDown sync.Mutex
-var macPressedBtn = -1
+var (
+	macMouseDown  sync.Mutex
+	macPressedBtn = -1
+	macCapMu      sync.Mutex
+	macCapBufs    [2]*image.RGBA
+	macCapSlot    int
+)
+
+func nextMacCapRGBA(w, h int) *image.RGBA {
+	macCapMu.Lock()
+	defer macCapMu.Unlock()
+	macCapSlot ^= 1
+	img := macCapBufs[macCapSlot]
+	if img == nil || img.Rect.Dx() != w || img.Rect.Dy() != h {
+		img = image.NewRGBA(image.Rect(0, 0, w, h))
+		macCapBufs[macCapSlot] = img
+	}
+	return img
+}
 
 func screenInputTrusted() bool {
 	return C.nodunoAXTrusted() != 0
@@ -210,7 +232,7 @@ func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 	}
 	dw := max(1, int(float64(w)*scale))
 	dh := max(1, int(float64(h)*scale))
-	img := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	img := nextMacCapRGBA(dw, dh)
 	if C.nodunoCaptureRGBA(C.uint32_t(displayID), C.int(dw), C.int(dh), (*C.uchar)(unsafe.Pointer(&img.Pix[0]))) == 0 {
 		return nil, fmt.Errorf("screen capture permission required")
 	}

@@ -223,7 +223,7 @@ func (s *screenSession) wireCanvasInput() {
 		}
 		if action == "move" {
 			now := time.Now()
-			if now.Sub(s.lastMove) < 16*time.Millisecond {
+			if now.Sub(s.lastMove) < 8*time.Millisecond {
 				return
 			}
 			s.lastMove = now
