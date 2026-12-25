@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -209,7 +210,7 @@ func (b *Handler) openBulkActionDialog(action Action, targets []protocol.Device)
 
 func (b *Handler) buildBulkToolbar() (*fyne.Container, func()) {
 	countLabel := ui.Heading("Listed: 0")
-	bar := container.NewHBox(countLabel)
+	bar := container.New(layout.NewRowWrapLayoutWithCustomPadding(6, 4), countLabel)
 
 	actions := Registry()
 	catOrder := []string{"Commands", "Media", "Files", "Notifications", "System", "Services", "Processes", "Diagnostics", "Software", "Configuration", "Agent", "Export"}

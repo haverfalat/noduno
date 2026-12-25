@@ -190,23 +190,24 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 	b.stateFilter.SetSelected(savedState)
 
 	bulkBar, syncBulkRaw := b.buildBulkToolbar()
-	bulkScroll := container.NewHScroll(bulkBar)
-	b.bulkWrap = container.NewVBox(bulkScroll)
+	bulkPanel := ui.NewSurface(ui.ColorNameSurface, "", 0, 0, 10, 6, bulkBar)
+	b.bulkWrap = container.NewVBox(widget.NewSeparator(), bulkPanel)
 	b.bulkWrap.Hide()
+	var devicesRoot *fyne.Container
 	b.syncBulk = func() {
 		syncBulkRaw()
 		n := len(b.selectedDevices())
 		if n > 0 {
 			if !b.bulkWrap.Visible() {
 				b.bulkWrap.Show()
-				if b.devicesTop != nil {
-					b.devicesTop.Refresh()
+				if devicesRoot != nil {
+					devicesRoot.Refresh()
 				}
 			}
 		} else if b.bulkWrap.Visible() {
 			b.bulkWrap.Hide()
-			if b.devicesTop != nil {
-				b.devicesTop.Refresh()
+			if devicesRoot != nil {
+				devicesRoot.Refresh()
 			}
 		}
 		b.syncInspector()
@@ -231,19 +232,20 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 	}
 	top := container.NewVBox(
 		container.New(layout.NewCustomPaddedLayout(8, 6, 10, 10), bar),
-		b.bulkWrap,
 		b.collabSummary,
 		widget.NewSeparator(),
 	)
 	b.devicesTop = top
 
 	if isNarrowWindow(b.Window) {
-		return container.NewBorder(top, nil, nil, nil, bodyStack)
+		devicesRoot = container.NewBorder(top, b.bulkWrap, nil, nil, bodyStack)
+		return devicesRoot
 	}
 	b.inspector = b.newDeviceInspector()
 	split := container.NewHSplit(bodyStack, b.inspector.root)
-	split.SetOffset(0.66)
-	return container.NewBorder(top, nil, nil, nil, split)
+	split.SetOffset(0.77)
+	devicesRoot = container.NewBorder(top, b.bulkWrap, nil, nil, split)
+	return devicesRoot
 }
 
 func (b *dashboard) updateDevices() {

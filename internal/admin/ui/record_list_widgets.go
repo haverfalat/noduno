@@ -51,7 +51,6 @@ type recordRow struct {
 	widget.BaseWidget
 	fields       *fyne.Container
 	background   *canvas.Rectangle
-	accent       *canvas.Rectangle
 	owner        *RecordList
 	index        int
 	hovered      bool
@@ -62,20 +61,14 @@ type recordRow struct {
 func (r *recordRow) syncVisuals() {
 	selected := r.index >= 0 && r.index < len(r.owner.Rows) && r.owner.Selection.Keys[r.owner.Rows[r.index].Key]
 	wantBg := color.Color(color.Transparent)
-	wantAccent := color.Color(color.Transparent)
 	if selected {
 		wantBg = ThemeColor(theme.ColorNameSelection)
-		wantAccent = ThemeColor(theme.ColorNamePrimary)
 	} else if r.hovered {
 		wantBg = ThemeColor(theme.ColorNameHover)
 	}
 	if r.background.FillColor != wantBg {
 		r.background.FillColor = wantBg
 		r.background.Refresh()
-	}
-	if r.accent.FillColor != wantAccent {
-		r.accent.FillColor = wantAccent
-		r.accent.Refresh()
 	}
 }
 
@@ -84,8 +77,7 @@ func (r *recordRow) MouseMoved(*desktop.MouseEvent) {}
 func (r *recordRow) MouseOut()                      { r.hovered = false; r.syncVisuals() }
 
 func (r *recordRow) CreateRenderer() fyne.WidgetRenderer {
-	r.accent.SetMinSize(fyne.NewSize(3, 1))
-	return widget.NewSimpleRenderer(container.NewStack(r.background, container.NewBorder(nil, nil, r.accent, nil, r.fields)))
+	return widget.NewSimpleRenderer(container.NewStack(r.background, r.fields))
 }
 
 type emptyTapTarget struct {

@@ -327,7 +327,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		)
 
 		minW := canvas.NewRectangle(color.Transparent)
-		minW.SetMinSize(fyne.NewSize(188, 1))
+		minW.SetMinSize(fyne.NewSize(168, 1))
 		sideInner := container.NewBorder(
 			container.NewVBox(brandRow, widget.NewSeparator()),
 			sideFooter,

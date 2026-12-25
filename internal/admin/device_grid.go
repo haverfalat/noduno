@@ -131,7 +131,7 @@ func (b *dashboard) getOrCreateGridCard(d protocol.Device) *deviceGridCard {
 	}
 
 	tap := newGridTapArea(selectCard, openDetails)
-	viewport := ui.NewSurface(ui.ColorNameViewport, "", 0, 0, 0, 0,
+	viewport := ui.NewSurface(ui.ColorNameViewport, "", 6, 0, 0, 0,
 		container.NewStack(img, container.NewCenter(hintLbl), tap))
 
 	topMeta := container.NewBorder(nil, nil, nil, statusTxt, titleTxt)
@@ -141,7 +141,7 @@ func (b *dashboard) getOrCreateGridCard(d protocol.Device) *deviceGridCard {
 	)
 
 	inner := container.NewBorder(nil, infoStrip, nil, nil, viewport)
-	surface := ui.NewSurface(ui.ColorNameSurface, "", 4, 0, 4, 4, inner)
+	surface := ui.NewSurface(ui.ColorNameSurface, "", 8, 0, 4, 4, inner)
 
 	card = &deviceGridCard{
 		deviceID:  d.ID,

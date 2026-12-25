@@ -67,7 +67,6 @@ func NewRecordList(headers []string, empty string) *RecordList {
 			owner:      r,
 			fields:     columns(false),
 			background: canvas.NewRectangle(color.Transparent),
-			accent:     canvas.NewRectangle(color.Transparent),
 		}
 		row.ExtendBaseWidget(row)
 		return row

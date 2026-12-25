@@ -31,7 +31,7 @@ func (b *dashboard) newDeviceInspector() *deviceInspector {
 		b:       b,
 		content: container.NewVBox(),
 	}
-	ins.scroll = container.NewVScroll(container.New(layout.NewCustomPaddedLayout(12, 12, 14, 14), ins.content))
+	ins.scroll = container.NewVScroll(container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), ins.content))
 	panel := ui.NewSurface(ui.ColorNameSurface, "", 0, 0, 0, 0, ins.scroll)
 	ins.root = container.NewBorder(nil, nil, widget.NewSeparator(), nil, panel)
 	ins.setDevice(nil)
@@ -220,20 +220,29 @@ func (ins *deviceInspector) setDevice(d *protocol.Device) {
 	if dev.Report != nil && dev.Report.Metrics != nil {
 		m := dev.Report.Metrics
 		ins.lastCPU, ins.lastMem, ins.lastDisk = m.CPUPct, m.MemPct, m.DiskPct
+		barPad := theme.Padding()
 		metricRow := func(label string, fromPct, pct float64) fyne.CanvasObject {
 			lbl := ui.MutedLabel(label)
 			val := widget.NewLabelWithStyle(fmt.Sprintf("%.0f%%", pct), fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
-			return container.NewVBox(
-				container.NewBorder(nil, nil, lbl, val),
+			bar := container.New(layout.NewCustomPaddedLayout(0, 2, barPad, barPad),
 				ui.VisualBarFrom(fromPct, pct, ui.MeterColor(pct)),
 			)
+			return container.NewVBox(
+				container.NewBorder(nil, nil, lbl, val),
+				bar,
+			)
 		}
+		metricsBlock := container.New(layout.NewCustomPaddedLayout(0, 6, 0, 0),
+			container.NewVBox(
+				widget.NewLabelWithStyle("Resources", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+				metricRow("CPU", prevCPU, m.CPUPct),
+				metricRow("Memory", prevMem, m.MemPct),
+				metricRow("Disk", prevDisk, m.DiskPct),
+			),
+		)
 		items = append(items,
 			widget.NewSeparator(),
-			widget.NewLabelWithStyle("Resources", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-			metricRow("CPU", prevCPU, m.CPUPct),
-			metricRow("Memory", prevMem, m.MemPct),
-			metricRow("Disk", prevDisk, m.DiskPct),
+			metricsBlock,
 		)
 	}
 
