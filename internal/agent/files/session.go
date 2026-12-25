@@ -257,8 +257,14 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 			os.Remove(destination)
 			defer os.Remove(destination)
 		}
-		if err := ZipPaths(destination, r.Paths); err != nil {
-			return err
+		var zipErr error
+		if r.Op == "download-zip" {
+			zipErr = ZipPathsFast(destination, r.Paths)
+		} else {
+			zipErr = ZipPaths(destination, r.Paths)
+		}
+		if zipErr != nil {
+			return zipErr
 		}
 		if r.Op == "download-zip" {
 			return sendFile(conn, destination, 0, r.ChunkSize)

@@ -2,6 +2,7 @@ package files
 
 import (
 	"archive/zip"
+	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -79,6 +80,14 @@ func copyEntry(src, dst string) (resultErr error) {
 	return closeErr
 }
 func ZipPaths(dst string, paths []string) error {
+	return zipPaths(dst, paths, true)
+}
+
+func ZipPathsFast(dst string, paths []string) error {
+	return zipPaths(dst, paths, false)
+}
+
+func zipPaths(dst string, paths []string, compress bool) error {
 	target, err := filepath.Abs(dst)
 	if err != nil {
 		return err
@@ -104,13 +113,15 @@ func ZipPaths(dst string, paths []string) error {
 			os.Remove(dst)
 		}
 	}()
-	archive := zip.NewWriter(out)
+	bw := bufio.NewWriterSize(out, 256<<10)
+	archive := zip.NewWriter(bw)
+	copyBuf := make([]byte, 256<<10)
 	for _, src := range paths {
 		err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
-			if info.Mode()&os.ModeSymlink != 0 {
+			if !info.IsDir() && !info.Mode().IsRegular() {
 				return nil
 			}
 			header, err := zip.FileInfoHeader(info)
@@ -124,8 +135,10 @@ func ZipPaths(dst string, paths []string) error {
 			header.Name = filepath.ToSlash(rel)
 			if info.IsDir() {
 				header.Name += "/"
-			} else {
+			} else if compress {
 				header.Method = zip.Deflate
+			} else {
+				header.Method = zip.Store
 			}
 			writer, err := archive.CreateHeader(header)
 			if err != nil || info.IsDir() {
@@ -136,7 +149,7 @@ func ZipPaths(dst string, paths []string) error {
 				return err
 			}
 			defer f.Close()
-			_, err = io.Copy(writer, f)
+			_, err = io.CopyBuffer(writer, f, copyBuf)
 			return err
 		})
 		if err != nil {
@@ -146,8 +159,13 @@ func ZipPaths(dst string, paths []string) error {
 	if err := archive.Close(); err != nil {
 		return err
 	}
-	if err := out.Sync(); err != nil {
+	if err := bw.Flush(); err != nil {
 		return err
+	}
+	if compress {
+		if err := out.Sync(); err != nil {
+			return err
+		}
 	}
 	success = true
 	return nil

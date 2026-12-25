@@ -2,6 +2,7 @@ package files
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -43,12 +44,14 @@ func (f *fileBrowser) uploadFolder() {
 				fyne.Do(func() { dialog.ShowError(err, f) })
 				return
 			}
-			archive := zip.NewWriter(file)
+			bw := bufio.NewWriterSize(file, 256<<10)
+			archive := zip.NewWriter(bw)
+			copyBuf := make([]byte, 256<<10)
 			err = filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 				if err != nil {
 					return err
 				}
-				if info.Mode()&os.ModeSymlink != 0 {
+				if !info.IsDir() && !info.Mode().IsRegular() {
 					return nil
 				}
 
@@ -69,7 +72,7 @@ func (f *fileBrowser) uploadFolder() {
 					_, err := archive.CreateHeader(header)
 					return err
 				}
-				header.Method = zip.Deflate
+				header.Method = zip.Store
 				writer, err := archive.CreateHeader(header)
 				if err != nil {
 					return err
@@ -79,11 +82,14 @@ func (f *fileBrowser) uploadFolder() {
 					return err
 				}
 				defer in.Close()
-				_, err = io.Copy(writer, in)
+				_, err = io.CopyBuffer(writer, in, copyBuf)
 				return err
 			})
 			if closeErr := archive.Close(); err == nil {
 				err = closeErr
+			}
+			if flushErr := bw.Flush(); err == nil {
+				err = flushErr
 			}
 			file.Close()
 			if err != nil {

@@ -178,6 +178,18 @@ func extractZipToDir(zipPath, dstDir string) error {
 	if err != nil {
 		return err
 	}
+	madeDirs := make(map[string]bool)
+	mkdir := func(dir string) error {
+		if madeDirs[dir] {
+			return nil
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return err
+		}
+		madeDirs[dir] = true
+		return nil
+	}
+	buf := make([]byte, 256<<10)
 	for _, item := range r.File {
 		target := filepath.Join(absRoot, filepath.FromSlash(item.Name))
 		rel, err := filepath.Rel(absRoot, target)
@@ -185,12 +197,12 @@ func extractZipToDir(zipPath, dstDir string) error {
 			return fmt.Errorf("unsafe archive entry: %s", item.Name)
 		}
 		if item.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0755); err != nil {
+			if err := mkdir(target); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		if err := mkdir(filepath.Dir(target)); err != nil {
 			return err
 		}
 		in, err := item.Open()
@@ -202,7 +214,7 @@ func extractZipToDir(zipPath, dstDir string) error {
 			_ = in.Close()
 			return err
 		}
-		_, copyErr := io.Copy(out, in)
+		_, copyErr := io.CopyBuffer(out, in, buf)
 		_ = in.Close()
 		closeErr := out.Close()
 		if copyErr != nil {
