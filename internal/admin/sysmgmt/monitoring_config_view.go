@@ -88,9 +88,9 @@ func (b *Handler) monitoringView(w state.DeviceContext) fyne.CanvasObject {
 		container.NewHBox(ui.Heading("Real-Time Resource Monitoring"), layout.NewSpacer(), widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), load)),
 		summary,
 		container.NewGridWithColumns(3,
-			widget.NewCard("CPU", "", cpuBar),
-			widget.NewCard("Memory", "", memBar),
-			widget.NewCard("Storage", "", diskBar),
+			ui.PanelCard("CPU", "", cpuBar),
+			ui.PanelCard("Memory", "", memBar),
+			ui.PanelCard("Storage", "", diskBar),
 		),
 	)
 	split := container.NewVSplit(histList.Container, connList.Container)
@@ -244,11 +244,11 @@ func (b *Handler) agentConfigView(w state.DeviceContext) fyne.CanvasObject {
 	)
 	load()
 	return container.NewPadded(container.NewVBox(
-		widget.NewCard("Agent Configuration, "+w.Device.Host, "Version "+w.Device.Version, container.NewVBox(
+		ui.PanelCard("Agent Configuration, "+w.Device.Host, "Version "+w.Device.Version, container.NewVBox(
 			form,
 			container.NewHBox(saveBtn, widget.NewButton("Reload", load), restartAgentBtn),
 			status,
 		)),
-		widget.NewCard("Danger Zone", "Audit logs are always preserved on the server.", container.NewHBox(revokeBtn, removeBtn, uninstallBtn)),
+		ui.PanelCard("Danger Zone", "Audit logs are always preserved on the server.", container.NewHBox(revokeBtn, removeBtn, uninstallBtn)),
 	))
 }

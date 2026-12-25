@@ -30,8 +30,15 @@ type fileBrowser struct {
 }
 
 func NewView(env *state.Env, d protocol.Device) state.SessionView {
+	return NewViewAt(env, d, "")
+}
+
+func NewViewAt(env *state.Env, d protocol.Device, initialPath string) state.SessionView {
 	parent := env.DeviceWindow(d.ID)
 	f := &fileBrowser{Window: parent, env: env, device: d.ID, scope: state.NewScope(), path: widget.NewEntry(), status: widget.NewLabel("")}
+	if initialPath != "" {
+		f.path.SetText(initialPath)
+	}
 
 	f.scope.Add(func() {
 		f.ctrlMu.Lock()

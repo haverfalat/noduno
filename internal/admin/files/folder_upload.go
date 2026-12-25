@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/storage"
+	"noduno/internal/admin/ui"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -22,7 +23,7 @@ func (f *fileBrowser) uploadFolder() {
 		dialog.ShowInformation("Choose a directory", "Open a destination directory first.", f)
 		return
 	}
-	dialog.ShowFolderOpen(func(uri fyne.ListableURI, err error) {
+	ui.ShowFolderOpen(func(uri fyne.ListableURI, err error) {
 		if err != nil {
 			dialog.ShowError(err, f)
 			return

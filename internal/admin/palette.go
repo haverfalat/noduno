@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -16,8 +17,40 @@ type paletteAction struct {
 	run   func()
 }
 
+type paletteEntry struct {
+	widget.Entry
+	onEscape func()
+}
+
+func newPaletteEntry(onEscape func()) *paletteEntry {
+	e := &paletteEntry{onEscape: onEscape}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func (e *paletteEntry) TypedKey(ev *fyne.KeyEvent) {
+	if ev.Name == fyne.KeyEscape && e.onEscape != nil {
+		e.onEscape()
+		return
+	}
+	e.Entry.TypedKey(ev)
+}
+
 func (b *dashboard) bindCommandPalette(win fyne.Window, extra func() []paletteAction) func() {
+	var activeDlg dialog.Dialog
+	closeDlg := func() {
+		if activeDlg != nil {
+			d := activeDlg
+			activeDlg = nil
+			d.Hide()
+		}
+	}
+
 	open := func() {
+		if activeDlg != nil {
+			closeDlg()
+			return
+		}
 		var all []paletteAction
 		for _, d := range b.data.Devices {
 			dev := d
@@ -72,9 +105,11 @@ func (b *dashboard) bindCommandPalette(win fyne.Window, extra func() []paletteAc
 		)
 
 		filtered := append([]paletteAction{}, all...)
-		var dlg dialog.Dialog
-		query := widget.NewEntry()
+		query := newPaletteEntry(closeDlg)
 		query.SetPlaceHolder("Type to search devices, modules, or actions…")
+
+		closeBtn := widget.NewButtonWithIcon("", theme.CancelIcon(), closeDlg)
+		closeBtn.Importance = widget.LowImportance
 
 		list := widget.NewList(
 			func() int { return len(filtered) },
@@ -88,9 +123,7 @@ func (b *dashboard) bindCommandPalette(win fyne.Window, extra func() []paletteAc
 		list.OnSelected = func(id widget.ListItemID) {
 			if id >= 0 && id < len(filtered) {
 				act := filtered[id].run
-				if dlg != nil {
-					dlg.Hide()
-				}
+				closeDlg()
 				act()
 			}
 		}
@@ -107,15 +140,20 @@ func (b *dashboard) bindCommandPalette(win fyne.Window, extra func() []paletteAc
 		query.OnSubmitted = func(string) {
 			if len(filtered) > 0 {
 				act := filtered[0].run
-				if dlg != nil {
-					dlg.Hide()
-				}
+				closeDlg()
 				act()
 			}
 		}
 
-		body := container.NewBorder(query, nil, nil, nil, list)
-		dlg = dialog.NewCustom("Command Palette (Cmd/Ctrl+K)", "Close", body, win)
+		topRow := container.NewBorder(nil, nil, nil, closeBtn, query)
+		body := container.NewBorder(topRow, nil, nil, nil, list)
+		dlg := dialog.NewCustomWithoutButtons("Command Palette", body, win)
+		dlg.SetOnClosed(func() {
+			if activeDlg == dlg {
+				activeDlg = nil
+			}
+		})
+		activeDlg = dlg
 		fitDialog(dlg, win, 560, 380)
 		dlg.Show()
 		win.Canvas().Focus(query)

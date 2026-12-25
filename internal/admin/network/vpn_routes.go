@@ -92,7 +92,7 @@ func (b *Handler) VPNRoutesView(w state.DeviceContext) fyne.CanvasObject {
 			}
 			actText := "None"
 			if len(targets) > 0 {
-				actText = strings.Join(targets, " · ")
+				actText = strings.Join(targets, ", ")
 			}
 			rows = append(rows, ui.Record{
 				Key: strconv.FormatInt(r.ID, 10),

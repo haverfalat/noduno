@@ -121,7 +121,10 @@ func (w *workspace) start() {
 	if !ok || !w.dashboard.available(d, w.kind) {
 		return
 	}
-	view := w.create(d)
+	w.startWith(d, w.create(d))
+}
+
+func (w *workspace) startWith(d protocol.Device, view sessionView) {
 	w.serial++
 	item := container.NewTabItem(fmt.Sprintf("%s, %d", d.Host, w.serial), view.Content)
 	w.views[item] = view.Scope

@@ -262,16 +262,16 @@ func (b *Handler) newAudioListenChannel(
 	var card fyne.CanvasObject
 	if compact {
 		recBtn.SetText("Rec")
-		card = widget.NewCard("", "", container.NewVBox(
+		card = ui.PanelCard("", "", container.NewVBox(
 			container.NewBorder(nil, nil, ui.Heading(title), container.NewHBox(recBtn, toggleBtn), nil),
 			srcSelect,
 			container.NewBorder(nil, nil, listenCheck, nil, vu),
 			status,
 		))
 	} else {
-		card = widget.NewCard(title, "", container.NewVBox(
-			container.NewBorder(nil, nil, nil, container.NewHBox(qualSelect, latSelect), srcSelect),
-			container.NewHBox(listenCheck, layout.NewSpacer(), recBtn, toggleBtn),
+		card = ui.PanelCard(title, "", container.NewVBox(
+			srcSelect,
+			container.NewHBox(qualSelect, latSelect, listenCheck, layout.NewSpacer(), recBtn, toggleBtn),
 			container.NewBorder(nil, nil, widget.NewLabel("Level"), nil, vu),
 			status,
 		))

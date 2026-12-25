@@ -255,7 +255,7 @@ func (b *Handler) systemToolsView(w state.DeviceContext) fyne.CanvasObject {
 		return btn
 	}
 	powerTab := container.NewVBox(
-		widget.NewCard("Power Management, "+w.Device.Host, "All power actions are audited and require confirmation.", container.NewVBox(
+		ui.PanelCard("Power Management, "+w.Device.Host, "All power actions are audited and require confirmation.", container.NewVBox(
 			container.NewHBox(
 				powerBtn("Sleep", "sleep", false),
 				powerBtn("Hibernate", "hibernate", false),

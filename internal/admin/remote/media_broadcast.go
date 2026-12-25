@@ -39,7 +39,7 @@ func (b *Handler) openBroadcastMediaDialog(parent fyne.Window, targets []protoco
 	sourceEntry.SetPlaceHolder("Remote path, https:// URL, or pick a local file")
 	localPath := ""
 	browseLocal := widget.NewButtonWithIcon("Pick Local File", theme.FolderOpenIcon(), func() {
-		dialog.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
+		ui.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
 			if err != nil || r == nil {
 				return
 			}

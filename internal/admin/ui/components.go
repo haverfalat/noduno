@@ -56,7 +56,7 @@ func Card(title, subtitle string, body fyne.CanvasObject) *widget.Card {
 
 func StatusBadge(text string, clr color.Color) fyne.CanvasObject {
 	bg := canvas.NewRectangle(clr)
-	bg.CornerRadius = 6
+	bg.CornerRadius = 4
 	lbl := canvas.NewText(text, color.White)
 	lbl.TextSize = 11
 	lbl.TextStyle = fyne.TextStyle{Bold: true}
@@ -147,6 +147,27 @@ func FitDialog(dlg dialog.Dialog, parent fyne.Window, w, h float32) {
 	dlg.Resize(fyne.NewSize(w, h))
 }
 
+func ShowFileOpen(cb func(fyne.URIReadCloser, error), parent fyne.Window) {
+	d := dialog.NewFileOpen(cb, parent)
+	FitDialog(d, parent, 960, 680)
+	d.Show()
+}
+
+func ShowFileSave(fileName string, cb func(fyne.URIWriteCloser, error), parent fyne.Window) {
+	d := dialog.NewFileSave(cb, parent)
+	if fileName != "" {
+		d.SetFileName(fileName)
+	}
+	FitDialog(d, parent, 960, 680)
+	d.Show()
+}
+
+func ShowFolderOpen(cb func(fyne.ListableURI, error), parent fyne.Window) {
+	d := dialog.NewFolderOpen(cb, parent)
+	FitDialog(d, parent, 960, 680)
+	d.Show()
+}
+
 func Facts(title string, fields ...string) fyne.CanvasObject {
 	form := widget.NewForm()
 	for i := 0; i+1 < len(fields); i += 2 {
@@ -156,7 +177,7 @@ func Facts(title string, fields ...string) fyne.CanvasObject {
 			form.Append(fields[i], lbl)
 		}
 	}
-	return widget.NewCard(title, "", form)
+	return PanelCard(title, "", form)
 }
 
 func FormatOS(osName string) string {

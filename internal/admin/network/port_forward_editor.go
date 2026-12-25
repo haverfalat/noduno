@@ -70,7 +70,7 @@ func (b *Handler) openPortForwardEditor(w state.DeviceContext, existing *protoco
 			continue
 		}
 		d := dev
-		chk := widget.NewCheck(fmt.Sprintf("%s (%s · %s)", d.Host, d.Group, platform(d.OS)), func(on bool) {
+		chk := widget.NewCheck(fmt.Sprintf("%s (%s, %s)", d.Host, d.Group, platform(d.OS)), func(on bool) {
 			selectedDevs[d.ID] = on
 		})
 		chk.SetChecked(selectedDevs[d.ID])

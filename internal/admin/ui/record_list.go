@@ -8,7 +8,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -76,20 +75,7 @@ func NewRecordList(headers []string, empty string) *RecordList {
 	r.List.UpdateItem = func(index int, obj fyne.CanvasObject) {
 		row := obj.(*recordRow)
 		row.index = index
-		wantBg := color.Color(color.Transparent)
-		wantAccent := color.Color(color.Transparent)
-		if r.Selection.Keys[r.Rows[index].Key] {
-			wantBg = theme.Color(theme.ColorNameSelection)
-			wantAccent = theme.Color(theme.ColorNamePrimary)
-		}
-		if row.background.FillColor != wantBg {
-			row.background.FillColor = wantBg
-			row.background.Refresh()
-		}
-		if row.accent.FillColor != wantAccent {
-			row.accent.FillColor = wantAccent
-			row.accent.Refresh()
-		}
+		row.syncVisuals()
 		for col, c := range r.Rows[index].Cells {
 			label := row.fields.Objects[col].(*widget.Label)
 			wantBold := col == 0
@@ -101,27 +87,14 @@ func NewRecordList(headers []string, empty string) *RecordList {
 		}
 	}
 	r.List.OnSelected = func(index int) {
-		if !r.selecting {
-			r.selectRow(index, 0)
-		}
-
 		r.selecting = true
 		r.List.UnselectAll()
 		r.selecting = false
 	}
 	clearBg := newEmptyTapTarget(func() {
-		if len(r.Selection.Keys) == 0 {
-			return
-		}
-		r.Selection.Keys = nil
-		r.cursor = -1
-		r.List.UnselectAll()
-		r.List.Refresh()
-		if r.Changed != nil {
-			r.Changed("")
-		}
+		r.ClearSelection()
 	})
-	headerBar := container.New(zeroMinWidthLayout{}, columns(true))
+	headerBar := NewSurface(ColorNameSurfaceAlt, "", 0, 0, 4, 2, container.New(zeroMinWidthLayout{}, columns(true)))
 	r.Container = container.NewBorder(container.NewVBox(headerBar, widget.NewSeparator()), nil, nil, nil, container.NewStack(clearBg, r.List, container.NewCenter(r.empty)))
 	return r
 }
@@ -132,6 +105,31 @@ func (r *RecordList) Keys() []string {
 	}
 	return keys
 }
+func (r *RecordList) ClearSelection() {
+	if len(r.Selection.Keys) == 0 && r.cursor < 0 {
+		return
+	}
+	r.Selection.Keys = nil
+	r.Selection.Anchor = ""
+	r.cursor = -1
+	r.selecting = true
+	r.List.UnselectAll()
+	r.selecting = false
+	r.List.Refresh()
+	if r.Changed != nil {
+		r.Changed("")
+	}
+}
+
+func (r *RecordList) SelectKey(key string, modifier fyne.KeyModifier) {
+	for i, row := range r.Rows {
+		if row.Key == key {
+			r.selectRow(i, modifier)
+			return
+		}
+	}
+}
+
 func (r *RecordList) selectRow(index int, modifier fyne.KeyModifier) {
 	if index < 0 || index >= len(r.Rows) {
 		return
@@ -144,7 +142,15 @@ func (r *RecordList) selectRow(index int, modifier fyne.KeyModifier) {
 	r.selecting = false
 	r.List.Refresh()
 	if r.Changed != nil {
-		r.Changed(row.Key)
+		if r.Selection.Keys[row.Key] {
+			r.Changed(row.Key)
+		} else {
+			last := ""
+			for _, k := range r.Selection.Selected(r.Keys()) {
+				last = k
+			}
+			r.Changed(last)
+		}
 	}
 }
 func (r *RecordList) Activate() {
@@ -168,11 +174,7 @@ func (r *RecordList) applyRows(rows []Record) {
 	}
 	r.cursor = newCursor
 	r.selecting = true
-	if newCursor >= 0 {
-		r.List.Select(newCursor)
-	} else {
-		r.List.UnselectAll()
-	}
+	r.List.UnselectAll()
 	r.selecting = false
 	if len(rows) == 0 {
 		r.empty.Show()
@@ -231,7 +233,7 @@ func (r *RecordList) Focus(key string) {
 		}
 		r.cursor = index
 		r.selecting = true
-		r.List.Select(index)
+		r.List.UnselectAll()
 		r.selecting = false
 		r.List.Refresh()
 		return

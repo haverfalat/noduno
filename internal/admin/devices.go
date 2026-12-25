@@ -3,10 +3,12 @@ package admin
 import (
 	"strings"
 
+	"noduno/internal/admin/ui"
 	"noduno/pkg/protocol"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -169,6 +171,7 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 		"Offline",
 		"Restricted / Locked",
 		"Casting",
+		"Virtual Machines",
 		"Windows",
 		"macOS",
 		"Linux",
@@ -186,9 +189,30 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 	}
 	b.stateFilter.SetSelected(savedState)
 
-	bulkBar, syncBulk := b.buildBulkToolbar()
-	b.syncBulk = syncBulk
-	b.collabSummary = widget.NewLabel("")
+	bulkBar, syncBulkRaw := b.buildBulkToolbar()
+	bulkScroll := container.NewHScroll(bulkBar)
+	b.bulkWrap = container.NewVBox(bulkScroll)
+	b.bulkWrap.Hide()
+	b.syncBulk = func() {
+		syncBulkRaw()
+		n := len(b.selectedDevices())
+		if n > 0 {
+			if !b.bulkWrap.Visible() {
+				b.bulkWrap.Show()
+				if b.devicesTop != nil {
+					b.devicesTop.Refresh()
+				}
+			}
+		} else if b.bulkWrap.Visible() {
+			b.bulkWrap.Hide()
+			if b.devicesTop != nil {
+				b.devicesTop.Refresh()
+			}
+		}
+		b.syncInspector()
+	}
+
+	b.collabSummary = ui.MutedLabel("")
 	b.collabSummary.Hide()
 	var bar fyne.CanvasObject
 	if isNarrowWindow(b.Window) {
@@ -205,9 +229,21 @@ func (b *dashboard) devicePage() fyne.CanvasObject {
 			bar = container.NewBorder(nil, nil, nil, rightControls, b.search)
 		}
 	}
-	top := container.NewVBox(bar, container.NewHScroll(bulkBar), b.collabSummary)
+	top := container.NewVBox(
+		container.New(layout.NewCustomPaddedLayout(8, 6, 10, 10), bar),
+		b.bulkWrap,
+		b.collabSummary,
+		widget.NewSeparator(),
+	)
 	b.devicesTop = top
-	return container.NewPadded(container.NewBorder(top, nil, nil, nil, bodyStack))
+
+	if isNarrowWindow(b.Window) {
+		return container.NewBorder(top, nil, nil, nil, bodyStack)
+	}
+	b.inspector = b.newDeviceInspector()
+	split := container.NewHSplit(bodyStack, b.inspector.root)
+	split.SetOffset(0.66)
+	return container.NewBorder(top, nil, nil, nil, split)
 }
 
 func (b *dashboard) updateDevices() {
@@ -248,6 +284,8 @@ func matchesStateFilter(d protocol.Device, state string) bool {
 		return ls.InternetDisabled || ls.ScreenLocked || ls.InputLocked || ls.MonitorOff
 	case "Casting":
 		return d.Report != nil && d.Report.DemoActive
+	case "Virtual Machines":
+		return d.Report != nil && d.Report.VM != nil && d.Report.VM.Detected
 	case "Windows":
 		return strings.EqualFold(d.OS, "windows")
 	case "macOS":

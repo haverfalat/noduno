@@ -11,7 +11,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -42,37 +41,50 @@ func (b *Handler) audioPage(w state.DeviceContext) fyne.CanvasObject {
 	if b.Available(w.Device, "audio") {
 		body.Add(b.audioStreamPanel(w))
 	}
-	if len(audio.Outputs) > 0 {
-		body.Add(ui.Heading("Output devices"))
-		for _, o := range audio.Outputs {
-			body.Add(b.outputPanel(w, o, editable))
+	if len(audio.Outputs) > 0 || len(audio.Inputs) > 0 {
+		outCol := container.NewVBox()
+		if len(audio.Outputs) > 0 {
+			outCol.Add(ui.Heading("Output devices"))
+			for _, o := range audio.Outputs {
+				outCol.Add(b.outputPanel(w, o, editable))
+			}
 		}
-	}
-	if len(audio.Inputs) > 0 {
-		body.Add(ui.Heading("Input devices (Microphones)"))
-		for _, in := range audio.Inputs {
-			body.Add(b.inputPanel(w, in, editable))
+		inCol := container.NewVBox()
+		if len(audio.Inputs) > 0 {
+			inCol.Add(ui.Heading("Input devices (Microphones)"))
+			for _, in := range audio.Inputs {
+				inCol.Add(b.inputPanel(w, in, editable))
+			}
+		}
+		if len(audio.Outputs) > 0 && len(audio.Inputs) > 0 {
+			body.Add(container.NewGridWithColumns(2, outCol, inCol))
+		} else if len(audio.Outputs) > 0 {
+			body.Add(outCol)
+		} else {
+			body.Add(inCol)
 		}
 	}
 	return body
 }
 
 func (b *Handler) inputPanel(w state.DeviceContext, in protocol.InputDevice, editable bool) fyne.CanvasObject {
-	top := container.NewHBox(ui.Heading(in.Name), layout.NewSpacer())
+	nameLbl := ui.Heading(in.Name)
+	nameLbl.Wrapping = fyne.TextWrapWord
+	var right fyne.CanvasObject
 	avail := "Available"
 	if !in.Available {
 		avail = "Unavailable"
 	}
-	info := widget.NewLabel(fmt.Sprintf("%s, %d Hz, %d ch", avail, in.SampleRate, in.Channels))
+	info := ui.MutedLabel(fmt.Sprintf("%s, %d Hz, %d ch", avail, in.SampleRate, in.Channels))
 	status := widget.NewLabel("")
 	status.Hide()
 	if in.Default {
-		active := ui.Heading("Default input")
+		active := widget.NewLabel("Default")
 		active.Importance = widget.SuccessImportance
-		top.Add(active)
+		right = active
 	} else if editable {
 		id := w.Device.ID
-		top.Add(widget.NewButton("Set as default", func() {
+		right = widget.NewButton("Set default", func() {
 			b.Request("POST", fmt.Sprintf("/devices/%d/audio", id), protocol.AudioSetting{Input: in.ID, Default: true}, nil, func() {
 				if b.DeviceWindow(id) == w.Window {
 					status.SetText("Waiting for the device...")
@@ -80,9 +92,10 @@ func (b *Handler) inputPanel(w state.DeviceContext, in protocol.InputDevice, edi
 					time.AfterFunc(3*time.Second, func() { fyne.Do(b.Refresh) })
 				}
 			})
-		}))
+		})
 	}
-	return widget.NewCard("", "", container.NewVBox(top, info, status))
+	top := container.NewBorder(nil, nil, nil, right, nameLbl)
+	return ui.PanelCard("", "", container.NewVBox(top, info, status))
 }
 
 func (b *Handler) audioStreamPanel(w state.DeviceContext) fyne.CanvasObject {
@@ -243,7 +256,9 @@ func (b *Handler) newAudioControlRig(d protocol.Device, scope *state.ViewScope, 
 }
 
 func (b *Handler) outputPanel(w state.DeviceContext, o protocol.Output, editable bool) fyne.CanvasObject {
-	top := container.NewHBox(ui.Heading(o.Name), layout.NewSpacer())
+	nameLbl := ui.Heading(o.Name)
+	nameLbl.Wrapping = fyne.TextWrapWord
+	var right fyne.CanvasObject
 	status := widget.NewLabel("")
 	slider := widget.NewSlider(0, 100)
 	slider.Step = 1
@@ -290,16 +305,17 @@ func (b *Handler) outputPanel(w state.DeviceContext, o protocol.Output, editable
 		})
 	}
 	if o.Default {
-		active := ui.Heading("Default output")
+		active := widget.NewLabel("Default")
 		active.Importance = widget.SuccessImportance
-		top.Add(active)
+		right = active
 	} else if editable {
-		top.Add(widget.NewButton("Set as default", func() { send(protocol.AudioSetting{Output: o.ID, Default: true}) }))
+		right = widget.NewButton("Set default", func() { send(protocol.AudioSetting{Output: o.ID, Default: true}) })
 	}
 	if editable && o.Volume != nil && o.Adjustable {
 		slider.OnChangeEnded = func(v float64) { level := int(v); send(protocol.AudioSetting{Output: o.ID, Volume: &level}) }
 	}
 	status.Hide()
+	top := container.NewBorder(nil, nil, nil, right, nameLbl)
 	feedback := container.NewVBox(top, volume, status)
-	return widget.NewCard("", "", feedback)
+	return ui.PanelCard("", "", feedback)
 }

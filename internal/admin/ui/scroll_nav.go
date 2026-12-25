@@ -1,9 +1,13 @@
 package ui
 
 import (
+	"image/color"
+
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -14,7 +18,7 @@ type ScrollNav struct {
 	OnSelected func(*container.TabItem)
 
 	navBox    *fyne.Container
-	navBtns   map[*container.TabItem]*widget.Button
+	navBtns   map[*container.TabItem]*NavItem
 	body      *fyne.Container
 	root      *fyne.Container
 	sidebar   fyne.CanvasObject
@@ -28,13 +32,15 @@ type ScrollNav struct {
 func NewScrollNav() *ScrollNav {
 	n := &ScrollNav{
 		navBox:   container.NewVBox(),
-		navBtns:  make(map[*container.TabItem]*widget.Button),
+		navBtns:  make(map[*container.TabItem]*NavItem),
 		body:     container.NewStack(),
 		selected: -1,
 	}
-	scroll := container.NewVScroll(container.NewPadded(n.navBox))
-	scroll.SetMinSize(fyne.NewSize(188, 200))
-	n.sidebar = container.NewBorder(nil, nil, nil, widget.NewSeparator(), scroll)
+	minW := canvas.NewRectangle(color.Transparent)
+	minW.SetMinSize(fyne.NewSize(190, 200))
+	scroll := container.NewVScroll(n.navBox)
+	sidePanel := NewSurface(ColorNameSurface, "", 0, 0, 6, 8, container.NewStack(minW, scroll))
+	n.sidebar = container.NewHBox(sidePanel, widget.NewSeparator())
 
 	n.menuBtn = widget.NewButtonWithIcon("Sections", theme.MenuIcon(), n.showPicker)
 	n.menuBtn.Alignment = widget.ButtonAlignLeading
@@ -103,11 +109,14 @@ func (n *ScrollNav) CreateRenderer() fyne.WidgetRenderer {
 }
 
 func (n *ScrollNav) Section(title string) {
+	topPad := float32(2)
 	if len(n.navBox.Objects) > 0 {
-		n.navBox.Add(widget.NewSeparator())
+		topPad = 10
 	}
-	lbl := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	n.navBox.Add(lbl)
+	txt := canvas.NewText(title, ThemeColor(theme.ColorNamePlaceHolder))
+	txt.TextSize = 11
+	txt.TextStyle = fyne.TextStyle{Bold: true}
+	n.navBox.Add(container.New(layout.NewCustomPaddedLayout(topPad, 2, 10, 4), txt))
 }
 
 func (n *ScrollNav) Append(item *container.TabItem) {
@@ -115,11 +124,9 @@ func (n *ScrollNav) Append(item *container.TabItem) {
 		return
 	}
 	n.Items = append(n.Items, item)
-	btn := widget.NewButtonWithIcon(item.Text, item.Icon, func() {
+	btn := NewNavItem(item.Text, item.Icon, func() {
 		n.Select(item)
 	})
-	btn.Alignment = widget.ButtonAlignLeading
-	btn.Importance = widget.LowImportance
 	n.navBtns[item] = btn
 	n.navBox.Add(btn)
 	if n.selected == -1 {
@@ -167,12 +174,7 @@ func (n *ScrollNav) SelectIndex(idx int) {
 		n.OnSelected(item)
 	}
 	for it, btn := range n.navBtns {
-		if it == item {
-			btn.Importance = widget.HighImportance
-		} else {
-			btn.Importance = widget.LowImportance
-		}
-		btn.Refresh()
+		btn.SetActive(it == item)
 	}
 	n.syncMenuLabel()
 	n.body.Objects = []fyne.CanvasObject{item.Content}

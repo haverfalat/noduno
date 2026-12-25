@@ -2,7 +2,6 @@ package admin
 
 import (
 	"fmt"
-	"image/color"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -11,24 +10,27 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"noduno/internal/admin/ui"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
 
 type deviceGridCard struct {
-	deviceID  int64
-	dev       protocol.Device
-	root      fyne.CanvasObject
-	border    *canvas.Rectangle
-	titleLbl  *widget.Label
-	badgeLbl  *widget.Label
-	img       *canvas.Image
-	hintLbl   *widget.Label
-	footerLbl *widget.Label
-	lastAt    time.Time
+	deviceID   int64
+	dev        protocol.Device
+	root       fyne.CanvasObject
+	surface    *ui.Surface
+	titleTxt   *canvas.Text
+	statusTxt  *canvas.Text
+	img        *canvas.Image
+	hintLbl    *widget.Label
+	footerTxt  *canvas.Text
+	previewErr string
+	lastAt     time.Time
 }
 
 type deviceGrid struct {
@@ -55,9 +57,22 @@ func (b *dashboard) newDeviceGrid() *deviceGrid {
 	g.intervalMs.Store(2000)
 	g.snapWidth.Store(720)
 	g.cardWidth.Store(320)
-	g.gridWrap = container.New(&responsiveGridLayout{minWidth: 320, pad: 8})
-	g.scroll = container.NewVScroll(g.gridWrap)
+	g.gridWrap = container.New(&responsiveGridLayout{minWidth: 320, pad: 10})
+	clearTap := newGridTapArea(func(fyne.KeyModifier) {
+		b.clearDeviceSelection()
+	}, nil)
+	g.scroll = container.NewVScroll(container.NewStack(
+		clearTap,
+		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), g.gridWrap),
+	))
 	return g
+}
+
+func (b *dashboard) clearDeviceSelection() {
+	if b.devices != nil {
+		b.devices.recordList.ClearSelection()
+	}
+	b.syncGridSelectionBorders()
 }
 
 func (g *deviceGrid) wake() {
@@ -86,114 +101,58 @@ func (b *dashboard) getOrCreateGridCard(d protocol.Device) *deviceGridCard {
 		return c
 	}
 
-	border := canvas.NewRectangle(color.Transparent)
-	border.StrokeWidth = 2
-	border.StrokeColor = color.NRGBA{R: 55, G: 65, B: 81, A: 180}
-	border.CornerRadius = 6
-
-	bg := canvas.NewRectangle(color.NRGBA{R: 15, G: 23, B: 42, A: 255})
-	bg.CornerRadius = 6
-
 	img := canvas.NewImageFromImage(nil)
 	img.FillMode = canvas.ImageFillContain
 	img.ScaleMode = canvas.ImageScaleSmooth
 
-	hintLbl := widget.NewLabel("Waiting for preview…")
+	hintLbl := ui.MutedLabel("Waiting for preview…")
 	hintLbl.Alignment = fyne.TextAlignCenter
 
-	titleLbl := widget.NewLabelWithStyle(d.Host, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	titleLbl.Truncation = fyne.TextTruncateEllipsis
-	badgeLbl := widget.NewLabel("")
-	badgeLbl.Alignment = fyne.TextAlignTrailing
-	footerLbl := widget.NewLabel("")
-	footerLbl.Truncation = fyne.TextTruncateEllipsis
+	titleTxt := canvas.NewText(d.Host, ui.ThemeColor(theme.ColorNameForeground))
+	titleTxt.TextSize = 13
+	titleTxt.TextStyle = fyne.TextStyle{Bold: true}
+	statusTxt := canvas.NewText("Offline", ui.ThemeColor(theme.ColorNameError))
+	statusTxt.TextSize = 12
+	statusTxt.Alignment = fyne.TextAlignTrailing
+	footerTxt := canvas.NewText("", ui.ThemeColor(theme.ColorNamePlaceHolder))
+	footerTxt.TextSize = 11.5
 
 	var card *deviceGridCard
-	tap := newGridTapArea(
-		func() {
-			if b.devices == nil {
-				return
-			}
-			key := strconv.FormatInt(d.ID, 10)
-			if b.devices.recordList.Selection.Keys == nil {
-				b.devices.recordList.Selection.Keys = map[string]bool{}
-			}
-			if b.devices.recordList.Selection.Keys[key] {
-				delete(b.devices.recordList.Selection.Keys, key)
-			} else {
-				b.devices.recordList.Selection.Keys[key] = true
-			}
-			b.devices.recordList.List.Refresh()
-			b.syncGridSelectionBorders()
-			if b.syncBulk != nil {
-				b.syncBulk()
-			}
-		},
-		func() {
-			b.deviceDetails(card.dev)
-		},
-	)
-
-	btnDesktop := widget.NewButtonWithIcon("", theme.ComputerIcon(), func() {
-		b.selectDevice(card.dev.ID)
-		b.deviceDetails(card.dev)
-		if cw := b.details[card.dev.ID]; cw != nil && cw.screen != nil {
-			cw.screen.start()
-		}
-	})
-	btnDesktop.Importance = widget.LowImportance
-	btnLock := widget.NewButtonWithIcon("", theme.WarningIcon(), func() {
-		b.openBatchLockDialog(b.Window, []protocol.Device{card.dev})
-	})
-	btnLock.Importance = widget.LowImportance
-	btnDetails := widget.NewButtonWithIcon("", theme.InfoIcon(), func() {
-		b.deviceDetails(card.dev)
-	})
-	btnDetails.Importance = widget.LowImportance
-
-	headerTap := newGridTapArea(nil, func() {
-		b.deviceDetails(card.dev)
-	})
-	header := container.NewStack(
-		container.NewBorder(nil, nil, nil, container.NewHBox(badgeLbl, btnDesktop, btnLock, btnDetails), titleLbl),
-	)
-	_ = headerTap
-	titleBox := container.NewStack(titleLbl, newGridTapArea(func() {
+	selectCard := func(mod fyne.KeyModifier) {
 		if b.devices == nil {
 			return
 		}
 		key := strconv.FormatInt(d.ID, 10)
-		if b.devices.recordList.Selection.Keys == nil {
-			b.devices.recordList.Selection.Keys = map[string]bool{}
-		}
-		if b.devices.recordList.Selection.Keys[key] {
-			delete(b.devices.recordList.Selection.Keys, key)
-		} else {
-			b.devices.recordList.Selection.Keys[key] = true
-		}
-		b.devices.recordList.List.Refresh()
+		b.devices.recordList.SelectKey(key, mod)
 		b.syncGridSelectionBorders()
-		if b.syncBulk != nil {
-			b.syncBulk()
-		}
-	}, func() {
+	}
+	openDetails := func() {
 		b.deviceDetails(card.dev)
-	}))
-	header = container.NewBorder(nil, nil, nil, container.NewHBox(badgeLbl, btnDesktop, btnLock, btnDetails), titleBox)
-	screenBox := container.NewStack(bg, img, container.NewCenter(hintLbl), tap)
-	inner := container.NewBorder(header, footerLbl, nil, nil, screenBox)
-	root := container.NewStack(border, container.NewPadded(inner))
+	}
+
+	tap := newGridTapArea(selectCard, openDetails)
+	viewport := ui.NewSurface(ui.ColorNameViewport, "", 0, 0, 0, 0,
+		container.NewStack(img, container.NewCenter(hintLbl), tap))
+
+	topMeta := container.NewBorder(nil, nil, nil, statusTxt, titleTxt)
+	infoStrip := container.NewStack(
+		container.New(layout.NewCustomPaddedLayout(5, 3, 4, 4), container.NewVBox(topMeta, footerTxt)),
+		newGridTapArea(selectCard, openDetails),
+	)
+
+	inner := container.NewBorder(nil, infoStrip, nil, nil, viewport)
+	surface := ui.NewSurface(ui.ColorNameSurface, "", 4, 0, 4, 4, inner)
 
 	card = &deviceGridCard{
 		deviceID:  d.ID,
 		dev:       d,
-		root:      root,
-		border:    border,
-		titleLbl:  titleLbl,
-		badgeLbl:  badgeLbl,
+		root:      surface,
+		surface:   surface,
+		titleTxt:  titleTxt,
+		statusTxt: statusTxt,
 		img:       img,
 		hintLbl:   hintLbl,
-		footerLbl: footerLbl,
+		footerTxt: footerTxt,
 	}
 
 	g.mu.Lock()
@@ -206,35 +165,45 @@ func (b *dashboard) getOrCreateGridCard(d protocol.Device) *deviceGridCard {
 
 func (b *dashboard) updateGridCardMeta(c *deviceGridCard, d protocol.Device) {
 	c.dev = d
-	c.titleLbl.SetText(d.Host)
+	c.titleTxt.Text = d.Host
+	c.titleTxt.Color = ui.ThemeColor(theme.ColorNameForeground)
+	c.titleTxt.Refresh()
 
 	st := deviceStateCell(d)
-	if !d.Online {
-		c.badgeLbl.SetText("Offline")
-		c.badgeLbl.Importance = widget.DangerImportance
+	switch {
+	case !d.Online:
+		c.statusTxt.Text = "Offline"
+		c.statusTxt.Color = ui.ThemeColor(theme.ColorNameError)
 		c.hintLbl.SetText("Offline")
 		c.hintLbl.Show()
-	} else if st.Text != "" && st.Text != "Normal" && st.Text != "-" {
-		c.badgeLbl.SetText(st.Text)
-		c.badgeLbl.Importance = st.Importance
-	} else {
-		c.badgeLbl.SetText("Online")
-		c.badgeLbl.Importance = widget.SuccessImportance
+	case st.Text != "" && st.Text != "Normal" && st.Text != "-":
+		c.statusTxt.Text = st.Text
+		switch st.Importance {
+		case widget.DangerImportance:
+			c.statusTxt.Color = ui.ThemeColor(theme.ColorNameError)
+		case widget.WarningImportance:
+			c.statusTxt.Color = ui.ThemeColor(theme.ColorNameWarning)
+		default:
+			c.statusTxt.Color = ui.ThemeColor(theme.ColorNamePrimary)
+		}
+	default:
+		c.statusTxt.Text = "Online"
+		c.statusTxt.Color = ui.ThemeColor(theme.ColorNameSuccess)
 	}
-	c.badgeLbl.Refresh()
+	c.statusTxt.Refresh()
 
 	if d.Online && !b.available(d, "screen") {
-		c.hintLbl.SetText("No screen capability")
+		c.hintLbl.SetText("No screen")
 		c.hintLbl.Show()
 	} else if d.Online && c.img.Image == nil {
-		c.hintLbl.SetText("Loading preview…")
+		if c.previewErr != "" {
+			c.hintLbl.SetText(c.previewErr)
+		} else {
+			c.hintLbl.SetText("Loading preview…")
+		}
 		c.hintLbl.Show()
 	}
 
-	user := d.Username
-	if user == "" {
-		user = "-"
-	}
 	cpuStr, ramStr := "-", "-"
 	if d.Report != nil && d.Report.Metrics != nil {
 		cpuStr = fmt.Sprintf("%.0f%%", d.Report.Metrics.CPUPct)
@@ -242,9 +211,11 @@ func (b *dashboard) updateGridCardMeta(c *deviceGridCard, d protocol.Device) {
 	}
 	ago := ""
 	if !c.lastAt.IsZero() {
-		ago = " · " + c.lastAt.Format("15:04:05")
+		ago = "  " + c.lastAt.Format("15:04")
 	}
-	c.footerLbl.SetText(fmt.Sprintf("%s · %s · CPU %s · RAM %s%s", user, platform(d.OS), cpuStr, ramStr, ago))
+	c.footerTxt.Text = fmt.Sprintf("%s  CPU %s  RAM %s%s", platform(d.OS), cpuStr, ramStr, ago)
+	c.footerTxt.Color = ui.ThemeColor(theme.ColorNamePlaceHolder)
+	c.footerTxt.Refresh()
 	b.syncGridCardBorder(c)
 }
 
@@ -254,13 +225,10 @@ func (b *dashboard) syncGridCardBorder(c *deviceGridCard) {
 		selected = b.devices.recordList.Selection.Keys[strconv.FormatInt(c.deviceID, 10)]
 	}
 	if selected {
-		c.border.StrokeColor = theme.Color(theme.ColorNamePrimary)
-		c.border.StrokeWidth = 3
+		c.surface.SetBorder(theme.ColorNamePrimary, 2)
 	} else {
-		c.border.StrokeColor = color.NRGBA{R: 55, G: 65, B: 81, A: 180}
-		c.border.StrokeWidth = 1.5
+		c.surface.SetBorder("", 0)
 	}
-	c.border.Refresh()
 }
 
 func (b *dashboard) syncGridSelectionBorders() {
@@ -302,7 +270,7 @@ func (b *dashboard) syncDeviceGrid(rows []protocol.Device) {
 	if rl, ok := g.gridWrap.Layout.(*responsiveGridLayout); ok {
 		rl.minWidth = w
 	} else {
-		g.gridWrap.Layout = &responsiveGridLayout{minWidth: w, pad: 8}
+		g.gridWrap.Layout = &responsiveGridLayout{minWidth: w, pad: 10}
 	}
 	g.gridWrap.Refresh()
 	if g.active.Load() {

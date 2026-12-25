@@ -10,6 +10,8 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"noduno/internal/admin/ui"
 )
 
 func (b *Handler) installer(group string) {
@@ -69,6 +71,7 @@ func (b *Handler) installer(group string) {
 			filename = "noduno-agent-android.apk"
 		}
 		save.SetFileName(filename)
+		ui.FitDialog(save, b, 960, 680)
 		save.Show()
 	}, b)
 }

@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"noduno/internal/admin/ui"
 	"noduno/pkg/protocol"
 )
 
@@ -31,6 +32,13 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	}
 	osChip := statusChip(theme.ComputerIcon(), fmt.Sprintf("%s / %s | Agent %s", platform(d.OS), d.Arch, verText), color.NRGBA{R: 70, G: 110, B: 180, A: 45})
 	chips := container.NewHBox(onlineChip, osChip)
+	if r.VM != nil && r.VM.Detected {
+		vmLabel := "VM"
+		if r.VM.Vendor != "" {
+			vmLabel = "VM: " + r.VM.Vendor
+		}
+		chips.Add(statusChip(theme.StorageIcon(), vmLabel, color.NRGBA{R: 139, G: 92, B: 246, A: 50}))
+	}
 	if r.SessionHelper != nil {
 		if r.SessionHelper.Connected {
 			chips.Add(statusChip(theme.AccountIcon(), fmt.Sprintf("Helper: %s (Sess %d)", r.SessionHelper.Username, r.SessionHelper.SessionID), color.NRGBA{R: 46, G: 160, B: 67, A: 45}))
@@ -87,9 +95,9 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 		}
 	}
 
-	actionCard := widget.NewCard("Quick Actions", "", container.NewVBox(
+	actionCard := ui.PanelCard("Quick Actions", "", container.NewVBox(
 		container.NewHBox(btnSurv, btnScreen, btnTerm, btnFiles, btnCam, btnAudio),
-		container.NewHBox(btnLock, btnDemo, btnWebsites, widget.NewSeparator(), btnRestartAgent, btnSleep, btnReboot, btnShutdown),
+		container.NewHBox(btnLock, btnDemo, btnWebsites, btnRestartAgent, btnSleep, btnReboot, btnShutdown),
 	))
 
 	topSection := container.NewVBox(chips)
@@ -145,7 +153,20 @@ func (b *dashboard) overview(w *computerWindow, d protocol.Device) fyne.CanvasOb
 	if r.Cores > 0 {
 		cores = fmt.Sprint(r.Cores)
 	}
-	system := facts("System", "Platform", platform(d.OS), "Release", r.System, "Kernel", r.Kernel, "Architecture", d.Arch, "Last boot", boot)
+	var vmStr, vmSignals string
+	if r.VM != nil {
+		if r.VM.Detected {
+			if r.VM.Vendor != "" {
+				vmStr = "Yes (" + r.VM.Vendor + ")"
+			} else {
+				vmStr = "Yes"
+			}
+		} else {
+			vmStr = "No"
+		}
+		vmSignals = strings.Join(r.VM.Signals, ", ")
+	}
+	system := facts("System", "Platform", platform(d.OS), "Release", r.System, "Kernel", r.Kernel, "Architecture", d.Arch, "VM", vmStr, "VM signals", vmSignals, "Last boot", boot)
 	hardware := facts("Hardware", "Model", r.Model, "Processor", r.Processor, "Physical cores", cores, "Logical CPUs", fmt.Sprint(d.CPUs), "Memory", total, "Available", available, "Swap used", swap)
 	inventory := facts("Inventory", "Computer", d.Host, "Device account", d.Username, "Group", d.Group, "Agent", d.Version, "Enrollment IP", d.IP, "Device ID", fmt.Sprint(d.ID))
 	var ips []string

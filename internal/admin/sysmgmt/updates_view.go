@@ -244,7 +244,7 @@ func (b *Handler) updatesPage() fyne.CanvasObject {
 		fileEntry := widget.NewEntry()
 		fileEntry.SetPlaceHolder("Select compiled agent or admin binary")
 		browse := widget.NewButton("Browse...", func() {
-			dialog.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
+			ui.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
 				if err == nil && r != nil {
 					if adminplatform.BrowserServer() != "" {
 						fileEntry.SetText(r.URI().String())

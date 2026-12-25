@@ -133,7 +133,10 @@ func (b *Handler) surveillanceView(w state.DeviceContext) fyne.CanvasObject {
 		widget.NewSeparator(),
 	)
 
-	videoSplit := container.NewHSplit(screenPane, cameraPane)
+	videoSplit := container.NewHSplit(
+		ui.PanelCard("Screen", "", screenPane),
+		ui.PanelCard("Camera", "", cameraPane),
+	)
 	videoSplit.Offset = 0.58
 
 	mainSplit := container.NewVSplit(videoSplit, audioDock)

@@ -122,7 +122,7 @@ func (b *Handler) openBulkActionDialog(action Action, targets []protocol.Device)
 			e.SetPlaceHolder(field.Placeholder)
 			e.SetText(field.Default)
 			browse := widget.NewButton("Browse…", func() {
-				dialog.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
+				ui.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
 					if err == nil && r != nil {
 						if adminplatform.BrowserServer() != "" {
 							e.SetText(r.URI().String())
@@ -146,7 +146,7 @@ func (b *Handler) openBulkActionDialog(action Action, targets []protocol.Device)
 			e.SetPlaceHolder(field.Placeholder)
 			e.SetText(field.Default)
 			browse := widget.NewButton("Browse…", func() {
-				dialog.ShowFolderOpen(func(u fyne.ListableURI, err error) {
+				ui.ShowFolderOpen(func(u fyne.ListableURI, err error) {
 					if err == nil && u != nil {
 						e.SetText(u.Path())
 					}
@@ -180,7 +180,7 @@ func (b *Handler) openBulkActionDialog(action Action, targets []protocol.Device)
 		content.Add(form)
 	}
 	if previewLabel != nil {
-		content.Add(widget.NewCard("Live Notification Preview", "", previewLabel))
+		content.Add(ui.PanelCard("Live Notification Preview", "", previewLabel))
 	}
 	content.Add(widget.NewAccordion(widget.NewAccordionItem(fmt.Sprintf("Target validation (%d)", len(targets)), targetsBox)))
 

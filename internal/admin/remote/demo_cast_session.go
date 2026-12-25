@@ -142,11 +142,11 @@ func (b *Handler) buildCastBar() *fyne.Container {
 		n, mode, fps := len(sess.targets), sess.mode, sess.fps
 		sess.mu.Unlock()
 		if sess.paused.Load() {
-			lbl.SetText(fmt.Sprintf("Screen Cast PAUSED (%s, %d FPS) · %d device(s)", mode, fps, n))
+			lbl.SetText(fmt.Sprintf("Screen Cast PAUSED (%s, %d FPS) - %d device(s)", mode, fps, n))
 			pauseBtn.SetText("Resume")
 			pauseBtn.SetIcon(theme.MediaPlayIcon())
 		} else {
-			lbl.SetText(fmt.Sprintf("Casting Screen (%s, %d FPS) · %d device(s)", mode, fps, n))
+			lbl.SetText(fmt.Sprintf("Casting Screen (%s, %d FPS) - %d device(s)", mode, fps, n))
 			pauseBtn.SetText("Pause")
 			pauseBtn.SetIcon(theme.MediaPauseIcon())
 		}
@@ -237,7 +237,7 @@ func (b *Handler) buildTargetPicker(initial []protocol.Device, onlineOnly bool) 
 		if d.Online {
 			st = "online"
 		}
-		chk := widget.NewCheck(fmt.Sprintf("%s (%s · %s · %s)", d.Host, d.Group, platform(d.OS), st), func(on bool) {
+		chk := widget.NewCheck(fmt.Sprintf("%s (%s, %s, %s)", d.Host, d.Group, platform(d.OS), st), func(on bool) {
 			if on {
 				selectedIDs[d.ID] = true
 			} else {

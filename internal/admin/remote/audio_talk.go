@@ -18,7 +18,7 @@ import (
 	"noduno/pkg/protocol"
 )
 
-func newLocalAudioSourceSelect() (*widget.Select, func() string) {
+func newLocalAudioSourceSelect() (fyne.CanvasObject, *widget.Select, func() string) {
 	devs := adminmedia.ListLocalMics()
 	var inputs, outputs []adminmedia.LocalMicDevice
 	for _, m := range devs {
@@ -29,59 +29,89 @@ func newLocalAudioSourceSelect() (*widget.Select, func() string) {
 		}
 	}
 
-	const hdrIn = "â”€â”€ Audio Inputs (Mic) â”€â”€"
-	const hdrOut = "â”€â”€ Audio Outputs (System Audio) â”€â”€"
-	labels := []string{hdrIn, "Default Microphone"}
-	ids := map[string]string{"Default Microphone": "default"}
-	defLabel := "Default Microphone"
+	const hdrIn = "Inputs"
+	const hdrOut = "Outputs"
+	var inLabels, outLabels []string
+	inIDs := map[string]string{"Default Microphone": "default"}
+	outIDs := map[string]string{"Default System Audio": "out:default"}
+	defIn := "Default Microphone"
+	inLabels = append(inLabels, defIn)
 
 	for _, m := range inputs {
 		lbl := m.Name
-		if _, exists := ids[lbl]; exists {
+		if _, exists := inIDs[lbl]; exists {
 			lbl += " (" + m.ID + ")"
 		}
-		labels = append(labels, lbl)
-		ids[lbl] = m.ID
+		inLabels = append(inLabels, lbl)
+		inIDs[lbl] = m.ID
 		if m.Default {
-			defLabel = lbl
+			defIn = lbl
 		}
 	}
 
-	if len(outputs) > 0 {
-		labels = append(labels, hdrOut, "Default System Audio")
-		ids["Default System Audio"] = "out:default"
-		for _, m := range outputs {
-			lbl := "Output: " + m.Name
-			if _, exists := ids[lbl]; exists {
-				lbl += " (" + strings.TrimPrefix(m.ID, "out:") + ")"
+	defOut := "Default System Audio"
+	outLabels = append(outLabels, defOut)
+	for _, m := range outputs {
+		lbl := m.Name
+		if _, exists := outIDs[lbl]; exists {
+			lbl += " (" + strings.TrimPrefix(m.ID, "out:") + ")"
+		}
+		outLabels = append(outLabels, lbl)
+		outIDs[lbl] = m.ID
+	}
+
+	mode := hdrIn
+	selectedID := inIDs[defIn]
+	sel := widget.NewSelect(inLabels, nil)
+	sel.OnChanged = func(val string) {
+		if mode == hdrOut {
+			if id, ok := outIDs[val]; ok {
+				selectedID = id
 			}
-			labels = append(labels, lbl)
-			ids[lbl] = m.ID
+		} else {
+			if id, ok := inIDs[val]; ok {
+				selectedID = id
+			}
 		}
 	}
+	sel.SetSelected(defIn)
 
-	lastValid := defLabel
-	var sel *widget.Select
-	sel = widget.NewSelect(labels, func(val string) {
-		if val == hdrIn || val == hdrOut {
-			sel.SetSelected(lastValid)
-			return
+	var btnIn, btnOut *widget.Button
+	setMode := func(next string) {
+		mode = next
+		if mode == hdrOut {
+			sel.Options = outLabels
+			sel.SetSelected(defOut)
+			btnOut.Importance = widget.HighImportance
+			btnIn.Importance = widget.LowImportance
+		} else {
+			sel.Options = inLabels
+			sel.SetSelected(defIn)
+			btnIn.Importance = widget.HighImportance
+			btnOut.Importance = widget.LowImportance
 		}
-		if _, ok := ids[val]; ok {
-			lastValid = val
-		}
-	})
-	sel.SetSelected(defLabel)
-	return sel, func() string {
-		if id, ok := ids[lastValid]; ok {
-			return id
+		sel.Refresh()
+		btnIn.Refresh()
+		btnOut.Refresh()
+	}
+	btnIn = widget.NewButton("Mic", func() { setMode(hdrIn) })
+	btnOut = widget.NewButton("System", func() { setMode(hdrOut) })
+	btnIn.Importance = widget.HighImportance
+	btnOut.Importance = widget.LowImportance
+	if len(outputs) == 0 {
+		btnOut.Disable()
+	}
+	picker := container.NewBorder(nil, nil, container.NewHBox(btnIn, btnOut), nil, sel)
+	return picker, sel, func() string {
+		if selectedID != "" {
+			return selectedID
 		}
 		return "default"
 	}
 }
 
 func (b *Handler) newAudioTalkbackPanel(d protocol.Device, scope *state.ViewScope, remoteOutputs []protocol.Output, compact bool) (fyne.CanvasObject, func()) {
-	localSelect, getSelectedLocal := newLocalAudioSourceSelect()
+	localPicker, localSelect, getSelectedLocal := newLocalAudioSourceSelect()
 
 	targetLabels := []string{"Default Remote Output", "All Remote Outputs"}
 	targetIDs := map[string]string{
@@ -270,18 +300,17 @@ func (b *Handler) newAudioTalkbackPanel(d protocol.Device, scope *state.ViewScop
 	var card fyne.CanvasObject
 	if compact {
 		talkBtn.SetText("Talk")
-		card = widget.NewCard("", "", container.NewVBox(
+		card = ui.PanelCard("", "", container.NewVBox(
 			container.NewBorder(nil, nil, ui.Heading("Talkback"), talkBtn, nil),
-			container.NewGridWithColumns(2, localSelect, targetSelect),
+			localPicker,
+			targetSelect,
 			vu,
 			status,
 		))
 	} else {
-		card = widget.NewCard("Talk to Device", "", container.NewVBox(
-			container.NewGridWithColumns(2,
-				container.NewBorder(nil, nil, widget.NewLabel("Source"), nil, localSelect),
-				container.NewBorder(nil, nil, widget.NewLabel("Target Output"), nil, targetSelect),
-			),
+		card = ui.PanelCard("Talk to Device", "", container.NewVBox(
+			container.NewBorder(nil, nil, widget.NewLabel("Source"), nil, localPicker),
+			container.NewBorder(nil, nil, widget.NewLabel("Target Output"), nil, targetSelect),
 			container.NewBorder(nil, nil, widget.NewLabel("Mic Level"), talkBtn, vu),
 			status,
 		))

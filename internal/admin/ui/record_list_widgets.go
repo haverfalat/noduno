@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -17,15 +18,8 @@ type recordWidget struct {
 }
 
 func (l *recordWidget) Tapped(*fyne.PointEvent) {
-	if l.owner == nil || len(l.owner.Selection.Keys) == 0 {
-		return
-	}
-	l.owner.Selection.Keys = nil
-	l.owner.cursor = -1
-	l.UnselectAll()
-	l.Refresh()
-	if l.owner.Changed != nil {
-		l.owner.Changed("")
+	if l.owner != nil {
+		l.owner.ClearSelection()
 	}
 }
 
@@ -35,8 +29,7 @@ func (l *recordWidget) TypedKey(event *fyne.KeyEvent) {
 		return
 	}
 	if event.Name == fyne.KeyEscape {
-		l.owner.Selection.Keys = nil
-		l.Refresh()
+		l.owner.ClearSelection()
 		return
 	}
 	l.List.TypedKey(event)
@@ -48,6 +41,9 @@ func (l *recordWidget) TypedShortcut(shortcut fyne.Shortcut) {
 			l.owner.Selection.Keys[row.Key] = true
 		}
 		l.Refresh()
+		if l.owner.Changed != nil && len(l.owner.Rows) > 0 {
+			l.owner.Changed(l.owner.Rows[0].Key)
+		}
 	}
 }
 
@@ -58,9 +54,34 @@ type recordRow struct {
 	accent       *canvas.Rectangle
 	owner        *RecordList
 	index        int
+	hovered      bool
 	modifier     fyne.KeyModifier
 	mouseHandled bool
 }
+
+func (r *recordRow) syncVisuals() {
+	selected := r.index >= 0 && r.index < len(r.owner.Rows) && r.owner.Selection.Keys[r.owner.Rows[r.index].Key]
+	wantBg := color.Color(color.Transparent)
+	wantAccent := color.Color(color.Transparent)
+	if selected {
+		wantBg = ThemeColor(theme.ColorNameSelection)
+		wantAccent = ThemeColor(theme.ColorNamePrimary)
+	} else if r.hovered {
+		wantBg = ThemeColor(theme.ColorNameHover)
+	}
+	if r.background.FillColor != wantBg {
+		r.background.FillColor = wantBg
+		r.background.Refresh()
+	}
+	if r.accent.FillColor != wantAccent {
+		r.accent.FillColor = wantAccent
+		r.accent.Refresh()
+	}
+}
+
+func (r *recordRow) MouseIn(*desktop.MouseEvent)    { r.hovered = true; r.syncVisuals() }
+func (r *recordRow) MouseMoved(*desktop.MouseEvent) {}
+func (r *recordRow) MouseOut()                      { r.hovered = false; r.syncVisuals() }
 
 func (r *recordRow) CreateRenderer() fyne.WidgetRenderer {
 	r.accent.SetMinSize(fyne.NewSize(3, 1))

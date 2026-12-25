@@ -9,6 +9,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
@@ -41,6 +42,7 @@ func Run() {
 		return
 	}
 
+	enableHighDPI()
 	a := app.NewWithID("io.noduno.admin")
 	a.SetIcon(appIcon)
 	setNativeDockIcon()
@@ -48,7 +50,7 @@ func Run() {
 	applyAppearance(a, d, m)
 	w := a.NewWindow("Noduno")
 	if browserServer() == "" {
-		w.Resize(fyne.NewSize(410, 340))
+		w.Resize(fyne.NewSize(460, 440))
 		w.CenterOnScreen()
 	}
 	startup(w)
@@ -70,6 +72,9 @@ func (l maxWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 func login(w fyne.Window) {
 	prefs := fyne.CurrentApp().Preferences()
 	user, password, server := widget.NewEntry(), widget.NewPasswordEntry(), widget.NewEntry()
+	user.SetPlaceHolder("admin")
+	password.SetPlaceHolder("Password")
+	server.SetPlaceHolder("https://noduno.example.com")
 	user.SetText(prefs.String("username"))
 	rememberCheck := widget.NewCheck("Remember password", func(on bool) {
 		if !on {
@@ -147,13 +152,29 @@ func login(w fyne.Window) {
 	user.OnSubmitted = func(string) { w.Canvas().Focus(password) }
 	password.OnSubmitted = func(string) { submit.OnTapped() }
 	server.OnSubmitted = password.OnSubmitted
-	panel := container.NewVBox(heading("Username"), user, heading("Password"), password)
+
+	logoImg := canvas.NewImageFromResource(appIcon)
+	logoImg.FillMode = canvas.ImageFillContain
+	logoImg.SetMinSize(fyne.NewSize(24, 24))
+	brandRow := container.NewHBox(
+		container.NewCenter(logoImg),
+		widget.NewLabelWithStyle("Sign in to Noduno", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+	)
+
+	panel := container.NewVBox(
+		brandRow,
+		widget.NewSeparator(),
+		widget.NewLabelWithStyle("Username", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		user,
+		widget.NewLabelWithStyle("Password", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		password,
+	)
 	if origin == "" {
-		panel.Add(heading("Server"))
+		panel.Add(widget.NewLabelWithStyle("Server", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
 		panel.Add(server)
 	}
 	panel.Add(rememberCheck)
-	panel.Add(container.NewPadded(submit))
+	panel.Add(container.New(layout.NewCustomPaddedLayout(6, 0, 0, 0), submit))
 	if origin == "" && !isAdminInstalled() {
 		var instBtn *widget.Button
 		instBtn = widget.NewButton("Install to Start Menu / Applications", func() {
@@ -179,12 +200,12 @@ func login(w fyne.Window) {
 		instBtn.Importance = widget.LowImportance
 		panel.Add(instBtn)
 	}
+	padded := container.New(layout.NewCustomPaddedLayout(24, 24, 24, 24), panel)
+	centered := container.New(maxWidthLayout{maxW: 380}, padded)
 	if origin != "" {
-		panel.Objects = append([]fyne.CanvasObject{heading("Noduno Admin")}, panel.Objects...)
-		padded := container.New(layout.NewCustomPaddedLayout(16, 16, 16, 16), panel)
-		w.SetContent(container.NewVScroll(container.New(maxWidthLayout{maxW: 380}, padded)))
+		w.SetContent(container.NewVScroll(centered))
 	} else {
-		w.SetContent(container.New(layout.NewCustomPaddedLayout(18, 18, 24, 24), panel))
+		w.SetContent(centered)
 	}
 	if user.Text == "" {
 		w.Canvas().Focus(user)

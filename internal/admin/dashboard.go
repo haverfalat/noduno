@@ -10,10 +10,12 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"noduno/internal/admin/remote"
+	"noduno/internal/admin/ui"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -29,15 +31,18 @@ type dashboard struct {
 	tabs              *container.AppTabs
 	devices           *deviceList
 	grid              *deviceGrid
+	inspector         *deviceInspector
 	groups, accounts  *grid
 	search            *widget.Entry
 	filter            *widget.Select
 	stateFilter       *widget.Select
 	status            *widget.Label
+	fleetSummary      *widget.Label
 	details           map[int64]*computerWindow
 	filesTab, termTab *workspace
 	bulk              *bulkEngine
 	syncBulk          func()
+	bulkWrap          *fyne.Container
 	collabSummary     *widget.Label
 	devicesTop        *fyne.Container
 	notifs            *notificationCenter
@@ -57,15 +62,78 @@ func isNarrowWindow(w fyne.Window) bool {
 	return sz.Width > 0 && sz.Width < 760
 }
 
+func (b *dashboard) openAppearanceDialog() {
+	curDensity, curTheme := loadAppearance(fyne.CurrentApp())
+	densitySel := widget.NewRadioGroup([]string{"Ultra", "Compact", "Comfortable"}, func(v string) {
+		d := densityCompact
+		switch v {
+		case "Ultra":
+			d = densityUltra
+		case "Comfortable":
+			d = densityComfortable
+		}
+		curDensity = d
+		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
+	})
+	switch curDensity {
+	case densityUltra:
+		densitySel.SetSelected("Ultra")
+	case densityComfortable:
+		densitySel.SetSelected("Comfortable")
+	default:
+		densitySel.SetSelected("Compact")
+	}
+
+	themeSel := widget.NewRadioGroup([]string{"System", "Dark", "Light"}, func(v string) {
+		m := themeSystem
+		switch v {
+		case "Dark":
+			m = themeDark
+		case "Light":
+			m = themeLight
+		}
+		curTheme = m
+		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
+	})
+	switch curTheme {
+	case themeDark:
+		themeSel.SetSelected("Dark")
+	case themeLight:
+		themeSel.SetSelected("Light")
+	default:
+		themeSel.SetSelected("System")
+	}
+
+	content := container.NewVBox(
+		widget.NewLabelWithStyle("Theme", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		themeSel,
+		widget.NewSeparator(),
+		widget.NewLabelWithStyle("Density", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		densitySel,
+	)
+	dlg := dialog.NewCustom("Appearance", "Done", container.NewPadded(content), b.Window)
+	fitDialog(dlg, b.Window, 340, 360)
+	dlg.Show()
+}
+
 func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	if w == nil {
 		w = fyne.CurrentApp().NewWindow("Noduno")
 	} else {
 		w.SetTitle("Noduno")
 	}
-	b := &dashboard{Window: w, api: c, admin: admin,
-		done: make(chan struct{}), details: make(map[int64]*computerWindow), status: widget.NewLabel("Loading..."),
-		bulk: newBulkEngine(), notifs: newNotificationCenter(), bgTasks: newBgTaskManager()}
+	b := &dashboard{
+		Window:       w,
+		api:          c,
+		admin:        admin,
+		done:         make(chan struct{}),
+		details:      make(map[int64]*computerWindow),
+		status:       ui.MutedLabel("Loading..."),
+		fleetSummary: ui.MutedLabel(""),
+		bulk:         newBulkEngine(),
+		notifs:       newNotificationCenter(),
+		bgTasks:      newBgTaskManager(),
+	}
 	lazyDash := map[*container.TabItem]func() fyne.CanvasObject{}
 	addDashLazy := func(title string, icon fyne.Resource, build func() fyne.CanvasObject) *container.TabItem {
 		item := container.NewTabItemWithIcon(title, icon, container.NewCenter(widget.NewLabel("Loading "+title+"...")))
@@ -96,7 +164,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	mobile := isNarrowWindow(b.Window)
 	var mobileBody *fyne.Container
 	var desktopBody *fyne.Container
-	var sidebarBtns []*widget.Button
+	var sidebarItems []*ui.NavItem
 	if mobile {
 		mobileBody = container.NewStack(b.tabs.Selected().Content)
 	} else {
@@ -104,18 +172,13 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	}
 	updateSidebarHighlight := func() {
 		sel := b.tabs.SelectedIndex()
-		for i, btn := range sidebarBtns {
-			if i == sel {
-				btn.Importance = widget.HighImportance
-			} else {
-				btn.Importance = widget.LowImportance
-			}
-			btn.Refresh()
+		for i, nav := range sidebarItems {
+			nav.SetActive(i == sel)
 		}
 	}
-	breadcrumb := heading("Noduno / Devices")
+	pageTitle := heading("Devices")
 	b.tabs.OnSelected = func(item *container.TabItem) {
-		breadcrumb.SetText("Noduno / " + item.Text)
+		pageTitle.SetText(item.Text)
 		b.logUI(0, "tab.select", item.Text, map[string]any{"tab": item.Text})
 		if build, ok := lazyDash[item]; ok {
 			delete(lazyDash, item)
@@ -136,48 +199,8 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		}
 	}
 
-	curDensity, curTheme := loadAppearance(fyne.CurrentApp())
-	densitySel := widget.NewSelect([]string{"Ultra", "Compact", "Comfortable"}, func(v string) {
-		d := densityCompact
-		switch v {
-		case "Ultra":
-			d = densityUltra
-		case "Comfortable":
-			d = densityComfortable
-		}
-		curDensity = d
-		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
-	})
-	switch curDensity {
-	case densityUltra:
-		densitySel.SetSelected("Ultra")
-	case densityComfortable:
-		densitySel.SetSelected("Comfortable")
-	default:
-		densitySel.SetSelected("Compact")
-	}
-
-	themeSel := widget.NewSelect([]string{"System", "Dark", "Light"}, func(v string) {
-		m := themeSystem
-		switch v {
-		case "Dark":
-			m = themeDark
-		case "Light":
-			m = themeLight
-		}
-		curTheme = m
-		applyAppearance(fyne.CurrentApp(), curDensity, curTheme)
-	})
-	switch curTheme {
-	case themeDark:
-		themeSel.SetSelected("Dark")
-	case themeLight:
-		themeSel.SetSelected("Light")
-	default:
-		themeSel.SetSelected("System")
-	}
-
 	notifBtn := widget.NewButtonWithIcon("Alerts", theme.WarningIcon(), func() { b.notifs.Show(b.Window) })
+	notifBtn.Alignment = widget.ButtonAlignLeading
 	notifBtn.Importance = widget.LowImportance
 	b.notifs.OnChange = func(unread int) {
 		if unread > 0 {
@@ -190,18 +213,41 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 		notifBtn.Refresh()
 	}
 
-	paletteBtn := widget.NewButtonWithIcon("Cmd+K", theme.SearchIcon(), func() {
+	paletteBtn := widget.NewButtonWithIcon("", theme.SearchIcon(), func() {
 		if b.openPalette != nil {
 			b.openPalette()
 		}
 	})
 	paletteBtn.Importance = widget.LowImportance
-	helpBtn := widget.NewButtonWithIcon("Shortcuts", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
-	helpBtn.Importance = widget.LowImportance
 
-	var mobileMenuBtn *widget.Button
+	focusSearch := func(fyne.Shortcut) {
+		if b.search != nil {
+			b.tabs.SelectIndex(0)
+			b.Canvas().Focus(b.search)
+		}
+	}
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierSuper}, focusSearch)
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierControl}, focusSearch)
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierSuper}, func(fyne.Shortcut) { b.refresh() })
+	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { b.refresh() })
+	b.Canvas().SetOnTypedKey(func(ev *fyne.KeyEvent) {
+		if ev.Name == fyne.KeyEscape && b.tabs != nil && b.tabs.SelectedIndex() == 0 {
+			b.clearDeviceSelection()
+		}
+	})
+
+	refresh := widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), b.refresh)
+	refresh.Importance = widget.LowImportance
+
+	footerRow := container.New(layout.NewCustomPaddedLayout(3, 3, 10, 10),
+		container.NewBorder(nil, nil, b.fleetSummary, container.NewHBox(b.status, refresh)),
+	)
+	footer := container.NewVBox(widget.NewSeparator(), footerRow)
+
+	banners := container.NewVBox(b.buildCastBar(), b.bgTasks.View())
+
 	if mobile {
-		mobileMenuBtn = widget.NewButtonWithIcon("", theme.MenuIcon(), func() {
+		mobileMenuBtn := widget.NewButtonWithIcon("", theme.MenuIcon(), func() {
 			list := container.NewVBox()
 			var dlg dialog.Dialog
 			for i, it := range b.tabs.Items {
@@ -226,83 +272,77 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 			dlg.Show()
 		})
 		mobileMenuBtn.Importance = widget.HighImportance
-	}
-
-	var topRow fyne.CanvasObject
-	if mobile {
-		topRow = container.NewBorder(nil, nil, mobileMenuBtn, container.NewHBox(paletteBtn, notifBtn), breadcrumb)
+		topRow := container.NewPadded(container.NewBorder(nil, nil, mobileMenuBtn, container.NewHBox(paletteBtn, notifBtn), pageTitle))
+		b.SetContent(container.NewBorder(container.NewVBox(topRow, widget.NewSeparator(), banners), footer, nil, nil, mobileBody))
 	} else {
-		rightTools := container.NewHBox(paletteBtn, densitySel, themeSel, notifBtn, helpBtn)
-		topRow = container.NewBorder(nil, nil, breadcrumb, rightTools, nil)
-	}
-	topBar := container.NewVBox(
-		topRow,
-		b.buildCastBar(),
-		b.bgTasks.View(),
-		widget.NewSeparator(),
-	)
+		logoImg := canvas.NewImageFromResource(appIcon)
+		logoImg.FillMode = canvas.ImageFillContain
+		logoImg.SetMinSize(fyne.NewSize(20, 20))
+		brandRow := container.New(layout.NewCustomPaddedLayout(6, 8, 10, 8),
+			container.NewHBox(
+				container.NewCenter(logoImg),
+				widget.NewLabelWithStyle("Noduno", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+				layout.NewSpacer(),
+				paletteBtn,
+			),
+		)
 
-	focusSearch := func(fyne.Shortcut) {
-		if b.search != nil {
-			b.tabs.SelectIndex(0)
-			b.Canvas().Focus(b.search)
-		}
-	}
-	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierSuper}, focusSearch)
-	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeySlash, Modifier: fyne.KeyModifierControl}, focusSearch)
-	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierSuper}, func(fyne.Shortcut) { b.refresh() })
-	b.Canvas().AddShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyR, Modifier: fyne.KeyModifierControl}, func(fyne.Shortcut) { b.refresh() })
-
-	refresh := widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), b.refresh)
-	changePW := widget.NewButtonWithIcon("Password", theme.SettingsIcon(), b.changeOwnPassword)
-	exit := widget.NewButtonWithIcon("Sign out", theme.LogoutIcon(), func() { b.signOut(false) })
-	refresh.Importance, changePW.Importance, exit.Importance = widget.LowImportance, widget.LowImportance, widget.LowImportance
-	var footerRow fyne.CanvasObject = container.NewBorder(nil, nil, b.status, container.NewHBox(refresh, changePW, exit), nil)
-	if mobile {
-		footerRow = container.NewHScroll(container.NewHBox(b.status, refresh, changePW, exit))
-	}
-	footer := container.NewVBox(widget.NewSeparator(), footerRow)
-	var mainCenter fyne.CanvasObject = b.tabs
-	if mobileBody != nil {
-		mainCenter = mobileBody
-	} else if desktopBody != nil {
-		sideCol := container.NewVBox()
-		sectionBreaks := map[int]string{
-			0: "FLEET",
-			3: "AUTOMATION",
-			5: "SYSTEM",
-		}
+		navCol := container.NewVBox()
 		for i, it := range b.tabs.Items {
-			if sec, ok := sectionBreaks[i]; ok {
-				if i > 0 {
-					sideCol.Add(widget.NewSeparator())
-				}
-				sideCol.Add(widget.NewLabelWithStyle(sec, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
+			if i == 3 || i == 5 {
+				navCol.Add(widget.NewSeparator())
 			}
 			idx := i
-			btn := widget.NewButtonWithIcon(it.Text, it.Icon, func() {
+			nav := ui.NewNavItem(it.Text, it.Icon, func() {
 				b.tabs.SelectIndex(idx)
 			})
-			btn.Alignment = widget.ButtonAlignLeading
-			if idx == b.tabs.SelectedIndex() {
-				btn.Importance = widget.HighImportance
-			} else {
-				btn.Importance = widget.LowImportance
-			}
-			sidebarBtns = append(sidebarBtns, btn)
-			sideCol.Add(btn)
+			nav.SetActive(idx == b.tabs.SelectedIndex())
+			sidebarItems = append(sidebarItems, nav)
+			navCol.Add(nav)
 		}
-		minW := canvas.NewRectangle(color.Transparent)
-		minW.SetMinSize(fyne.NewSize(176, 1))
-		sidebar := container.NewHBox(
-			container.NewPadded(container.NewStack(minW, container.NewVScroll(sideCol))),
+
+		appearanceBtn := widget.NewButtonWithIcon("Appearance", theme.ColorPaletteIcon(), b.openAppearanceDialog)
+		appearanceBtn.Alignment = widget.ButtonAlignLeading
+		appearanceBtn.Importance = widget.LowImportance
+
+		shortcutsBtn := widget.NewButtonWithIcon("Shortcuts", theme.HelpIcon(), func() { showShortcutsDialog(b.Window) })
+		shortcutsBtn.Alignment = widget.ButtonAlignLeading
+		shortcutsBtn.Importance = widget.LowImportance
+
+		changePW := widget.NewButtonWithIcon("Password", theme.SettingsIcon(), b.changeOwnPassword)
+		changePW.Alignment = widget.ButtonAlignLeading
+		changePW.Importance = widget.LowImportance
+
+		exit := widget.NewButtonWithIcon("Sign out", theme.LogoutIcon(), func() { b.signOut(false) })
+		exit.Alignment = widget.ButtonAlignLeading
+		exit.Importance = widget.LowImportance
+
+		sideFooter := container.NewVBox(
 			widget.NewSeparator(),
+			notifBtn,
+			appearanceBtn,
+			shortcutsBtn,
+			changePW,
+			exit,
 		)
-		mainCenter = container.NewBorder(nil, nil, sidebar, nil, container.NewPadded(desktopBody))
+
+		minW := canvas.NewRectangle(color.Transparent)
+		minW.SetMinSize(fyne.NewSize(188, 1))
+		sideInner := container.NewBorder(
+			container.NewVBox(brandRow, widget.NewSeparator()),
+			sideFooter,
+			nil,
+			nil,
+			container.NewVScroll(navCol),
+		)
+		sidePanel := ui.NewSurface(ui.ColorNameSurface, "", 0, 0, 6, 6, container.NewStack(minW, sideInner))
+		sidebar := container.NewHBox(sidePanel, widget.NewSeparator())
+		rightContent := container.NewBorder(banners, footer, nil, nil, desktopBody)
+		b.SetContent(container.NewBorder(nil, nil, sidebar, nil, rightContent))
 	}
-	b.SetContent(container.NewPadded(container.NewBorder(topBar, footer, nil, nil, mainCenter)))
+
 	if browserServer() == "" {
-		b.Resize(fyne.NewSize(1240, 740))
+		b.Resize(fyne.NewSize(1240, 760))
 	}
 	b.CenterOnScreen()
 	b.SetOnClosed(b.stop)

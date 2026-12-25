@@ -15,6 +15,11 @@ const (
 	ThemeSystem = "system"
 	ThemeDark   = "dark"
 	ThemeLight  = "light"
+
+	ColorNameSurface    fyne.ThemeColorName = "noduno.surface"
+	ColorNameSurfaceAlt fyne.ThemeColorName = "noduno.surface.alt"
+	ColorNameBorder     fyne.ThemeColorName = "noduno.border"
+	ColorNameViewport   fyne.ThemeColorName = "noduno.viewport"
 )
 
 type nodunoTheme struct {
@@ -49,6 +54,13 @@ func ApplyAppearance(a fyne.App, density, mode string) {
 	a.Settings().SetTheme(nodunoTheme{Theme: theme.DefaultTheme(), density: density, mode: mode})
 }
 
+func ThemeColor(name fyne.ThemeColorName) color.Color {
+	if a := fyne.CurrentApp(); a != nil {
+		return a.Settings().Theme().Color(name, a.Settings().ThemeVariant())
+	}
+	return nodunoTheme{Theme: theme.DefaultTheme(), mode: ThemeDark}.Color(name, theme.VariantDark)
+}
+
 func (t nodunoTheme) effectiveVariant(variant fyne.ThemeVariant) fyne.ThemeVariant {
 	switch t.mode {
 	case ThemeLight:
@@ -63,25 +75,35 @@ func (t nodunoTheme) effectiveVariant(variant fyne.ThemeVariant) fyne.ThemeVaria
 func (t nodunoTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
 	v := t.effectiveVariant(variant)
 	pick := func(light, dark uint32) color.Color {
-		rgb := light
-		if v != theme.VariantLight {
-			rgb = dark
+		rgb := dark
+		if v == theme.VariantLight {
+			rgb = light
 		}
 		return color.NRGBA{R: byte(rgb >> 16), G: byte(rgb >> 8), B: byte(rgb), A: 255}
 	}
 	switch name {
 	case theme.ColorNameBackground:
 		return pick(0xf6f8fb, 0x0f141d)
-	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+	case ColorNameSurface, theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
 		return pick(0xffffff, 0x161d29)
-	case theme.ColorNameHeaderBackground, theme.ColorNameButton:
+	case ColorNameSurfaceAlt, theme.ColorNameHeaderBackground, theme.ColorNameButton:
 		return pick(0xe8eef6, 0x1f2a3b)
+	case ColorNameViewport:
+		return pick(0x0f172a, 0x0b1019)
 	case theme.ColorNameHover:
 		return color.NRGBA{R: 59, G: 130, B: 246, A: 24}
 	case theme.ColorNameInputBackground:
 		return pick(0xffffff, 0x182130)
-	case theme.ColorNameInputBorder, theme.ColorNameSeparator:
+	case ColorNameBorder, theme.ColorNameInputBorder, theme.ColorNameSeparator:
 		return pick(0xd2dbe6, 0x2a364a)
+	case theme.ColorNameForeground:
+		return pick(0x0f172a, 0xe2e8f0)
+	case theme.ColorNamePlaceHolder:
+		return pick(0x475569, 0x94a3b8)
+	case theme.ColorNameDisabled:
+		return pick(0x94a3b8, 0x526075)
+	case theme.ColorNameShadow:
+		return color.Transparent
 	case theme.ColorNamePrimary:
 		return pick(0x1d5bd6, 0x6ea8fe)
 	case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError:
@@ -111,16 +133,16 @@ func (t nodunoTheme) Size(name fyne.ThemeSizeName) float32 {
 		case DensityComfortable:
 			return 6
 		default:
-			return 3
+			return 4
 		}
 	case theme.SizeNameInnerPadding:
 		switch d {
 		case DensityUltra:
-			return 3
+			return 6
 		case DensityComfortable:
-			return 8
+			return 10
 		default:
-			return 5
+			return 8
 		}
 	case theme.SizeNameText:
 		switch d {
@@ -134,18 +156,18 @@ func (t nodunoTheme) Size(name fyne.ThemeSizeName) float32 {
 	case theme.SizeNameHeadingText:
 		switch d {
 		case DensityUltra:
-			return 15
+			return 14
 		case DensityComfortable:
-			return 18
+			return 17
 		default:
-			return 16
+			return 15
 		}
 	case theme.SizeNameSubHeadingText:
 		switch d {
 		case DensityUltra:
 			return 13
 		case DensityComfortable:
-			return 16
+			return 15
 		default:
 			return 14
 		}
@@ -158,12 +180,22 @@ func (t nodunoTheme) Size(name fyne.ThemeSizeName) float32 {
 		default:
 			return 16
 		}
-	case theme.SizeNameInputRadius, theme.SizeNameSelectionRadius:
-		return 3
+	case theme.SizeNameModalBlurRadius:
+		return 6
+	case theme.SizeNameInputRadius,
+		theme.SizeNameSelectionRadius,
+		theme.SizeNameButtonRadius,
+		theme.SizeNameCardRadius,
+		theme.SizeNameDialogRadius,
+		theme.SizeNamePopupRadius,
+		theme.SizeNameMenuRadius,
+		theme.SizeNameScrollBarRadius,
+		theme.SizeNameInnerWindowRadius:
+		return 4
 	case theme.SizeNameSeparatorThickness:
 		return 1
 	case theme.SizeNameScrollBar:
-		return 10
+		return 8
 	}
 	return t.Theme.Size(name)
 }

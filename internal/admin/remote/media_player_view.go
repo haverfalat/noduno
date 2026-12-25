@@ -41,7 +41,7 @@ func (b *Handler) mediaPlayerView(w state.DeviceContext) fyne.CanvasObject {
 
 	localPath := ""
 	browseLocal := widget.NewButtonWithIcon("Pick Local File", theme.FolderOpenIcon(), func() {
-		dialog.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
+		ui.ShowFileOpen(func(r fyne.URIReadCloser, err error) {
 			if err != nil || r == nil {
 				return
 			}
@@ -326,7 +326,7 @@ func (b *Handler) mediaPlayerView(w state.DeviceContext) fyne.CanvasObject {
 		}
 	}()
 
-	setupCard := widget.NewCard("Media Source & Playback Mode", "", container.NewVBox(
+	setupCard := ui.PanelCard("Media Source & Playback Mode", "", container.NewVBox(
 		container.NewBorder(nil, nil, nil, browseLocal, sourceEntry),
 		container.NewGridWithColumns(2,
 			container.NewBorder(nil, nil, widget.NewLabel("Type"), nil, kindSel),
@@ -336,7 +336,7 @@ func (b *Handler) mediaPlayerView(w state.DeviceContext) fyne.CanvasObject {
 		container.NewHBox(playStartBtn),
 	))
 
-	controlsCard := widget.NewCard("Synchronized Remote Controls", "All admins viewing this device see and control the same live playback.", container.NewVBox(
+	controlsCard := ui.PanelCard("Synchronized Remote Controls", "All admins viewing this device see and control the same live playback.", container.NewVBox(
 		statusLbl,
 		container.NewBorder(nil, nil, nil, timeLbl, posBar),
 		container.NewHBox(playPauseBtn, rewBtn, fwdBtn, muteBtn, stopBtn),

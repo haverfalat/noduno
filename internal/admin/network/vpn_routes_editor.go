@@ -68,7 +68,7 @@ func (b *Handler) openVPNRouteEditor(w state.DeviceContext, existing *protocol.V
 			continue
 		}
 		d := dev
-		chk := widget.NewCheck(fmt.Sprintf("%s (%s · %s)", d.Host, platform(d.OS), d.Group), func(v bool) {
+		chk := widget.NewCheck(fmt.Sprintf("%s (%s, %s)", d.Host, platform(d.OS), d.Group), func(v bool) {
 			if v {
 				selectedDevs[d.ID] = true
 			} else {

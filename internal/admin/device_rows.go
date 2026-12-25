@@ -211,7 +211,7 @@ func deviceStateCell(dev protocol.Device) cell {
 	if len(tags) == 0 {
 		return value("Normal")
 	}
-	return cell{Text: strings.Join(tags, " · "), Importance: imp}
+	return cell{Text: strings.Join(tags, ", "), Importance: imp}
 }
 
 func (b *dashboard) deviceRecords(rows []protocol.Device) []record {
@@ -268,6 +268,22 @@ func (b *dashboard) setDevices(rows []protocol.Device) {
 	if b.syncBulk != nil {
 		b.syncBulk()
 	}
+	if b.fleetSummary != nil {
+		var totalN, onlineN, offlineN int
+		for _, d := range b.data.Devices {
+			if b.filter != nil && b.filter.Selected != "" && b.filter.Selected != allGroups && b.filter.Selected != d.Group {
+				continue
+			}
+			totalN++
+			if d.Online {
+				onlineN++
+			} else {
+				offlineN++
+			}
+		}
+		b.fleetSummary.SetText(fmt.Sprintf("%d devices, %d online, %d offline", totalN, onlineN, offlineN))
+	}
+	b.syncInspector()
 	if b.collabSummary != nil {
 		var castN, netN, lockN, inputN, blackN int
 		for _, d := range rows {
@@ -317,7 +333,7 @@ func (b *dashboard) setDevices(rows []protocol.Device) {
 			}
 		} else {
 			wasHidden := !b.collabSummary.Visible()
-			b.collabSummary.SetText("Active: " + strings.Join(parts, " · "))
+			b.collabSummary.SetText("Active: " + strings.Join(parts, ", "))
 			b.collabSummary.Show()
 			if wasHidden && b.devicesTop != nil {
 				b.devicesTop.Refresh()

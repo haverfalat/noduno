@@ -26,6 +26,13 @@ func (b *dashboard) openFiles(w *computerWindow) {
 	b.selectDevice(w.device.ID)
 	w.files.start()
 }
+func (b *dashboard) openFilesAt(w *computerWindow, mountPath string) {
+	if !b.available(w.device, "files") {
+		return
+	}
+	b.selectDevice(w.device.ID)
+	w.files.startWith(w.device, files.NewViewAt(b.env(), w.device, mountPath))
+}
 func (b *dashboard) openTerminal(w *computerWindow) {
 	b.selectDevice(w.device.ID)
 	w.terminals.start()

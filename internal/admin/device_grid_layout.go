@@ -13,12 +13,12 @@ import (
 
 type gridTapArea struct {
 	widget.BaseWidget
-	onDown      func()
+	onDown      func(fyne.KeyModifier)
 	onDoubleTap func()
 	lastDownAt  time.Time
 }
 
-func newGridTapArea(onDown, onDoubleTap func()) *gridTapArea {
+func newGridTapArea(onDown func(fyne.KeyModifier), onDoubleTap func()) *gridTapArea {
 	t := &gridTapArea{onDown: onDown, onDoubleTap: onDoubleTap}
 	t.ExtendBaseWidget(t)
 	return t
@@ -33,7 +33,7 @@ func (t *gridTapArea) MouseDown(ev *desktop.MouseEvent) {
 		return
 	}
 	now := time.Now()
-	if !t.lastDownAt.IsZero() && now.Sub(t.lastDownAt) < 350*time.Millisecond {
+	if !t.lastDownAt.IsZero() && now.Sub(t.lastDownAt) < 350*time.Millisecond && ev.Modifier == 0 {
 		t.lastDownAt = time.Time{}
 		if t.onDoubleTap != nil {
 			t.onDoubleTap()
@@ -42,7 +42,7 @@ func (t *gridTapArea) MouseDown(ev *desktop.MouseEvent) {
 	}
 	t.lastDownAt = now
 	if t.onDown != nil {
-		t.onDown()
+		t.onDown(ev.Modifier)
 	}
 }
 
@@ -62,7 +62,7 @@ func (t *gridTapArea) Tapped(*fyne.PointEvent) {
 	}
 	t.lastDownAt = now
 	if t.onDown != nil {
-		t.onDown()
+		t.onDown(0)
 	}
 }
 

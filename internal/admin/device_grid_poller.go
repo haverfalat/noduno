@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	"image/jpeg"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,10 +90,23 @@ func (b *dashboard) pollGridSnapshots(targets []protocol.Device) {
 			st := g.streams[d.ID]
 			g.mu.Unlock()
 
+			setPreviewErr := func(msg string) {
+				fyne.Do(func() {
+					g.mu.Lock()
+					c := g.cards[d.ID]
+					g.mu.Unlock()
+					if c == nil || c.img.Image != nil {
+						return
+					}
+					c.previewErr = msg
+					b.updateGridCardMeta(c, c.dev)
+				})
+			}
 			if st == nil {
 				var err error
 				st, err = b.api.OpenSession(d.ID, "sysmgmt")
 				if err != nil {
+					setPreviewErr("Can't show preview")
 					return
 				}
 				g.mu.Lock()
@@ -120,13 +134,20 @@ func (b *dashboard) pollGridSnapshots(targets []protocol.Device) {
 					delete(g.streams, d.ID)
 				}
 				g.mu.Unlock()
+				setPreviewErr("Can't show preview")
 				return
 			}
 			if !resp.OK || len(resp.DemoFrame) == 0 {
+				msg := "Can't show preview"
+				if strings.Contains(strings.ToLower(resp.Error), "permission") {
+					msg = "Can't show preview (no permission)"
+				}
+				setPreviewErr(msg)
 				return
 			}
 			decoded, err := jpeg.Decode(bytes.NewReader(resp.DemoFrame))
 			if err != nil {
+				setPreviewErr("Can't show preview")
 				return
 			}
 			now := time.Now()
@@ -137,6 +158,7 @@ func (b *dashboard) pollGridSnapshots(targets []protocol.Device) {
 				if c == nil {
 					return
 				}
+				c.previewErr = ""
 				c.img.Image = decoded
 				c.img.Refresh()
 				c.hintLbl.Hide()

@@ -138,7 +138,7 @@ func (b *Handler) schedulerPage() fyne.CanvasObject {
 					pForm.Append(field.Label, e)
 				}
 			}
-			paramBox.Add(widget.NewCard("Action Parameters", act.Description, pForm))
+			paramBox.Add(ui.PanelCard("Action Parameters", act.Description, pForm))
 			paramBox.Refresh()
 		}
 
@@ -300,6 +300,7 @@ func (b *Handler) exportPage() fyne.CanvasObject {
 			}()
 		}, b.Window)
 		save.SetFileName(fmt.Sprintf("noduno-%s-%s.%s", req.Source, time.Now().Format("20060102-150405"), req.Format))
+		ui.FitDialog(save, b.Window, 960, 680)
 		save.Show()
 	})
 

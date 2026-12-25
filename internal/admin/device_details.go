@@ -9,9 +9,11 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"noduno/internal/admin/ui"
 	"noduno/pkg/protocol"
 )
 
@@ -90,7 +92,7 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 
 	surveillanceTab := addLazy("Surveillance", theme.VisibilityIcon(), func() fyne.CanvasObject { return b.surveillanceView(w) })
 
-	w.tabs.Section("LIVE & MEDIA")
+	w.tabs.Section("Live & Media")
 	w.tabs.Append(w.overviewTab)
 	w.tabs.Append(surveillanceTab)
 	w.tabs.Append(w.screen.item)
@@ -98,13 +100,13 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	w.tabs.Append(w.audioTab)
 	w.tabs.Append(addLazy("Media Player", theme.MediaPlayIcon(), func() fyne.CanvasObject { return b.mediaPlayerView(w) }))
 
-	w.tabs.Section("ACCESS")
+	w.tabs.Section("Access")
 	w.tabs.Append(w.terminals.item)
 	w.tabs.Append(w.files.item)
 	w.tabs.Append(addLazy("Clipboard", theme.ContentPasteIcon(), func() fyne.CanvasObject { return b.clipboardView(w) }))
 	w.tabs.Append(addLazy("Popups", theme.WarningIcon(), func() fyne.CanvasObject { return b.popupView(w) }))
 
-	w.tabs.Section("SYSTEM")
+	w.tabs.Section("System")
 	w.tabs.Append(addLazy("Processes", theme.ListIcon(), func() fyne.CanvasObject { return b.processesView(w) }))
 	w.tabs.Append(addLazy("Services", theme.CheckButtonCheckedIcon(), func() fyne.CanvasObject { return b.servicesView(w) }))
 	w.tabs.Append(w.storageTab)
@@ -112,13 +114,13 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	w.tabs.Append(addLazy("Hardware", theme.InfoIcon(), func() fyne.CanvasObject { return b.hardwareView(w) }))
 	w.tabs.Append(addLazy("Tools", theme.GridIcon(), func() fyne.CanvasObject { return b.systemToolsView(w) }))
 
-	w.tabs.Section("NETWORK")
+	w.tabs.Section("Network")
 	w.tabs.Append(w.networkTab)
 	w.tabs.Append(addLazy("Port Forwarding", theme.MediaPlayIcon(), func() fyne.CanvasObject { return b.portForwardView(w) }))
 	w.tabs.Append(addLazy("VPN Routes", theme.NavigateNextIcon(), func() fyne.CanvasObject { return b.vpnRoutesView(w) }))
 	w.tabs.Append(addLazy("Diagnostics", theme.SearchIcon(), func() fyne.CanvasObject { return b.diagnosticsView(w) }))
 
-	w.tabs.Section("LOGS & CONFIG")
+	w.tabs.Section("Logs & Config")
 	w.tabs.Append(addLazy("Metrics", theme.InfoIcon(), func() fyne.CanvasObject { return b.monitoringView(w) }))
 	w.tabs.Append(addLazy("Location", theme.SearchIcon(), func() fyne.CanvasObject { return b.locationView(w) }))
 	w.tabs.Append(addLazy("Audit Log", theme.HistoryIcon(), func() fyne.CanvasObject { return b.auditPage(w.Window, d.ID) }))
@@ -168,17 +170,17 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	})
 	quickRestart.Importance = widget.LowImportance
 	popTab.Importance = widget.LowImportance
-	headerLeft := container.NewHBox(widget.NewIcon(theme.ComputerIcon()), heading(d.Host), widget.NewLabel(d.Group+" / "+platform(d.OS)))
-	headerRight := container.NewHBox(quickRestart, popTab, widget.NewSeparator(), container.NewCenter(w.status))
+	headerLeft := container.NewHBox(widget.NewIcon(theme.ComputerIcon()), heading(d.Host), ui.MutedLabel(d.Group+", "+platform(d.OS)))
+	headerRight := container.NewHBox(quickRestart, popTab, container.NewCenter(w.status))
 	header := container.NewVBox(
-		container.NewBorder(nil, nil, headerLeft, headerRight, nil),
+		ui.NewSurface(ui.ColorNameSurface, "", 0, 0, 12, 8, container.NewBorder(nil, nil, headerLeft, headerRight, nil)),
 		widget.NewSeparator(),
 	)
 	footer := container.NewVBox(
 		widget.NewSeparator(),
-		container.NewBorder(nil, nil, w.lastSeen, nil, nil),
+		container.New(layout.NewCustomPaddedLayout(4, 4, 12, 12), w.lastSeen),
 	)
-	w.SetContent(container.NewPadded(container.NewBorder(header, footer, nil, nil, w.tabs)))
+	w.SetContent(container.NewBorder(header, footer, nil, nil, w.tabs))
 	b.updateWindow(w, d)
 	if isNarrowWindow(b.Window) {
 		w.Resize(b.Window.Canvas().Size())
@@ -225,7 +227,7 @@ func (b *dashboard) updateWindow(w *computerWindow, d protocol.Device) {
 			r = &protocol.Report{}
 		}
 		w.setTabBody(w.networkTab, networkPage(r.Interfaces))
-		w.setTabBody(w.storageTab, storagePage(r.Volumes))
+		w.setTabBody(w.storageTab, b.storagePage(w, r.Volumes))
 	}
 	if audioChanged {
 		w.setTabBody(w.audioTab, b.audioPage(w))
@@ -246,7 +248,7 @@ func facts(title string, fields ...string) fyne.CanvasObject {
 			form.AppendItem(deviceField(fields[i], fields[i+1]))
 		}
 	}
-	return widget.NewCard(title, "", form)
+	return ui.PanelCard(title, "", form)
 }
 
 func networkPage(items []protocol.Adapter) fyne.CanvasObject {
@@ -265,20 +267,66 @@ func networkPage(items []protocol.Adapter) fyne.CanvasObject {
 	return body
 }
 
-func storagePage(items []protocol.Volume) fyne.CanvasObject {
+func (b *dashboard) storagePage(w *computerWindow, items []protocol.Volume) fyne.CanvasObject {
 	if len(items) == 0 {
-		return widget.NewLabel("No mounted volumes reported.")
+		return ui.MutedLabel("No mounted volumes reported.")
 	}
-	body := container.NewVBox()
+	var totalAll, usedAll, freeAll uint64
 	for _, v := range items {
-		details := container.NewVBox(widget.NewLabel(v.Device + ", " + v.Format))
-		if v.Total > 0 {
-			bar := widget.NewProgressBar()
-			bar.SetValue(float64(v.Used) / float64(v.Total))
-			details.Add(bar)
-			details.Add(widget.NewLabel(size(v.Used) + " used, " + size(v.Free) + " free, " + size(v.Total) + " total"))
-		}
-		body.Add(widget.NewCard(v.Mount, "", details))
+		totalAll += v.Total
+		usedAll += v.Used
+		freeAll += v.Free
 	}
+	canFiles := b.available(w.device, "files")
+
+	body := container.NewVBox()
+	if totalAll > 0 {
+		totalPct := float64(usedAll) / float64(totalAll) * 100
+		sumStats := container.NewGridWithColumns(4,
+			widget.NewLabel(fmt.Sprintf("%d volumes", len(items))),
+			widget.NewLabel("Used: "+size(usedAll)),
+			widget.NewLabel("Free: "+size(freeAll)),
+			widget.NewLabel(fmt.Sprintf("Total: %s (%.0f%%)", size(totalAll), totalPct)),
+		)
+		body.Add(ui.PanelCard("Storage Summary", "", container.NewVBox(
+			sumStats,
+			ui.VisualBar(totalPct, ui.MeterColor(totalPct)),
+		)))
+	}
+
+	grid := container.NewGridWithColumns(2)
+	for _, vol := range items {
+		v := vol
+		var pct float64
+		if v.Total > 0 {
+			pct = float64(v.Used) / float64(v.Total) * 100
+		}
+		meta := v.Device
+		if v.Format != "" {
+			if meta != "" {
+				meta += ", "
+			}
+			meta += v.Format
+		}
+		browseBtn := widget.NewButtonWithIcon("Browse Files", theme.FolderOpenIcon(), func() {
+			b.openFilesAt(w, v.Mount)
+		})
+		if !canFiles || v.Mount == "" {
+			browseBtn.Disable()
+		}
+		topRow := container.NewBorder(nil, nil, nil, browseBtn, ui.MutedLabel(meta))
+		details := container.NewVBox(topRow)
+		if v.Total > 0 {
+			details.Add(ui.VisualBar(pct, ui.MeterColor(pct)))
+			statsRow := container.NewGridWithColumns(3,
+				widget.NewLabel("Used: "+size(v.Used)),
+				widget.NewLabel("Free: "+size(v.Free)),
+				widget.NewLabel(fmt.Sprintf("Total: %s (%.0f%%)", size(v.Total), pct)),
+			)
+			details.Add(statsRow)
+		}
+		grid.Add(ui.PanelCard(v.Mount, "", details))
+	}
+	body.Add(grid)
 	return body
 }

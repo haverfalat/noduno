@@ -221,9 +221,9 @@ func (b *Handler) hardwareView(w state.DeviceContext) fyne.CanvasObject {
 							}),
 						))
 					}
-					body.Add(widget.NewCard("Optical Drives", "", optBox))
+					body.Add(ui.PanelCard("Optical Drives", "", optBox))
 				} else {
-					body.Add(widget.NewCard("Optical Drives", "", widget.NewLabel("No optical drives detected.")))
+					body.Add(ui.PanelCard("Optical Drives", "", widget.NewLabel("No optical drives detected.")))
 				}
 				usbBox := container.NewVBox()
 				if len(hw.USB) == 0 {
@@ -250,7 +250,7 @@ func (b *Handler) hardwareView(w state.DeviceContext) fyne.CanvasObject {
 						usbBox.Add(container.NewBorder(nil, nil, nil, makeClaimControls(u.ID, u.Name, kind, u.MountPoint), widget.NewLabel(label)))
 					}
 				}
-				body.Add(widget.NewCard(fmt.Sprintf("USB Peripherals & Exclusive Passthrough (%d)", len(hw.USB)), "Exclusive claims prevent multiple admins from colliding on the same drive or peripheral.", usbBox))
+				body.Add(ui.PanelCard(fmt.Sprintf("USB Peripherals & Exclusive Passthrough (%d)", len(hw.USB)), "Exclusive claims prevent multiple admins from colliding on the same drive or peripheral.", usbBox))
 				body.Refresh()
 				status.SetText("Updated " + time.Now().Format("15:04:05"))
 			})

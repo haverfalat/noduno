@@ -66,7 +66,7 @@ func (b *Handler) openBroadcastAudioDialog(parent fyne.Window, targets []protoco
 		return
 	}
 
-	localSel, getSelectedLocal := newLocalAudioSourceSelect()
+	localPicker, _, getSelectedLocal := newLocalAudioSourceSelect()
 
 	targetOut := "default"
 	targetSel := widget.NewSelect([]string{"Default Remote Output", "All Remote Outputs"}, func(v string) {
@@ -214,7 +214,7 @@ func (b *Handler) openBroadcastAudioDialog(parent fyne.Window, targets []protoco
 
 	body := container.NewVBox(
 		widget.NewForm(
-			widget.NewFormItem("Local Source", localSel),
+			widget.NewFormItem("Local Source", localPicker),
 			widget.NewFormItem("Remote Output", targetSel),
 		),
 		status,

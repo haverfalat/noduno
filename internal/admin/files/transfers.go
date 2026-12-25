@@ -1,18 +1,25 @@
 package files
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/widget"
 
 	"noduno/internal/admin/media"
 	"noduno/internal/admin/platform"
+	"noduno/internal/admin/ui"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -99,7 +106,127 @@ func (f *fileBrowser) download() {
 			zipped = true
 		}
 	}
-	save := dialog.NewFileSave(func(dst fyne.URIWriteCloser, err error) {
+	if zipped && platform.BrowserServer() == "" {
+		var dlg dialog.Dialog
+		btnFolder := ui.PrimaryButton("Download as Folder", func() {
+			if dlg != nil {
+				dlg.Hide()
+			}
+			f.downloadToLocalFolder(paths)
+		})
+		btnZip := widget.NewButton("Download as ZIP", func() {
+			if dlg != nil {
+				dlg.Hide()
+			}
+			f.downloadAsFile(paths, true)
+		})
+		body := container.NewVBox(
+			widget.NewLabel("Choose how to save the selected folder/items to your computer:"),
+			container.NewGridWithColumns(2, btnFolder, btnZip),
+		)
+		dlg = dialog.NewCustom("Download", "Cancel", container.NewPadded(body), f)
+		ui.FitDialog(dlg, f, 420, 170)
+		dlg.Show()
+		return
+	}
+	f.downloadAsFile(paths, zipped)
+}
+
+func (f *fileBrowser) downloadToLocalFolder(paths []string) {
+	ui.ShowFolderOpen(func(uri fyne.ListableURI, err error) {
+		if err != nil {
+			dialog.ShowError(err, f)
+			return
+		}
+		if uri == nil {
+			return
+		}
+		dstDir := uri.Path()
+		f.progress("Download folder", func(progress func(int64, int64), cancel func(func()), report func(client.FileStats, int)) error {
+			tmpFile, err := os.CreateTemp("", "noduno-dl-*.zip")
+			if err != nil {
+				return err
+			}
+			tmpPath := tmpFile.Name()
+			defer os.Remove(tmpPath)
+
+			stream, err := f.transferConnection()
+			if err != nil {
+				_ = tmpFile.Close()
+				return err
+			}
+			cancel(func() { stream.Close() })
+			stats, err := stream.DownloadFile(tmpFile, protocol.FilesFrame{Op: "download-zip", Paths: paths}, progress)
+			stream.Close()
+			_ = tmpFile.Close()
+			report(stats, 0)
+			if err != nil {
+				return err
+			}
+			return extractZipToDir(tmpPath, dstDir)
+		})
+	}, f)
+}
+
+func extractZipToDir(zipPath, dstDir string) error {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	absRoot, err := filepath.Abs(dstDir)
+	if err != nil {
+		return err
+	}
+	for _, item := range r.File {
+		target := filepath.Join(absRoot, filepath.FromSlash(item.Name))
+		rel, err := filepath.Rel(absRoot, target)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || item.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe archive entry: %s", item.Name)
+		}
+		if item.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return err
+		}
+		in, err := item.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+		if err != nil {
+			_ = in.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		_ = in.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
+func (f *fileBrowser) downloadAsFile(paths []string, zipped bool) {
+	fileName := ""
+	if zipped {
+		if len(paths) == 1 {
+			fileName = RemoteBaseName(paths[0]) + ".zip"
+		} else {
+			fileName = "selection.zip"
+		}
+	} else if len(paths) > 0 {
+		fileName = RemoteBaseName(paths[0])
+	}
+	ui.ShowFileSave(fileName, func(dst fyne.URIWriteCloser, err error) {
 		if err != nil {
 			dialog.ShowError(err, f)
 			return
@@ -189,23 +316,13 @@ func (f *fileBrowser) download() {
 			return lastErr
 		})
 	}, f)
-	if zipped {
-		if len(paths) == 1 {
-			save.SetFileName(RemoteBaseName(paths[0]) + ".zip")
-		} else {
-			save.SetFileName("selection.zip")
-		}
-	} else if len(paths) > 0 {
-		save.SetFileName(RemoteBaseName(paths[0]))
-	}
-	save.Show()
 }
 func (f *fileBrowser) upload() {
 	if f.path.Text == "" {
 		dialog.ShowInformation("Choose a directory", "Open a destination directory first.", f)
 		return
 	}
-	dialog.ShowFileOpen(func(src fyne.URIReadCloser, err error) {
+	ui.ShowFileOpen(func(src fyne.URIReadCloser, err error) {
 		if err != nil {
 			dialog.ShowError(err, f)
 			return
