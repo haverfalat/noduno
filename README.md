@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="cmd/admin/assets/icon.png" width="84" alt="Noduno logo">
+<img src="internal/admin/ui/assets/icon.png" width="84" alt="Noduno logo">
 
 # Noduno
 
-**Self-hosted cross-platform device management, remote control, endpoint restrictions, and fleet automation in Go.**
+**Self-hosted cross-platform device management and remote control with restrictions and automation, written in Go.**
 
 [![CI](https://github.com/haverfalat/noduno/actions/workflows/ci.yml/badge.svg)](https://github.com/haverfalat/noduno/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haverfalat/noduno?label=version)](https://github.com/haverfalat/noduno/releases)
@@ -16,14 +16,14 @@
 
 ---
 
-Noduno is a versatile, self-hosted device management and remote administration platform built for mixed-OS environments, from corporate IT fleets, offices, and remote support teams to labs, kiosks, digital signage, schools, and homelabs. It ships as three Go binaries backed by PostgreSQL: a Fiber v3 API and WebSocket relay server, a lightweight native OS agent with supervisor/worker OTA rollback, and a single Fyne v2 admin console that compiles natively for desktop **and** to WebAssembly for browsers.
+Noduno is a self-hosted device management and remote control app for mixed-OS environments: offices, labs, kiosks, digital signage, schools, and homelabs. It ships as three Go binaries backed by PostgreSQL: a Fiber v3 API and WebSocket relay server, a native OS agent with automatic OTA rollback, and a single Fyne v2 admin app that compiles for desktop **and** WebAssembly.
 
 No third-party cloud relay, no per-seat licensing, and no separate web frontend to maintain.
 
 <p align="center">
   <img src="docs/screenshots/01-devices-dashboard.png" alt="Noduno Devices Dashboard" width="100%">
   <br>
-  <em>Main fleet dashboard with live presence, OS/resource columns, quick bulk action toolbar, list/grid views, and global Command Palette (Cmd/Ctrl+K).</em>
+  <em>Main devices dashboard with live status, OS/resource columns, bulk action toolbar, list/grid views, and Command Palette (Cmd/Ctrl+K).</em>
 </p>
 
 ---
@@ -33,13 +33,13 @@ No third-party cloud relay, no per-seat licensing, and no separate web frontend 
 - [Why Noduno](#why-noduno)
 - [Feature Showcase](#feature-showcase)
   - [Fleet Dashboard, Thumbnail Grid, and Command Palette](#fleet-dashboard-thumbnail-grid-and-command-palette)
-  - [Composable Device Restrictions and Lockdown Controls](#composable-device-restrictions-and-lockdown-controls)
+  - [Device Restrictions and Lockdown](#device-restrictions-and-lockdown)
   - [Live Screen Casting](#live-screen-casting)
-  - [Deep Native Remote Control](#deep-native-remote-control)
-  - [Zero-Compiler Group Installers and GitHub Auto-Sync](#zero-compiler-group-installers-and-github-auto-sync)
+  - [Remote Control](#remote-control)
+  - [Group Installers and GitHub Release Sync](#group-installers-and-github-release-sync)
   - [Cross-Platform Port Forwarding and CIDR VPN Routes](#cross-platform-port-forwarding-and-cidr-vpn-routes)
-  - [Scoped Hierarchical IAM and Tamper-Evident Audit Logs](#scoped-hierarchical-iam-and-tamper-evident-audit-logs)
-  - [Persistent Task Scheduler and Multi-Format Exports](#persistent-task-scheduler-and-multi-format-exports)
+  - [Access Control and Audit Logs](#access-control-and-audit-logs)
+  - [Task Scheduler and Exports](#task-scheduler-and-exports)
 - [Platform Compatibility](#platform-compatibility)
 - [Installation](#installation)
   - [API Server](#api-server)
@@ -61,7 +61,7 @@ Most open-source remote administration tools force a tradeoff between consumer s
 - **Single shared admin UI for desktop and web:** One Go/Fyne codebase powers the native macOS/Windows/Linux admin app and the responsive `/web/` WebAssembly console served directly by the API binary.
 - **Versatile across environments:** Manage corporate workstations, unattended servers, kiosks, Android TV displays, engineering machines, shared labs, or personal fleets from one console, with scoped IAM, bulk orchestration, live screen casting, and composable endpoint restrictions built in.
 - **Pre-login and elevated OS control:** Windows agents run in Session 0 (`SYSTEM`) with `Winlogon`/UAC desktop switching and `Ctrl+Alt+Del` (`SendSAS`); macOS uses a two-stage `LaunchDaemon` + `LaunchAgent` architecture; Linux discovers active X11/Wayland/greeter sessions via `loginctl` and captures V4L2 webcams in pure Go.
-- **Zero-friction fleet updates:** Self-hosted servers can automatically sync signed-checksum GitHub Releases (`haverfalat/noduno`) and stamp group enrollment credentials onto agent binaries on the fly without a Go compiler on the server.
+- **Automatic updates:** Self-hosted servers can sync GitHub Releases (`haverfalat/noduno`) and embed group enrollment credentials into agent binaries on download without a Go compiler on the server.
 
 ---
 
@@ -85,7 +85,7 @@ Press `Cmd/Ctrl+K` from anywhere to jump to any device, tab, or bulk action.
   <em>Global Command Palette (Cmd/Ctrl+K) searching across devices, views, and bulk actions without leaving the keyboard.</em>
 </p>
 
-### Composable Device Restrictions and Lockdown Controls
+### Device Restrictions and Lockdown
 
 Lock down an individual endpoint, an entire device group, or an ad-hoc selection with four independent controls that can be combined freely or triggered via presets (**Focus Lock** and **Blackout**), useful for incident response, unattended maintenance, kiosks, exam rooms, and shared workstations:
 
@@ -112,7 +112,7 @@ Casting reuses the same low-latency binary framing (`NDP2`) and direct LAN/P2P r
   <em>Live Screen Cast configuration with display picker, fullscreen locked vs. windowed modes, FPS/quality controls, and background casting.</em>
 </p>
 
-### Deep Native Remote Control
+### Remote Control
 
 Double-click any device to open its dedicated management window with lazy-loaded tabs so unopened modules never waste bandwidth or open idle WebSockets:
 
@@ -127,7 +127,7 @@ Double-click any device to open its dedicated management window with lazy-loaded
   <em>Device detail view for a Windows workstation showing live telemetry, display inventory, quick action buttons, and categorized system modules.</em>
 </p>
 
-### Zero-Compiler Group Installers and GitHub Auto-Sync
+### Group Installers and GitHub Release Sync
 
 Every device group automatically receives an enrollment secret and ready-to-share public installer URLs matching the group name case-insensitively:
 
@@ -140,7 +140,7 @@ https://noduno.example.com/<group>/android
 
 When an endpoint downloads its installer URL, the API server takes the cached base binary for that platform and appends a compact binary configuration trailer (`NODUNOCFG1`) containing the server URL and group enrollment secret. No Go toolchain is needed on the server, and every new machine immediately installs the latest release into the right group.
 
-On the agent side, a lightweight **supervisor/worker** process polls `/agent/update/{os}/{arch}` every 30 seconds, verifies SHA-256 digests, runs `-self-test` against the candidate binary, monitors a 60-second health trial, and automatically rolls back if anything fails. Self-hosted servers can also auto-sync new releases from `haverfalat/noduno` via `noduno-manifest.json` (enabled by default, opt-out with `NODUNO_AUTO_SYNC=false`).
+On the agent side, a lightweight **supervisor/worker** process polls `/agent/update/{os}/{arch}` every 60 seconds, verifies SHA-256 digests, runs `-self-test` against the candidate binary, monitors a 60-second health trial, and automatically rolls back if anything fails. Self-hosted servers can also auto-sync new releases from `haverfalat/noduno` via `noduno-manifest.json` (enabled by default, opt-out with `NODUNO_AUTO_SYNC=false`).
 
 <p align="center">
   <img src="docs/screenshots/07-groups-installers.png" alt="Device Groups and Self-Enrolling Installers" width="100%">
@@ -161,7 +161,7 @@ Access internal services behind NAT without installing third-party VPN daemons:
 - **Port Forwarding:** Persistent per-device TCP forwarding rules stored in PostgreSQL that dial any target `host:port` (defaulting to `127.0.0.1`) over an audited `port_forward` session.
 - **CIDR VPN Routes:** Define per-device subnet rules (for example, `10.24.0.0/16`) with multi-device activation lists and live CIDR TCP tunneling across Windows, macOS, and Linux. Tailscale is never required.
 
-### Scoped Hierarchical IAM and Tamper-Evident Audit Logs
+### Access Control and Audit Logs
 
 Control who can touch which devices with fine-grained server-side authorization:
 
@@ -181,7 +181,7 @@ Control who can touch which devices with fine-grained server-side authorization:
   <em>Tamper-evident Audit Logs with structured search, category/severity filters, trace IDs, and double-click event inspection.</em>
 </p>
 
-### Persistent Task Scheduler and Multi-Format Exports
+### Task Scheduler and Exports
 
 Automate recurring maintenance with a PostgreSQL-backed **Scheduler** supporting cron expressions, intervals, timezones, pause/resume, manual `Run Now`, and atomic job claims that survive server restarts without duplicate runs. Interactive and privacy-sensitive capabilities (screen, camera, audio, clipboard, location) are strictly blocked from unattended scheduling.
 
@@ -272,6 +272,7 @@ Create a group in the Admin Console (for example, `Engineering`), then download 
   chmod +x noduno-agent
   sudo ./noduno-agent
   ```
+  The Linux agent needs a glibc-compatible runtime. On Alpine Linux, install `gcompat` before running the agent.
 - **Android / Android TV:**
   Download `https://noduno.example.com/Engineering/android` (APK), install it on the device, and grant the Accessibility and Screen Capture prompts as needed. See [docs/android.md](docs/android.md) for ADB and Android TV setup.
 
@@ -328,7 +329,7 @@ Run the full test suite (unit, integration, and package boundary tests):
 
 ```bash
 TEST_DATABASE_URL="host='$PWD/.local' dbname=noduno_dev" \
-  go test -count=1 ./internal/... ./cmd/admin/... ./cmd/agent/...
+  go test -count=1 ./tests/...
 ```
 
 ---
@@ -358,20 +359,24 @@ TEST_DATABASE_URL="host='$PWD/.local' dbname=noduno_dev" \
 
 ```text
 cmd/
-  api/           Fiber v3 HTTP + WebSocket API server and relay
-  agent/         Cross-platform supervisor/worker agent and OS modules
-  admin/         Shared Fyne v2 desktop & WebAssembly admin console
+  api/           API server entrypoint
+  agent/         Device agent entrypoint
+  admin/         Admin console entrypoint (desktop & WebAssembly)
 internal/
-  actions/       Canonical action catalog, schemas, and scheduler rules
-  api/           Routes, IAM engine, WebSocket relay, OTA sync, scheduler, audit
-  capabilities/  Canonical capability IDs and OS compatibility evaluation
-  client/        Shared HTTP/WebSocket client for agent and admin
-  deployment/    Cross-platform installer, supervisor/worker OTA updater, uninstaller
-  permissions/   Permission catalog and 8 built-in system roles
-  protocol/      Shared typed wire protocol structs
-  transport/     NDP2 binary framing, X25519 + ChaCha20-Poly1305 AEAD, TLS 1.3, Zstd
-scripts/         Local dev DB, web-admin WASM builder, macOS packaging
-docs/            In-depth guides and screenshots
+  api/           Fiber v3 API server, IAM, WebSocket relay, scheduler, audit
+  agent/         Cross-platform device agent and OS integrations
+  admin/         Fyne v2 desktop & browser admin console
+pkg/
+  buildinfo/     Release version (embeds root VERSION)
+  core/          Domain catalogs (actions, capabilities, configuration, errors, events, operations, permissions)
+  protocol/      Shared wire structs
+  transport/     NDP2 framing, X25519 + ChaCha20-Poly1305 AEAD, Zstd, direct LAN
+  client/        Shared HTTP/WebSocket client
+  media/         Shared audio playback/capture, JPEG codecs, WAV/AVI recording
+  deployment/    Service installer, OTA supervisor/updater, uninstaller
+tests/           Black-box test suite and architecture boundary checks
+scripts/         Dev, release, and WebAssembly build scripts
+docs/            Guides and screenshots
 ```
 
 Additional documentation:

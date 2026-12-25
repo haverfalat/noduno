@@ -28,10 +28,10 @@ make web
    git checkout -b fix/short-description
    ```
 2. Keep changes focused and follow existing package boundaries:
-   - Shared packages under `internal/actions`, `internal/capabilities`, `internal/configuration`, `internal/errors`, `internal/events`, `internal/operations`, `internal/permissions`, and `internal/protocol` must not import `internal/api`, `internal/deployment`, `internal/client`, Fiber, GORM, or Fyne (enforced by `internal/architecture_test.go`).
+   - Shared packages under `pkg/core/*`, `pkg/protocol`, `pkg/transport`, and `pkg/buildinfo` must not import `internal/*`, `pkg/client`, `pkg/deployment`, Fiber, GORM, or Fyne (enforced by `tests/architecture_test.go`).
    - Isolate OS-specific code using `*_darwin.go`, `*_linux.go`, `*_windows.go`, and `*_other.go` build tags.
    - Keep wire protocol changes backward-compatible (`omitempty`, capability negotiation).
-   - Record meaningful backend/agent operations through the centralized audit system (`internal/api/audit.go`).
+   - Record meaningful backend/agent operations through the centralized audit system (`s.RecordEvent(...)` under `internal/api/audit/`).
 3. Verify before opening a pull request:
    ```sh
    make vet

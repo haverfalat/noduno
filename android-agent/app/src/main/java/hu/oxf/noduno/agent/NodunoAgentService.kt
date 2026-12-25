@@ -127,11 +127,14 @@ class NodunoAgentService : Service() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         releasePersistentScreenCapture()
         stopActiveTalkTrack()
+        handleAndroidMediaOp("media.stop", null)
+        stopAndroidDemoOverlayUI()
         clearLockOverlay()
+        NodunoAccessibilityService.inputLocked = false
         releaseLocks()
-        scope.cancel()
         super.onDestroy()
     }
 

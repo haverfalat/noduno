@@ -101,7 +101,7 @@ Installation directories are /Library/Application Support/Noduno on macOS, Progr
 
 ## Publishing updates (Agents & Admin Clients)
 
-Build workers and admin binaries from the same source with an explicit version (`cfgVersion` for agents, `adminVersion` for admin):
+Build workers and admin binaries from the same source with an explicit version (defaults to root `VERSION`, overridable via `-X noduno/pkg/buildinfo.Version=$VER`):
 
 ```sh
 VER="2026.12.38"
@@ -109,14 +109,14 @@ VER="2026.12.38"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/api-linux-amd64 ./cmd/api
 
 # Agents (macOS requires CGO for CoreAudio/AVFoundation; Linux/Windows use CGO_ENABLED=0)
-go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o bin/agent-darwin-arm64 ./cmd/agent
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o bin/agent-windows-amd64.exe ./cmd/agent
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X main.cfgVersion=$VER" -o bin/agent-linux-amd64 ./cmd/agent
+go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o bin/agent-darwin-arm64 ./cmd/agent
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o bin/agent-windows-amd64.exe ./cmd/agent
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o bin/agent-linux-amd64 ./cmd/agent
 
 # Admin Consoles (Windows Admin requires mingw-w64 for Fyne CGO)
-go build -trimpath -ldflags "-X main.adminVersion=$VER" -o bin/admin ./cmd/admin
+go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o bin/admin ./cmd/admin
 sh scripts/package-admin.sh
-CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=/opt/homebrew/bin/x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -X main.adminVersion=$VER" -o bin/admin-windows-amd64.exe ./cmd/admin
+CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=/opt/homebrew/bin/x86_64-w64-mingw32-gcc go build -trimpath -ldflags "-H windowsgui -X noduno/pkg/buildinfo.Version=$VER" -o bin/admin-windows-amd64.exe ./cmd/admin
 ```
 
 ### Production Server Deployment (`https://noduno.example.com`)
@@ -134,7 +134,7 @@ Always build and deploy `/opt/noduno/api` + `bin/web-admin/` **before** publishi
 - **Admin client normal installers:** `GET /admin/installer/{platform}/{arch}` (e.g. `https://noduno.example.com/admin/installer/win/amd64`, `https://noduno.example.com/admin/installer/mac/arm64`).
 - **Admin client self-update manifest:** `GET /admin/update/{os}/{arch}` + `GET /admin/release/{os}/{arch}` (used by **Updates -> Check & Update Admin** in Noduno Desktop).
 
-Installed agent supervisors check `/agent/update/{os}/{arch}` after 15 seconds, then every 30 seconds. The supervisor downloads to a temporary file while the current worker keeps running, pins the manifest checksum, verifies SHA-256 and `-self-test`, journals the pending candidate, runs a 60-second health trial, and automatically rolls back on failure.
+Installed agent supervisors check `/agent/update/{os}/{arch}` after 15 seconds, then every 60 seconds. The supervisor downloads to a temporary file while the current worker keeps running, pins the manifest checksum, verifies SHA-256 and `-self-test`, journals the pending candidate, runs a 60-second health trial, automatically rolls back on failure, and prunes old release binaries on commit.
 
 Configuration and enrollment state are independent of release files. A rejected release is skipped until a different binary is published. Publish a different build to retry an unsuccessful update.
 
@@ -146,7 +146,7 @@ The native service manager restarts the supervisor. Windows recovery is configur
 
 The agent reconnects after network failures and preserves its enrolled identity. Loss of API access during a candidate trial causes conservative rollback. A committed worker retries API startup instead of requiring a new enrollment.
 
-Logs rotate at 10 MiB with three backups and a 14-day retention limit in the installation directory. Credentials are excluded from routine lifecycle logs.
+Logs rotate at 2 MiB with one compressed backup and a 7-day retention limit in the installation directory. Credentials are excluded from routine lifecycle logs.
 
 ## Agent verification status
 
@@ -158,8 +158,8 @@ This implementation has not completed production acceptance testing. Uninstall/r
 
 From an elevated PowerShell on an unlocked test desktop, run the following command from the checkout.
 
-    go test -v -count=1 -timeout=2m ./cmd/agent
+    go test -v -count=1 -timeout=2m ./tests/...
 
-Alternatively, build the test executable with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o bin/noduno-windows-amd64.test.exe ./cmd/agent` and run it using `.\noduno-windows-amd64.test.exe -test.v -test.timeout=2m`. Check that the capture and administrator terminal tests both pass. A skipped test leaves that behavior unverified. These tests use a local WebSocket and capture a frame in memory. They do not enroll the machine.
+Alternatively, build the test executable with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o bin/noduno-windows-amd64.test.exe ./tests` and run it using `.\noduno-windows-amd64.test.exe -test.v -test.timeout=2m`. Check that the capture and administrator terminal tests both pass. A skipped test leaves that behavior unverified. These tests use a local WebSocket and capture a frame in memory. They do not enroll the machine.
 
 For a live check, double-click the group download from a standard Windows desktop. Cancel UAC and verify that the app exits without connecting. Repeat and approve UAC, then decline Noduno sharing and verify the same result. Finally approve both prompts after verifying the server and account. Select the online **Windows Desktop** device, verify pointer and keyboard control in an empty editor, then open and close a terminal several times. Close the foreground console and verify the device disconnects. Check that launching again reuses its device record.

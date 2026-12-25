@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 
 class NodunoAccessibilityService : AccessibilityService() {
 
@@ -59,29 +60,31 @@ class NodunoAccessibilityService : AccessibilityService() {
             return
         }
         try {
-            takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        try {
-                            val hwBuf = screenshot.hardwareBuffer
-                            val wrapped = Bitmap.wrapHardwareBuffer(hwBuf, screenshot.colorSpace)
-                            val soft = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
-                            wrapped?.recycle()
-                            hwBuf.close()
-                            onResult(soft)
-                        } catch (_: Throwable) {
-                            onResult(null)
-                        }
-                    }
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, ScreenshotCallback(onResult))
+        } catch (_: Throwable) {
+            onResult(null)
+        }
+    }
 
-                    override fun onFailure(errorCode: Int) {
-                        onResult(null)
+    @RequiresApi(Build.VERSION_CODES.R)
+    private class ScreenshotCallback(private val onResult: (Bitmap?) -> Unit) : TakeScreenshotCallback {
+        override fun onSuccess(screenshot: ScreenshotResult) {
+            val bitmap = try {
+                screenshot.hardwareBuffer.use { buffer ->
+                    val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                    try {
+                        wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                    } finally {
+                        wrapped?.recycle()
                     }
                 }
-            )
-        } catch (_: Throwable) {
+            } catch (_: Throwable) {
+                null
+            }
+            onResult(bitmap)
+        }
+
+        override fun onFailure(errorCode: Int) {
             onResult(null)
         }
     }

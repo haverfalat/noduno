@@ -21,8 +21,13 @@ cp go.mod "$scratch/web.mod"
 cp go.sum "$scratch/web.sum"
 go mod edit -modfile "$scratch/web.mod" -replace "github.com/fyne-io/terminal=$scratch/terminal"
 GOOS=js GOARCH=wasm CGO_ENABLED=0 go build -trimpath -modfile "$scratch/web.mod" -o "$scratch/noduno.wasm" ./cmd/admin
-cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" scripts/web/index.html scripts/web/boot.js scripts/web/manifest.json cmd/admin/assets/icon.png "$scratch/noduno.wasm" "$output/"
-wasm_sha="$(shasum -a 256 "$output/noduno.wasm" | awk '{print $1}')"
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" scripts/web/index.html scripts/web/boot.js scripts/web/manifest.json internal/admin/ui/assets/icon.png "$scratch/noduno.wasm" "$output/"
+if command -v sha256sum >/dev/null 2>&1; then
+	wasm_hash="$(sha256sum "$output/noduno.wasm")"
+else
+	wasm_hash="$(shasum -a 256 "$output/noduno.wasm")"
+fi
+wasm_sha="${wasm_hash%% *}"
 cat > "$output/version.json" <<EOF
 {"version":"${ADMIN_VERSION:-dev}","wasm_sha256":"$wasm_sha","built_at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
 EOF

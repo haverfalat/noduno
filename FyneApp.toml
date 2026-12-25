@@ -1,8 +1,8 @@
 Website = "https://github.com/haverfalat/noduno"
 
 [Details]
-Icon = "cmd/admin/assets/icon.png"
+Icon = "internal/admin/ui/assets/icon.png"
 Name = "Noduno Admin"
-ID = "hu.0xf.noduno.admin"
-Version = "2026.12.45"
-Build = 45
+ID = "io.noduno.admin"
+Version = "1.0.9"
+Build = 1

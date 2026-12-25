@@ -7,11 +7,12 @@ ICONSET="/tmp/noduno_admin.iconset"
 rm -rf "$APP" "$ICONSET"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
 
-go build -o "$APP/Contents/MacOS/noduno-admin" ./cmd/admin
+VER="${ADMIN_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o "$APP/Contents/MacOS/noduno-admin" ./cmd/admin
 
 for sz in 16 32 128 256 512; do
-  sips -z $sz $sz cmd/admin/assets/icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-  sips -z $((sz*2)) $((sz*2)) cmd/admin/assets/icon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+  sips -z $sz $sz internal/admin/ui/assets/icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+  sips -z $((sz*2)) $((sz*2)) internal/admin/ui/assets/icon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"

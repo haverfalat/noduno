@@ -4,7 +4,7 @@ WEB_DIR ?= $(CURDIR)/bin/web-admin
 .PHONY: test vet build api admin agent web android release clean
 
 test:
-	go test -count=1 ./internal/... ./cmd/admin/... ./cmd/agent/...
+	go test -count=1 ./tests/...
 
 vet:
 	go vet ./...
@@ -13,10 +13,10 @@ api:
 	go build -trimpath -o bin/api ./cmd/api
 
 admin:
-	go build -trimpath -ldflags "-X main.adminVersion=$(VERSION)" -o bin/admin ./cmd/admin
+	go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$(VERSION)" -o bin/admin ./cmd/admin
 
 agent:
-	go build -trimpath -ldflags "-X main.cfgVersion=$(VERSION)" -o bin/agent ./cmd/agent
+	go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$(VERSION)" -o bin/agent ./cmd/agent
 
 web:
 	sh scripts/build-web-admin.sh

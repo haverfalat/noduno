@@ -10,7 +10,7 @@ import (
 	"golang.org/x/term"
 
 	"noduno/internal/api"
-	"noduno/internal/protocol"
+	"noduno/pkg/protocol"
 )
 
 func main() {

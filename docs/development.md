@@ -55,14 +55,14 @@ For database-backed integration tests:
 
 ```sh
 sh scripts/dev-db.sh
-TEST_DATABASE_URL="host='$PWD/.local' dbname=noduno_dev" go test -count=1 ./internal/api/...
+TEST_DATABASE_URL="host='$PWD/.local' dbname=noduno_dev" go test -count=1 ./tests/...
 ```
 
 ## Adding a New Action
 
-1. Add an `ActionDef` entry in `internal/actions/actions.go` using canonical permission, capability, and event constants.
-2. Register the execution handler in `cmd/admin/bulk_registry.go`.
-3. Implement the agent handler in `cmd/agent/` (and `android-agent/` if supported on Android).
+1. Add an `ActionDef` entry in `pkg/core/actions/actions.go` using canonical permission, capability, and event constants.
+2. Register the execution handler in `internal/admin/bulk/bulk_registry.go`.
+3. Implement the agent handler in `internal/agent/` (and `android-agent/` if supported on Android).
 4. Set `ScheduleEligible: true` only for non-interactive, non-privacy-sensitive actions (enforced by tests).
 5. Run `make test`.
 
