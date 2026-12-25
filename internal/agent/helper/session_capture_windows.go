@@ -15,6 +15,7 @@ import (
 type helperCapture struct {
 	previous     *image.RGBA
 	previousHash uint64
+	tileScratch  *image.RGBA
 	buf          bytes.Buffer
 	pngEncoder   codec.PNGStreamEncoder
 }
@@ -54,7 +55,7 @@ func (c *helperCapture) grab(req ipc.Request, resp *ipc.Response) {
 		rgba, _ := img.(*image.RGBA)
 		encImg := img
 		if req.AllowPatch && req.LastHash != 0 && req.LastHash == c.previousHash && rgba != nil && c.previous != nil {
-			encImg, resp.Patch, resp.X, resp.Y = screen.DesktopRegion(c.previous, rgba, true, req.Tiles, &c.buf)
+			encImg, resp.Patch, resp.X, resp.Y = screen.DesktopRegionInto(c.previous, rgba, true, req.Tiles, &c.buf, &c.tileScratch)
 			if encImg == nil {
 				c.savePrevious(rgba, h)
 				resp.Hash = h

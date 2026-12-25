@@ -125,9 +125,15 @@ func screenScroll(displayID int, x, y, dx, dy float64) {
 	ScreenScrollDirect(displayID, x, y, dx, dy)
 }
 
-func ScreenScrollDirect(_ int, _, _, _, dy float64) {
-	in := mouseInput{Type: 0, Data: uint32(int32(dy * 120)), Flag: 0x0800}
-	procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+func ScreenScrollDirect(_ int, _, _, dx, dy float64) {
+	if dy != 0 {
+		in := mouseInput{Type: 0, Data: uint32(int32(dy * 120)), Flag: 0x0800}
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+	}
+	if dx != 0 {
+		in := mouseInput{Type: 0, Data: uint32(int32(dx * 120)), Flag: 0x01000}
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&in)), unsafe.Sizeof(in))
+	}
 }
 
 func screenKey(action, key, text string, mods []string) {

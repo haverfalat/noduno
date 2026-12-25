@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/term"
 
+	"noduno/internal/agent/lock"
 	"noduno/pkg/buildinfo"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
@@ -167,6 +168,7 @@ func Run(cfg BuildConfig) {
 	}
 	if *worker {
 		go cleanupStaleTempFiles()
+		go lock.ResetOnStartup()
 		var config deployment.Config
 		if err := deployment.Read(*configPath, &config); err != nil {
 			log.Fatal(err)
@@ -231,6 +233,7 @@ func Run(cfg BuildConfig) {
 	}
 	c.Token = token
 	if !*once {
+		go lock.ResetOnStartup()
 		startSessionManager()
 		startPresence(c)
 		startActivityMonitor(c)

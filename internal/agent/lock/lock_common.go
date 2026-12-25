@@ -37,6 +37,13 @@ func GetState() protocol.DeviceLockState {
 	return currentLockState
 }
 
+func ResetOnStartup() {
+	lockStateMu.Lock()
+	defer lockStateMu.Unlock()
+	currentLockState = protocol.DeviceLockState{}
+	resetPlatformLockOnStartup()
+}
+
 func Apply(st protocol.DeviceLockState) (protocol.DeviceLockState, error) {
 	lockStateMu.Lock()
 	defer lockStateMu.Unlock()

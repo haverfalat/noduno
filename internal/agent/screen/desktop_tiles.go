@@ -77,6 +77,7 @@ func reuseTileCanvas(scratch **image.RGBA, w, h int) *image.RGBA {
 	if scratch != nil && *scratch != nil && cap((*scratch).Pix) >= need {
 		dst := *scratch
 		dst.Pix = dst.Pix[:need]
+		clear(dst.Pix)
 		dst.Stride = w * 4
 		dst.Rect = image.Rect(0, 0, w, h)
 		return dst

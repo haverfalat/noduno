@@ -74,7 +74,8 @@ func (s *screenSession) streamLoop() {
 			}
 			if isMedia {
 				if err := v.Submit(mf); err != nil {
-					break
+					s.send(protocol.ScreenFrame{Kind: "keyframe"})
+					continue
 				}
 				s.queueAck(stream, mf.Seq)
 				continue

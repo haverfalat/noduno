@@ -69,6 +69,32 @@ func Serve(conn *client.Stream) {
 	defer stop()
 	fpsUpdate := make(chan struct{}, 1)
 
+	type mouseMoveEvt struct {
+		disp   int
+		mx, my float64
+	}
+	var moveMu sync.Mutex
+	var pendingMove mouseMoveEvt
+	var hasPendingMove bool
+	moveSig := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-moveSig:
+				moveMu.Lock()
+				ok := hasPendingMove
+				mv := pendingMove
+				hasPendingMove = false
+				moveMu.Unlock()
+				if ok {
+					screenMouse(mv.disp, "move", mv.mx, mv.my, "")
+				}
+			}
+		}
+	}()
+
 	go func() {
 		defer func() { _ = conn.Close() }()
 		defer stop()
@@ -81,6 +107,11 @@ func Serve(conn *client.Stream) {
 			case "ack":
 				if frame.Seq > flow.Ack.Load() {
 					flow.Ack.Store(frame.Seq)
+				}
+			case "keyframe":
+				select {
+				case fpsUpdate <- struct{}{}:
+				default:
 				}
 			case "config":
 				before := cfg.visual()
@@ -103,6 +134,17 @@ func Serve(conn *client.Stream) {
 					continue
 				}
 				disp, mx, my := cfg.resolveInput(frame.Display, frame.X, frame.Y)
+				if frame.Action == "move" {
+					moveMu.Lock()
+					pendingMove = mouseMoveEvt{disp: disp, mx: mx, my: my}
+					hasPendingMove = true
+					moveMu.Unlock()
+					select {
+					case moveSig <- struct{}{}:
+					default:
+					}
+					continue
+				}
 				screenMouse(disp, frame.Action, mx, my, frame.Button)
 			case "scroll":
 				if !screenInputTrusted() {
@@ -250,8 +292,9 @@ func Serve(conn *client.Stream) {
 			buf.Reset()
 			rgba, ok := img.(*image.RGBA)
 			if ok {
-				img, m.Patch, m.X, m.Y = DesktopRegionInto(prev, rgba, v2 && start.Sub(lastKey) < 15*time.Second, tiles.Load(), &buf, &tileScratch)
+				img, m.Patch, m.X, m.Y = DesktopRegionInto(prev, rgba, v2 && start.Sub(lastKey) < 10*time.Second, tiles.Load(), &buf, &tileScratch)
 				if img == nil {
+					prev = rgba
 					continue
 				}
 			}

@@ -54,6 +54,10 @@ type screenSession struct {
 	inPreset   bool
 
 	sendCh        chan screenControlMsg
+	moveCh        chan struct{}
+	moveMu        sync.Mutex
+	pendingMove   screenControlMsg
+	hasMove       bool
 	ackCh         chan *client.Stream
 	pendingAckSeq atomic.Uint64
 
@@ -93,6 +97,7 @@ func (b *Handler) screenViewWithControl(d protocol.Device, onSave func(string), 
 		scaleVal:   0.75,
 		compVal:    "jpeg",
 		sendCh:     make(chan screenControlMsg, 128),
+		moveCh:     make(chan struct{}, 1),
 		ackCh:      make(chan *client.Stream, 1),
 		rec:        adminmedia.NewVideoSegmentRecorder(d.Host, "screen", 15),
 	}
@@ -135,29 +140,43 @@ func (s *screenSession) resizeView() {
 
 func (s *screenSession) startControlLoop() {
 	go func() {
-		for {
+		flushAck := func() {
 			select {
-			case <-s.scope.Done:
-				return
-			case c := <-s.sendCh:
-				if c.stream.WriteJSONTimeout(c.frame, 5*time.Second) != nil {
-					c.stream.Close()
-				}
-				continue
-			default:
-			}
-			select {
-			case <-s.scope.Done:
-				return
-			case c := <-s.sendCh:
-				if c.stream.WriteJSONTimeout(c.frame, 5*time.Second) != nil {
-					c.stream.Close()
-				}
 			case st := <-s.ackCh:
 				seq := s.pendingAckSeq.Load()
 				if seq > 0 && st != nil {
 					if st.WriteJSONTimeout(protocol.ScreenFrame{Kind: "ack", Seq: seq}, 5*time.Second) != nil {
 						st.Close()
+					}
+				}
+			default:
+			}
+		}
+		for {
+			flushAck()
+			select {
+			case <-s.scope.Done:
+				return
+			case st := <-s.ackCh:
+				seq := s.pendingAckSeq.Load()
+				if seq > 0 && st != nil {
+					if st.WriteJSONTimeout(protocol.ScreenFrame{Kind: "ack", Seq: seq}, 5*time.Second) != nil {
+						st.Close()
+					}
+				}
+			case c := <-s.sendCh:
+				if c.stream.WriteJSONTimeout(c.frame, 5*time.Second) != nil {
+					c.stream.Close()
+				}
+			case <-s.moveCh:
+				s.moveMu.Lock()
+				has := s.hasMove
+				c := s.pendingMove
+				s.hasMove = false
+				s.moveMu.Unlock()
+				if has && c.stream != nil {
+					if c.stream.WriteJSONTimeout(c.frame, 5*time.Second) != nil {
+						c.stream.Close()
 					}
 				}
 			}
@@ -183,12 +202,21 @@ func (s *screenSession) send(f protocol.ScreenFrame) {
 	if st == nil {
 		return
 	}
+	if f.Kind == "mouse" && f.Action == "move" {
+		s.moveMu.Lock()
+		s.pendingMove = screenControlMsg{st, f}
+		s.hasMove = true
+		s.moveMu.Unlock()
+		select {
+		case s.moveCh <- struct{}{}:
+		default:
+		}
+		return
+	}
 	select {
 	case s.sendCh <- screenControlMsg{st, f}:
 	default:
-		if f.Kind != "mouse" || f.Action != "move" {
-			st.Close()
-		}
+		st.Close()
 	}
 }
 
@@ -273,7 +301,7 @@ func formatDisplayLabel(idx int, disp protocol.Display) string {
 		name = fmt.Sprintf("Display %d", idx+1)
 	}
 	if disp.Primary {
-		return fmt.Sprintf("%s · Primary (%dx%d)", name, disp.Width, disp.Height)
+		return fmt.Sprintf("%s (Primary, %dx%d)", name, disp.Width, disp.Height)
 	}
 	return fmt.Sprintf("%s (%dx%d)", name, disp.Width, disp.Height)
 }

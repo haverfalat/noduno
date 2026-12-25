@@ -22,6 +22,14 @@ const (
 	winFirewallRuleV6  = "NodunoBlockInternet6"
 )
 
+func resetPlatformLockOnStartup() {
+	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+winFirewallAllowV4).Run()
+	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+winFirewallRuleV4).Run()
+	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+winFirewallRuleV6).Run()
+	restoreWindowsRoutes(nil)
+	SetWindowsPolicies(false, false)
+}
+
 func applyPlatformLock(st protocol.DeviceLockState, allowedAPI []net.IP) error {
 	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+winFirewallAllowV4).Run()
 	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+winFirewallRuleV4).Run()

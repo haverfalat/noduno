@@ -62,7 +62,8 @@ static CGColorSpaceRef nodunoRGBColorSpace(void) {
 }
 
 static int nodunoCaptureRGBA(uint32_t displayID, int dstW, int dstH, unsigned char *out) {
-	CGImageRef img = nodunoDisplayImage((CGDirectDisplayID)displayID);
+	CGDirectDisplayID did = displayID ? (CGDirectDisplayID)displayID : CGMainDisplayID();
+	CGImageRef img = nodunoDisplayImage(did);
 	if (!img) return 0;
 	CGColorSpaceRef cs = nodunoRGBColorSpace();
 	if (!cs) { CGImageRelease(img); return 0; }
@@ -76,30 +77,30 @@ static int nodunoCaptureRGBA(uint32_t displayID, int dstW, int dstH, unsigned ch
 	return 1;
 }
 
-static void nodunoPostMouse(int kind, double x, double y, int button) {
+static void nodunoPostMouse(int kind, double x, double y, int button, int clickState) {
 	CGEventType type = kCGEventMouseMoved;
 	CGMouseButton btn = kCGMouseButtonLeft;
 	if (button == 1) btn = kCGMouseButtonRight;
 	else if (button == 2) btn = kCGMouseButtonCenter;
 
 	CGPoint pt = CGPointMake(x, y);
-	if (kind == 0 || kind == 1) {
-		CGWarpMouseCursorPosition(pt);
-	}
-	if (kind == 1) { // down
+	if (kind == 1) {
 		type = (btn == kCGMouseButtonRight) ? kCGEventRightMouseDown : (btn == kCGMouseButtonCenter ? kCGEventOtherMouseDown : kCGEventLeftMouseDown);
-	} else if (kind == 2) { // up
+	} else if (kind == 2) {
 		type = (btn == kCGMouseButtonRight) ? kCGEventRightMouseUp : (btn == kCGMouseButtonCenter ? kCGEventOtherMouseUp : kCGEventLeftMouseUp);
-	} else if (kind == 3) { // dragged
-		type = (btn == kCGMouseButtonRight) ? kCGEventRightMouseDragged : kCGEventLeftMouseDragged;
+	} else if (kind == 3) {
+		type = (btn == kCGMouseButtonRight) ? kCGEventRightMouseDragged : (btn == kCGMouseButtonCenter ? kCGEventOtherMouseDragged : kCGEventLeftMouseDragged);
 	}
 	CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+	if (src) {
+		CGEventSourceSetLocalEventsSuppressionInterval(src, 0.0);
+	}
 	CGEventRef ev = CGEventCreateMouseEvent(src, type, pt, btn);
 	if (ev) {
 		if (kind == 1 || kind == 2) {
-			CGEventSetIntegerValueField(ev, kCGMouseEventClickState, 1);
+			CGEventSetIntegerValueField(ev, kCGMouseEventClickState, clickState > 0 ? clickState : 1);
 		}
-		CGEventPost(kCGSessionEventTap, ev);
+		CGEventPost(kCGHIDEventTap, ev);
 		CFRelease(ev);
 	}
 	if (src) CFRelease(src);
@@ -108,17 +109,20 @@ static void nodunoPostMouse(int kind, double x, double y, int button) {
 static void nodunoPostScroll(int32_t dx, int32_t dy) {
 	CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, dy, dx);
 	if (ev) {
-		CGEventPost(kCGSessionEventTap, ev);
+		CGEventPost(kCGHIDEventTap, ev);
 		CFRelease(ev);
 	}
 }
 
 static void nodunoPostKey(uint16_t keycode, int down, uint64_t flags) {
 	CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+	if (src) {
+		CGEventSourceSetLocalEventsSuppressionInterval(src, 0.0);
+	}
 	CGEventRef ev = CGEventCreateKeyboardEvent(src, (CGKeyCode)keycode, down != 0);
 	if (ev) {
 		if (flags != 0) CGEventSetFlags(ev, (CGEventFlags)flags);
-		CGEventPost(kCGSessionEventTap, ev);
+		CGEventPost(kCGHIDEventTap, ev);
 		CFRelease(ev);
 	}
 	if (src) CFRelease(src);
@@ -126,13 +130,16 @@ static void nodunoPostKey(uint16_t keycode, int down, uint64_t flags) {
 
 static void nodunoPostUnicode(const UniChar *chars, int len) {
 	CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+	if (src) {
+		CGEventSourceSetLocalEventsSuppressionInterval(src, 0.0);
+	}
 	CGEventRef down = CGEventCreateKeyboardEvent(src, 0, true);
 	CGEventRef up = CGEventCreateKeyboardEvent(src, 0, false);
 	if (down && up) {
 		CGEventKeyboardSetUnicodeString(down, (UniCharCount)len, chars);
 		CGEventKeyboardSetUnicodeString(up, (UniCharCount)len, chars);
-		CGEventPost(kCGSessionEventTap, down);
-		CGEventPost(kCGSessionEventTap, up);
+		CGEventPost(kCGHIDEventTap, down);
+		CGEventPost(kCGHIDEventTap, up);
 	}
 	if (down) CFRelease(down);
 	if (up) CFRelease(up);
@@ -144,9 +151,11 @@ import "C"
 import (
 	"fmt"
 	"image"
+	"math"
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -154,11 +163,16 @@ import (
 )
 
 var (
-	macMouseDown  sync.Mutex
-	macPressedBtn = -1
-	macCapMu      sync.Mutex
-	macCapBufs    [2]*image.RGBA
-	macCapSlot    int
+	macMouseDown    sync.Mutex
+	macPressedBtn   = -1
+	macLastClickAt  time.Time
+	macLastClickX   float64
+	macLastClickY   float64
+	macLastClickBtn = -1
+	macClickCount   = 0
+	macCapMu        sync.Mutex
+	macCapBufs      [2]*image.RGBA
+	macCapSlot      int
 )
 
 func nextMacCapRGBA(w, h int) *image.RGBA {
@@ -202,27 +216,27 @@ func ListDisplays() []protocol.Display {
 	return out
 }
 
-func displayBounds(displayID int) (int, int, int, int) {
+func displayBounds(displayID int) (int, int, int, int, int) {
 	var ids [16]C.uint32_t
 	var bounds [64]C.int
 	var primary [16]C.int
 	n := int(C.nodunoListDisplays(&ids[0], 16, &bounds[0], &primary[0]))
 	for i := 0; i < n; i++ {
 		if int(ids[i]) == displayID || (displayID == 0 && primary[i] != 0) {
-			return int(bounds[i*4+0]), int(bounds[i*4+1]), int(bounds[i*4+2]), int(bounds[i*4+3])
+			return int(ids[i]), int(bounds[i*4+0]), int(bounds[i*4+1]), int(bounds[i*4+2]), int(bounds[i*4+3])
 		}
 	}
 	if n > 0 {
-		return int(bounds[0]), int(bounds[1]), int(bounds[2]), int(bounds[3])
+		return int(ids[0]), int(bounds[0]), int(bounds[1]), int(bounds[2]), int(bounds[3])
 	}
-	return 0, 0, 1280, 720
+	return displayID, 0, 0, 1280, 720
 }
 
 func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
-	_, _, w, h := displayBounds(displayID)
+	did, _, _, w, h := displayBounds(displayID)
 	if scale == 1 {
 		var pw, ph C.int
-		C.nodunoPixelSize(C.uint32_t(displayID), &pw, &ph)
+		C.nodunoPixelSize(C.uint32_t(did), &pw, &ph)
 		if pw > 0 && ph > 0 {
 			w, h = int(pw), int(ph)
 		}
@@ -233,14 +247,14 @@ func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 	dw := max(1, int(float64(w)*scale))
 	dh := max(1, int(float64(h)*scale))
 	img := nextMacCapRGBA(dw, dh)
-	if C.nodunoCaptureRGBA(C.uint32_t(displayID), C.int(dw), C.int(dh), (*C.uchar)(unsafe.Pointer(&img.Pix[0]))) == 0 {
+	if C.nodunoCaptureRGBA(C.uint32_t(did), C.int(dw), C.int(dh), (*C.uchar)(unsafe.Pointer(&img.Pix[0]))) == 0 {
 		return nil, fmt.Errorf("screen capture permission required")
 	}
 	return img, nil
 }
 
 func screenMouse(displayID int, action string, nx, ny float64, button string) {
-	ox, oy, w, h := displayBounds(displayID)
+	_, ox, oy, w, h := displayBounds(displayID)
 	x := float64(ox) + nx*float64(w)
 	y := float64(oy) + ny*float64(h)
 	btn := 0
@@ -258,21 +272,38 @@ func screenMouse(displayID int, action string, nx, ny float64, button string) {
 			kind = 3
 			btn = macPressedBtn
 		}
-		C.nodunoPostMouse(C.int(kind), C.double(x), C.double(y), C.int(btn))
+		C.nodunoPostMouse(C.int(kind), C.double(x), C.double(y), C.int(btn), 0)
 	case "down":
+		now := time.Now()
+		if btn == macLastClickBtn && now.Sub(macLastClickAt) < 500*time.Millisecond && math.Abs(x-macLastClickX) <= 6 && math.Abs(y-macLastClickY) <= 6 {
+			macClickCount++
+			if macClickCount > 3 {
+				macClickCount = 1
+			}
+		} else {
+			macClickCount = 1
+		}
+		macLastClickAt = now
+		macLastClickX = x
+		macLastClickY = y
+		macLastClickBtn = btn
 		macPressedBtn = btn
-		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn))
+		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn), C.int(macClickCount))
 	case "up":
+		cs := macClickCount
+		if cs < 1 {
+			cs = 1
+		}
 		macPressedBtn = -1
-		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn))
+		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn), C.int(cs))
 	case "click":
-		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn))
-		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn))
+		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn), 1)
+		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn), 1)
 	case "dblclick":
-		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn))
-		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn))
-		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn))
-		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn))
+		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn), 1)
+		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn), 1)
+		C.nodunoPostMouse(1, C.double(x), C.double(y), C.int(btn), 2)
+		C.nodunoPostMouse(2, C.double(x), C.double(y), C.int(btn), 2)
 	}
 }
 

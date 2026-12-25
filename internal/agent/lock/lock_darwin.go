@@ -124,6 +124,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"noduno/pkg/protocol"
@@ -137,8 +138,25 @@ var (
 	darwinPrevMonitorOff bool
 )
 
+func resetPlatformLockOnStartup() {
+	if _, err := os.Stat(darwinPFLockPath); err == nil {
+		_ = exec.Command("pfctl", "-f", "/etc/pf.conf").Run()
+		_ = os.Remove(darwinPFLockPath)
+	}
+	_ = exec.Command("pkill", "-f", "-lock-overlay").Run()
+	_ = exec.Command("pkill", "-f", "-demo-viewer").Run()
+}
+
 func RunDarwinOverlay() {
 	runtime.LockOSThread()
+	parentPID := os.Getppid()
+	go func() {
+		for range time.NewTicker(1 * time.Second).C {
+			if os.Getppid() != parentPID || os.Getppid() <= 1 {
+				os.Exit(0)
+			}
+		}
+	}()
 	lockScreen := 0
 	if os.Getenv("NODUNO_LOCK_SCREEN") == "1" {
 		lockScreen = 1

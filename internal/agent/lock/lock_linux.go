@@ -24,6 +24,20 @@ var (
 
 func RunDarwinOverlay() {}
 
+func resetPlatformLockOnStartup() {
+	_ = exec.Command("iptables", "-D", "OUTPUT", "-j", linuxLockChain).Run()
+	_ = exec.Command("iptables", "-F", linuxLockChain).Run()
+	_ = exec.Command("iptables", "-X", linuxLockChain).Run()
+	if out, err := exec.Command("xinput", "list", "--id-only").CombinedOutput(); err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			id := strings.TrimSpace(line)
+			if id != "" && id != "2" && id != "3" {
+				_ = exec.Command("xinput", "enable", id).Run()
+			}
+		}
+	}
+}
+
 func applyPlatformLock(st protocol.DeviceLockState, allowedAPI []net.IP) error {
 
 	_ = exec.Command("iptables", "-D", "OUTPUT", "-j", linuxLockChain).Run()
