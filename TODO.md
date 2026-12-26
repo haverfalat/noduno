@@ -18,7 +18,7 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 
 ## Networking
 
-- [ ] **Port Forward & CIDR VPN tunnel runner (Tauri desktop):** Port the local TCP listener and CIDR tunnel runner into `admin/src-tauri/` and add Start/Stop controls in `NetworkRulesView.svelte` (backend/agent support already exists).
+- [x] **Port Forward & CIDR VPN tunnel runner (Tauri desktop):** Port the local TCP listener and CIDR tunnel runner into `admin/src-tauri/` and add Start/Stop controls in `NetworkRulesView.svelte` (backend/agent support already exists).
 
 ## Mobile
 

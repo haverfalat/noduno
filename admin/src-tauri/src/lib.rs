@@ -1,6 +1,7 @@
 mod embedded_cfg;
 mod screen_cap;
 mod shortcut;
+mod tunnel;
 mod updater;
 
 use std::fs;
@@ -122,6 +123,10 @@ pub fn run() {
             screen_cap::capture_monitor_jpeg,
             shortcut::install_start_menu_shortcut,
             embedded_cfg::get_embedded_server,
+            tunnel::start_port_forward,
+            tunnel::start_cidr_proxy,
+            tunnel::stop_tunnel,
+            tunnel::list_tunnels,
             updater::app_platform_info,
             updater::apply_admin_update
         ])
