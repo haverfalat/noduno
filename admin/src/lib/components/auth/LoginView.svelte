@@ -2,6 +2,7 @@
 	import { base } from '$app/paths';
 	import { auth } from '$stores/auth.svelte';
 	import { inventory } from '$stores/inventory.svelte';
+	import { isTauriDesktop } from '$utils/windows';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 
@@ -11,6 +12,21 @@
 	let remember = $state(auth.remember);
 	let busy = $state(false);
 	let error = $state('');
+	let shortcutMsg = $state('');
+
+	async function installShortcut() {
+		shortcutMsg = '';
+		const inv = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: unknown) => Promise<unknown> } })
+			.__TAURI_INTERNALS__?.invoke;
+		if (!inv) return;
+		try {
+			await inv('install_start_menu_shortcut');
+			shortcutMsg = 'Added to Start Menu';
+			setTimeout(() => { shortcutMsg = ''; }, 3000);
+		} catch (err) {
+			shortcutMsg = err instanceof Error ? err.message : String(err);
+		}
+	}
 
 	async function doLogin() {
 		busy = true;
@@ -68,5 +84,10 @@
 		<Button type="submit" variant="default" class="w-full h-9" disabled={busy}>
 			{busy ? 'Signing in...' : 'Sign in'}
 		</Button>
+		{#if isTauriDesktop()}
+			<Button type="button" variant="outline" class="w-full h-8 text-xs" onclick={installShortcut}>
+				{shortcutMsg || 'Install to Start Menu'}
+			</Button>
+		{/if}
 	</form>
 </div>

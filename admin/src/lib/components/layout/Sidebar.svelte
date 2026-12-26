@@ -15,14 +15,12 @@
 		Moon,
 		KeyRound,
 		LogOut,
-		RefreshCw,
-		Pin
+		RefreshCw
 	} from 'lucide-svelte';
 	import { api } from '$api/client';
 	import { auth } from '$stores/auth.svelte';
 	import { inventory } from '$stores/inventory.svelte';
 	import { themeStore } from '$stores/theme.svelte';
-	import { isTauriDesktop } from '$utils/windows';
 	import Modal from '$components/ui/Modal.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
@@ -32,21 +30,6 @@
 	let curPw = $state('');
 	let nextPw = $state('');
 	let pwMsg = $state('');
-	let shortcutMsg = $state('');
-
-	async function installShortcut() {
-		shortcutMsg = '';
-		const inv = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: unknown) => Promise<unknown> } })
-			.__TAURI_INTERNALS__?.invoke;
-		if (!inv) return;
-		try {
-			await inv('install_start_menu_shortcut');
-			shortcutMsg = 'Added to Start Menu';
-			setTimeout(() => { shortcutMsg = ''; }, 3000);
-		} catch (err) {
-			shortcutMsg = err instanceof Error ? err.message : String(err);
-		}
-	}
 
 	async function savePassword() {
 		pwMsg = '';
@@ -145,15 +128,6 @@
 		>
 			<KeyRound class="h-3.5 w-3.5 shrink-0 opacity-80" /> <span>Password</span>
 		</button>
-		{#if isTauriDesktop()}
-			<button
-				type="button"
-				onclick={installShortcut}
-				class="w-full flex items-center gap-2.5 h-7.5 rounded-[4px] px-2.5 text-[13px] leading-normal text-muted-foreground hover:bg-surface-alt/55 hover:text-foreground cursor-default"
-			>
-				<Pin class="h-3.5 w-3.5 shrink-0 opacity-80" /> <span class="truncate">{shortcutMsg || 'Install to Start Menu'}</span>
-			</button>
-		{/if}
 		<button
 			type="button"
 			onclick={() => auth.logout()}
