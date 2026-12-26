@@ -16,6 +16,10 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 
 - [ ] **User consent prompts:** Optional per-group/per-profile prompt asking the local user to approve or decline remote view/control sessions (with timeout and audit log).
 
+## Networking
+
+- [ ] **Port Forward & CIDR VPN tunnel runner (Tauri desktop):** Port the local TCP listener and CIDR tunnel runner into `admin/src-tauri/` and add Start/Stop controls in `NetworkRulesView.svelte` (backend/agent support already exists).
+
 ## Mobile
 
 - [ ] **Native mobile admin apps (iOS & Android):** Dedicated mobile apps (via Tauri mobile or native wrappers) building on the existing responsive SvelteKit console and touch remote desktop controls.
