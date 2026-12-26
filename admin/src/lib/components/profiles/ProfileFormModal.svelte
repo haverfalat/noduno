@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { profilesApi } from '$api/endpoints';
 	import type { AgentProfile } from '$api/types';
 	import { inventory } from '$stores/inventory.svelte';
@@ -27,23 +28,28 @@
 	let saving = $state(false);
 	let error = $state('');
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
-			error = '';
-			if (existing) {
-				groupName = existing.group_name;
-				name = existing.name;
-				description = existing.description ?? '';
-				note = '';
-				config = normalizeAgentConfig(existing.settings);
-			} else {
-				groupName = defaultGroup || inventory.groups[0]?.Name || '';
-				name = '';
-				description = '';
-				note = '';
-				config = defaultProfileConfig();
-			}
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				error = '';
+				if (existing) {
+					groupName = existing.group_name;
+					name = existing.name;
+					description = existing.description ?? '';
+					note = '';
+					config = normalizeAgentConfig(existing.settings);
+				} else {
+					groupName = defaultGroup || inventory.groups[0]?.Name || '';
+					name = '';
+					description = '';
+					note = '';
+					config = defaultProfileConfig();
+				}
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function save() {
