@@ -22,21 +22,22 @@
 		type="button"
 		role="switch"
 		aria-checked={checked}
+		aria-label={label || 'Toggle'}
 		{disabled}
 		onclick={toggle}
 		class={cn(
-			'relative inline-flex h-5 w-9 shrink-0 rounded-full border border-transparent transition-colors',
-			checked ? 'bg-primary' : 'bg-surface-alt border-border'
+			'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0 box-border transition-colors duration-100',
+			checked ? 'bg-primary border-primary' : 'bg-surface-alt border-border'
 		)}
 	>
 		<span
 			class={cn(
-				'pointer-events-none block h-4 w-4 rounded-full bg-white shadow transition-transform mt-[1px]',
-				checked ? 'translate-x-4' : 'translate-x-0.5'
+				'pointer-events-none block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-[left] duration-100 absolute top-1/2 -translate-y-1/2',
+				checked ? 'left-[calc(100%-16px)]' : 'left-[2px]'
 			)}
 		></span>
 	</button>
 	{#if label}
-		<span class="text-xs text-foreground">{label}</span>
+		<span class="text-xs text-foreground leading-none">{label}</span>
 	{/if}
 </label>
