@@ -25,6 +25,7 @@
 	let status = $state('');
 	let dangerStatus = $state('');
 	let saving = $state(false);
+	const locked = $derived(cfg?.effective.allow_remote_override === false);
 
 	let initialized = false;
 	async function load(syncForm = true) {
@@ -54,6 +55,15 @@
 			cfg = await devicesApi.updateConfig(deviceId, {
 				heartbeat_sec: payload.heartbeat_sec,
 				monitor_sec: payload.monitor_sec,
+				allow_screen: payload.allow_screen,
+				allow_camera: payload.allow_camera,
+				allow_audio: payload.allow_audio,
+				allow_audio_listen: payload.allow_audio_listen,
+				allow_audio_talk: payload.allow_audio_talk,
+				allow_terminal: payload.allow_terminal,
+				allow_files: payload.allow_files,
+				allow_clipboard: payload.allow_clipboard,
+				allow_remote_override: payload.allow_remote_override,
 				apps_log_enabled: payload.apps_log_enabled,
 				apps_min_usage_sec: payload.apps_min_usage_sec,
 				disk_log_enabled: payload.disk_log_enabled,
@@ -159,8 +169,14 @@
 				</div>
 			</div>
 
+			{#if locked}
+				<div class="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+					Remote overrides are locked by this device's profile. Reinstall the agent with a new profile to modify these settings.
+				</div>
+			{/if}
+
 			<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-				<AgentConfigFields bind:value={form} compact />
+				<AgentConfigFields bind:value={form} compact disabled={locked} />
 
 				<div class="rounded-md bg-background/60 border border-border p-3 space-y-2 text-xs">
 					<div class="font-semibold text-foreground">Installation Provenance</div>
@@ -174,8 +190,8 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-2 pt-1">
-				<Button variant="default" onclick={saveOverride} disabled={saving}>Save settings</Button>
-				<Button variant="outline" onclick={clearOverrides} disabled={saving || !cfg.overrides}>Clear Overrides</Button>
+				<Button variant="default" onclick={saveOverride} disabled={saving || locked}>Save settings</Button>
+				<Button variant="outline" onclick={clearOverrides} disabled={saving || locked || !cfg.overrides}>Clear Overrides</Button>
 				<Button variant="secondary" onclick={restartAgent} disabled={!online}>
 					<RotateCw class="h-3.5 w-3.5" /> Restart Agent
 				</Button>

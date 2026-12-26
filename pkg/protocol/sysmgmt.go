@@ -86,6 +86,12 @@ type AgentConfig struct {
 	AllowScreen           bool     `json:"allow_screen"`
 	AllowCamera           bool     `json:"allow_camera"`
 	AllowAudio            bool     `json:"allow_audio"`
+	AllowAudioListen      *bool    `json:"allow_audio_listen,omitempty"`
+	AllowAudioTalk        *bool    `json:"allow_audio_talk,omitempty"`
+	AllowTerminal         *bool    `json:"allow_terminal,omitempty"`
+	AllowFiles            *bool    `json:"allow_files,omitempty"`
+	AllowClipboard        *bool    `json:"allow_clipboard,omitempty"`
+	AllowRemoteOverride   *bool    `json:"allow_remote_override,omitempty"`
 	AppsLogEnabled        bool     `json:"apps_log_enabled,omitempty"`
 	AppsMinUsageSec       int      `json:"apps_min_usage_sec,omitempty"`
 	DiskLogEnabled        bool     `json:"disk_log_enabled,omitempty"`
@@ -103,6 +109,12 @@ type AgentConfigOverride struct {
 	AllowScreen           *bool    `json:"allow_screen,omitempty"`
 	AllowCamera           *bool    `json:"allow_camera,omitempty"`
 	AllowAudio            *bool    `json:"allow_audio,omitempty"`
+	AllowAudioListen      *bool    `json:"allow_audio_listen,omitempty"`
+	AllowAudioTalk        *bool    `json:"allow_audio_talk,omitempty"`
+	AllowTerminal         *bool    `json:"allow_terminal,omitempty"`
+	AllowFiles            *bool    `json:"allow_files,omitempty"`
+	AllowClipboard        *bool    `json:"allow_clipboard,omitempty"`
+	AllowRemoteOverride   *bool    `json:"allow_remote_override,omitempty"`
 	AppsLogEnabled        *bool    `json:"apps_log_enabled,omitempty"`
 	AppsMinUsageSec       *int     `json:"apps_min_usage_sec,omitempty"`
 	DiskLogEnabled        *bool    `json:"disk_log_enabled,omitempty"`

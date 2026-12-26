@@ -24,6 +24,15 @@ const (
 	MaxClipboardBytes = 256 << 10
 )
 
+func boolPtr(v bool) *bool { return &v }
+
+func BoolOrDefault(p *bool, def bool) bool {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
 func DefaultAgentConfig() protocol.AgentConfig {
 	return protocol.AgentConfig{
 		HeartbeatSec:          DefaultHeartbeatSec,
@@ -31,6 +40,12 @@ func DefaultAgentConfig() protocol.AgentConfig {
 		AllowScreen:           true,
 		AllowCamera:           true,
 		AllowAudio:            true,
+		AllowAudioListen:      boolPtr(true),
+		AllowAudioTalk:        boolPtr(true),
+		AllowTerminal:         boolPtr(true),
+		AllowFiles:            boolPtr(true),
+		AllowClipboard:        boolPtr(true),
+		AllowRemoteOverride:   boolPtr(true),
 		AppsLogEnabled:        false,
 		AppsMinUsageSec:       DefaultAppsMinUsageSec,
 		DiskLogEnabled:        false,
@@ -50,12 +65,31 @@ func NormalizeAgentConfig(c protocol.AgentConfig) protocol.AgentConfig {
 	if c.ScreenshotIntervalSec == 0 {
 		c.ScreenshotIntervalSec = DefaultScreenshotIntervalSec
 	}
+	if c.AllowAudioListen == nil {
+		c.AllowAudioListen = boolPtr(c.AllowAudio)
+	}
+	if c.AllowAudioTalk == nil {
+		c.AllowAudioTalk = boolPtr(c.AllowAudio)
+	}
+	if c.AllowTerminal == nil {
+		c.AllowTerminal = boolPtr(true)
+	}
+	if c.AllowFiles == nil {
+		c.AllowFiles = boolPtr(true)
+	}
+	if c.AllowClipboard == nil {
+		c.AllowClipboard = boolPtr(true)
+	}
+	if c.AllowRemoteOverride == nil {
+		c.AllowRemoteOverride = boolPtr(true)
+	}
+	c.AllowAudio = BoolOrDefault(c.AllowAudioListen, true) || BoolOrDefault(c.AllowAudioTalk, true)
 	return c
 }
 
 func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) protocol.AgentConfig {
 	eff := NormalizeAgentConfig(base)
-	if ov == nil {
+	if ov == nil || !BoolOrDefault(eff.AllowRemoteOverride, true) {
 		return eff
 	}
 	if ov.HeartbeatSec != nil {
@@ -73,6 +107,25 @@ func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) 
 	if ov.AllowAudio != nil {
 		eff.AllowAudio = *ov.AllowAudio
 	}
+	if ov.AllowAudioListen != nil {
+		eff.AllowAudioListen = boolPtr(*ov.AllowAudioListen)
+	}
+	if ov.AllowAudioTalk != nil {
+		eff.AllowAudioTalk = boolPtr(*ov.AllowAudioTalk)
+	}
+	if ov.AllowTerminal != nil {
+		eff.AllowTerminal = boolPtr(*ov.AllowTerminal)
+	}
+	if ov.AllowFiles != nil {
+		eff.AllowFiles = boolPtr(*ov.AllowFiles)
+	}
+	if ov.AllowClipboard != nil {
+		eff.AllowClipboard = boolPtr(*ov.AllowClipboard)
+	}
+	if ov.AllowRemoteOverride != nil {
+		eff.AllowRemoteOverride = boolPtr(*ov.AllowRemoteOverride)
+	}
+	eff.AllowAudio = BoolOrDefault(eff.AllowAudioListen, true) || BoolOrDefault(eff.AllowAudioTalk, true)
 	if ov.AppsLogEnabled != nil {
 		eff.AppsLogEnabled = *ov.AppsLogEnabled
 	}

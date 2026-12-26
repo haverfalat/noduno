@@ -145,6 +145,12 @@ export interface AgentConfig {
 	allow_screen: boolean;
 	allow_camera: boolean;
 	allow_audio: boolean;
+	allow_audio_listen?: boolean;
+	allow_audio_talk?: boolean;
+	allow_terminal?: boolean;
+	allow_files?: boolean;
+	allow_clipboard?: boolean;
+	allow_remote_override?: boolean;
 	apps_log_enabled?: boolean;
 	apps_min_usage_sec?: number;
 	disk_log_enabled?: boolean;
@@ -159,6 +165,15 @@ export interface AgentConfig {
 export interface AgentConfigOverride {
 	heartbeat_sec?: number;
 	monitor_sec?: number;
+	allow_screen?: boolean;
+	allow_camera?: boolean;
+	allow_audio?: boolean;
+	allow_audio_listen?: boolean;
+	allow_audio_talk?: boolean;
+	allow_terminal?: boolean;
+	allow_files?: boolean;
+	allow_clipboard?: boolean;
+	allow_remote_override?: boolean;
 	apps_log_enabled?: boolean;
 	apps_min_usage_sec?: number;
 	disk_log_enabled?: boolean;

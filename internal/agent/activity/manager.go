@@ -17,6 +17,7 @@ type Manager struct {
 	hash    string
 	profID  int64
 	profVer int
+	locked  bool
 	apps    *appLogger
 	disk    *diskLogger
 	shots   *screenshotLogger
@@ -63,11 +64,18 @@ func (m *Manager) syncOnce() {
 	}
 
 	m.mu.Lock()
+	if m.locked {
+		m.mu.Unlock()
+		return
+	}
 	changed := m.hash != syncResp.RevisionHash || m.profID != syncResp.ProfileID || m.profVer != syncResp.ProfileVersion
 	m.cfg = next
 	m.hash = syncResp.RevisionHash
 	m.profID = syncResp.ProfileID
 	m.profVer = syncResp.ProfileVersion
+	if !configuration.BoolOrDefault(next.AllowRemoteOverride, true) {
+		m.locked = true
+	}
 	m.mu.Unlock()
 
 	if !changed && !syncResp.NeedsAck {

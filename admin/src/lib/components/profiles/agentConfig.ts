@@ -6,6 +6,12 @@ export interface AgentConfigForm {
 	allow_screen: boolean;
 	allow_camera: boolean;
 	allow_audio: boolean;
+	allow_audio_listen: boolean;
+	allow_audio_talk: boolean;
+	allow_terminal: boolean;
+	allow_files: boolean;
+	allow_clipboard: boolean;
+	allow_remote_override: boolean;
 	apps_log_enabled: boolean;
 	apps_min_usage_sec: number;
 	disk_log_enabled: boolean;
@@ -17,12 +23,21 @@ export interface AgentConfigForm {
 }
 
 export function normalizeAgentConfig(src?: Partial<AgentConfig> | null): AgentConfigForm {
+	const allowAudio = src?.allow_audio ?? true;
+	const listen = src?.allow_audio_listen ?? allowAudio;
+	const talk = src?.allow_audio_talk ?? allowAudio;
 	return {
 		heartbeat_sec: Number(src?.heartbeat_sec) || 5,
 		monitor_sec: Number(src?.monitor_sec) || 30,
 		allow_screen: src?.allow_screen ?? true,
 		allow_camera: src?.allow_camera ?? true,
-		allow_audio: src?.allow_audio ?? true,
+		allow_audio: listen || talk,
+		allow_audio_listen: listen,
+		allow_audio_talk: talk,
+		allow_terminal: src?.allow_terminal ?? true,
+		allow_files: src?.allow_files ?? true,
+		allow_clipboard: src?.allow_clipboard ?? true,
+		allow_remote_override: src?.allow_remote_override ?? true,
 		apps_log_enabled: !!src?.apps_log_enabled,
 		apps_min_usage_sec: Number(src?.apps_min_usage_sec ?? 5),
 		disk_log_enabled: !!src?.disk_log_enabled,
@@ -36,8 +51,19 @@ export function normalizeAgentConfig(src?: Partial<AgentConfig> | null): AgentCo
 
 export function defaultProfileConfig(): AgentConfigForm {
 	return normalizeAgentConfig({
+		allow_screen: true,
+		allow_camera: true,
+		allow_audio: true,
+		allow_audio_listen: true,
+		allow_audio_talk: true,
+		allow_terminal: true,
+		allow_files: true,
+		allow_clipboard: true,
+		allow_remote_override: true,
 		apps_log_enabled: true,
 		disk_log_enabled: true,
+		disk_watch_other_drives: false,
+		disk_watch_all_files: false,
 		screenshots_enabled: false
 	});
 }
@@ -45,6 +71,7 @@ export function defaultProfileConfig(): AgentConfigForm {
 export function toAgentConfigPayload(form: AgentConfigForm): AgentConfig {
 	return {
 		...form,
+		allow_audio: form.allow_audio_listen || form.allow_audio_talk,
 		heartbeat_sec: Number(form.heartbeat_sec),
 		monitor_sec: Number(form.monitor_sec),
 		apps_min_usage_sec: Number(form.apps_min_usage_sec),

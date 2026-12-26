@@ -168,6 +168,9 @@ func (s *Handler) updateDeviceConfig(c fiber.Ctx) error {
 	if err != nil {
 		return fiber.ErrNotFound
 	}
+	if !configuration.BoolOrDefault(cur.Effective.AllowRemoteOverride, true) {
+		return fiber.NewError(403, "Remote config overrides are locked by this device's profile; reinstall the agent with a new profile to change settings")
+	}
 	eff := configuration.ResolveEffective(cur.ProfileSettings, req.Overrides)
 	if err := configuration.ValidateAgentConfig(eff); err != nil {
 		return err

@@ -7,21 +7,41 @@
 		value: AgentConfigForm;
 		title?: string;
 		compact?: boolean;
+		disabled?: boolean;
 	}
 
-	let { value = $bindable(), title = '', compact = false }: Props = $props();
+	let { value = $bindable(), title = '', compact = false, disabled = false }: Props = $props();
 </script>
 
 <div class="space-y-3 text-xs">
 	<div class="grid grid-cols-2 gap-3">
 		<label class="block space-y-1">
 			<span class="text-muted-foreground">Heartbeat (sec)</span>
-			<Input type="number" bind:value={value.heartbeat_sec} min={2} max={120} />
+			<Input type="number" bind:value={value.heartbeat_sec} min={2} max={120} {disabled} />
 		</label>
 		<label class="block space-y-1">
 			<span class="text-muted-foreground">Monitoring (sec)</span>
-			<Input type="number" bind:value={value.monitor_sec} min={5} max={300} />
+			<Input type="number" bind:value={value.monitor_sec} min={5} max={300} {disabled} />
 		</label>
+	</div>
+
+	<div class={`${compact ? 'space-y-2.5' : 'rounded-md border border-border bg-background/50 p-3 space-y-2.5'}`}>
+		<div class="text-xs font-semibold text-foreground">Sensitive Capabilities</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+			<Switch bind:checked={value.allow_screen} label="Remote Desktop" {disabled} />
+			<Switch bind:checked={value.allow_camera} label="Camera Stream" {disabled} />
+			<Switch bind:checked={value.allow_audio_listen} label="Audio Listen (Mic / System)" {disabled} />
+			<Switch bind:checked={value.allow_audio_talk} label="Audio Talkback / Playback" {disabled} />
+			<Switch bind:checked={value.allow_terminal} label="Interactive Terminal" {disabled} />
+			<Switch bind:checked={value.allow_files} label="File Manager" {disabled} />
+			<Switch bind:checked={value.allow_clipboard} label="Remote Clipboard" {disabled} />
+		</div>
+		<div class="border-t border-border/60 pt-2 space-y-1">
+			<Switch bind:checked={value.allow_remote_override} label="Allow remote config overrides" {disabled} />
+			<div class="text-[11px] text-muted-foreground">
+				When disabled, settings cannot be changed remotely and require installing a new agent.
+			</div>
+		</div>
 	</div>
 
 	<div class={`${compact ? 'space-y-3' : 'rounded-md border border-border bg-background/50 p-3 space-y-3'}`}>
@@ -30,33 +50,33 @@
 		{/if}
 
 		<div class="flex items-center justify-between gap-3">
-			<Switch bind:checked={value.apps_log_enabled} label="Application Activity Log" />
+			<Switch bind:checked={value.apps_log_enabled} label="Application Activity Log" {disabled} />
 			<div class="flex items-center gap-1.5 shrink-0">
 				<span class="text-[11px] text-muted-foreground">Min usage (s)</span>
-				<Input type="number" bind:value={value.apps_min_usage_sec} min={0} max={3600} class="w-20" />
+				<Input type="number" bind:value={value.apps_min_usage_sec} min={0} max={3600} class="w-20" {disabled} />
 			</div>
 		</div>
 
 		<div class="space-y-2 border-t border-border/60 pt-2.5">
-			<Switch bind:checked={value.disk_log_enabled} label="Disk Activity Log (created, moved, renamed, deleted)" />
+			<Switch bind:checked={value.disk_log_enabled} label="Disk Activity Log (created, moved, renamed, deleted)" {disabled} />
 			{#if value.disk_log_enabled}
 				<div class="pl-1 space-y-1.5">
-					<Switch bind:checked={value.disk_watch_other_drives} label="Watch other drives (secondary/mounted volumes)" />
-					<Switch bind:checked={value.disk_watch_all_files} label="Watch everything including system files" />
+					<Switch bind:checked={value.disk_watch_other_drives} label="Watch other drives (secondary/mounted volumes)" {disabled} />
+					<Switch bind:checked={value.disk_watch_all_files} label="Watch everything including system files" {disabled} />
 				</div>
 			{/if}
 		</div>
 
 		<div class="space-y-2 border-t border-border/60 pt-2.5">
 			<div class="flex items-center justify-between gap-3">
-				<Switch bind:checked={value.screenshots_enabled} label="Screenshot History Log" />
+				<Switch bind:checked={value.screenshots_enabled} label="Screenshot History Log" {disabled} />
 				<div class="flex items-center gap-1.5 shrink-0">
 					<span class="text-[11px] text-muted-foreground">Interval (s)</span>
-					<Input type="number" bind:value={value.screenshot_interval_sec} min={10} max={3600} class="w-20" />
+					<Input type="number" bind:value={value.screenshot_interval_sec} min={10} max={3600} class="w-20" {disabled} />
 				</div>
 			</div>
 			{#if value.screenshots_enabled}
-				<Switch bind:checked={value.screenshot_skip_idle} label="Discard screenshots when user is idle" />
+				<Switch bind:checked={value.screenshot_skip_idle} label="Discard screenshots when user is idle" {disabled} />
 			{/if}
 		</div>
 	</div>
