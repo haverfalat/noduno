@@ -113,6 +113,10 @@ func shareDesktop() error {
 	if err != nil {
 		return err
 	}
+	info.InstallID = cfgInstallID
+	if info.InstallID == "" {
+		info.InstallID = info.UID
+	}
 	c := client.Client{Server: cfgServer, Token: cfgToken}
 	var token string
 	if err := c.Do("POST", "/deploy", info, &token); err != nil {

@@ -39,6 +39,10 @@ func (s *Handler) enroll(c fiber.Ctx) error {
 		return fiber.ErrBadRequest
 	}
 	token := rand.Text()
+	installID := m.InstallID
+	if installID == "" {
+		installID = protocol.NewID()
+	}
 	result := s.DB.Exec(`with used as (
  delete from invites where digest=? and expires>now() returning team,issuer
  ), allowed as (
@@ -48,8 +52,8 @@ func (s *Handler) enroll(c fiber.Ctx) error {
  union all
  select name from groups where token=? limit 1
  )
- insert into devices(uid,team,digest,host,os,arch,cpus,username,memory,version,lastip)
- select nullif(?,''),team,?,?,?,?,?,?,?,?,? from allowed
+ insert into devices(uid,team,digest,host,os,arch,cpus,username,memory,version,lastip,install_id)
+ select nullif(?,''),team,?,?,?,?,?,?,?,?,?,? from allowed
  on conflict (uid) where uid is not null do update set
   team=excluded.team,
   digest=excluded.digest,
@@ -61,9 +65,10 @@ func (s *Handler) enroll(c fiber.Ctx) error {
   memory=excluded.memory,
   version=excluded.version,
   lastip=excluded.lastip,
+  install_id=coalesce(nullif(devices.install_id,''),excluded.install_id),
   revoked_at=null,
   seen=now()`,
-		core.Bearer(c), core.Bearer(c), m.UID, core.Digest(token), m.Host, m.OS, m.Arch, m.CPUs, m.Username, m.Memory, m.Version, c.IP())
+		core.Bearer(c), core.Bearer(c), m.UID, core.Digest(token), m.Host, m.OS, m.Arch, m.CPUs, m.Username, m.Memory, m.Version, c.IP(), installID)
 	if err := core.Changed(result, fiber.ErrUnauthorized); err != nil {
 		return err
 	}

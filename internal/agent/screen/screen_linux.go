@@ -158,7 +158,7 @@ func queryLinuxDisplays() []linuxDisplay {
 
 	out, err := linuxCmd("xrandr", "--query").Output()
 	if err != nil {
-		return []linuxDisplay{{id: 1, name: "Default", w: 1280, h: 720, primary: true}}
+		return nil
 	}
 	var list []linuxDisplay
 	for _, line := range strings.Split(string(out), "\n") {
@@ -187,10 +187,27 @@ func queryLinuxDisplays() []linuxDisplay {
 			}
 		}
 	}
-	if len(list) == 0 {
-		list = append(list, linuxDisplay{id: 1, name: "Default", w: 1280, h: 720, primary: true})
-	}
 	return list
+}
+
+func platformIsHeadless() bool {
+	if sess, ok := ipc.ActiveLinuxGUISession(); ok && (sess.Display != "" || sess.WaylandDisplay != "") {
+		return false
+	}
+	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
+		return false
+	}
+	if socks, err := filepath.Glob("/tmp/.X11-unix/X*"); err == nil && len(socks) > 0 {
+		return false
+	}
+	if ws, err := filepath.Glob("/run/user/*/wayland-*"); err == nil {
+		for _, w := range ws {
+			if !strings.HasSuffix(w, ".lock") {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func screenInputTrusted() bool { return true }
@@ -229,14 +246,17 @@ func ListDisplays() []protocol.Display {
 	return out
 }
 
-func linuxDisplayByID(id int) linuxDisplay {
+func linuxDisplayByID(id int) (linuxDisplay, bool) {
 	raw := queryLinuxDisplaysCached()
+	if len(raw) == 0 {
+		return linuxDisplay{}, false
+	}
 	for _, d := range raw {
 		if d.id == id || (id == 0 && d.primary) {
-			return d
+			return d, true
 		}
 	}
-	return raw[0]
+	return raw[0], true
 }
 
 func nextLinuxCapRGBA(w, h int) *image.RGBA {
@@ -264,8 +284,14 @@ func scaleLinuxImage(src image.Image, scale float64) image.Image {
 }
 
 func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
+	if IsHeadless() {
+		return nil, fmt.Errorf("headless server: no display attached")
+	}
 	ensureLinuxGUIEnv()
-	d := linuxDisplayByID(displayID)
+	d, ok := linuxDisplayByID(displayID)
+	if !ok {
+		return nil, fmt.Errorf("no display available")
+	}
 
 	if img, err := screenshot.CaptureRect(image.Rect(d.x, d.y, d.x+d.w, d.y+d.h)); err == nil && img != nil {
 		return scaleLinuxImage(img, scale), nil
@@ -284,7 +310,10 @@ func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 }
 
 func screenMouse(displayID int, action string, nx, ny float64, button string) {
-	d := linuxDisplayByID(displayID)
+	d, ok := linuxDisplayByID(displayID)
+	if !ok {
+		return
+	}
 	x := strconv.Itoa(d.x + int(nx*float64(d.w)))
 	y := strconv.Itoa(d.y + int(ny*float64(d.h)))
 	btn := "1"
@@ -371,12 +400,10 @@ func screenKey(action, key, text string, mods []string) {
 	}
 }
 
-func GetClipboardText() string {
+func GetClipboardText() string { text, _ := ReadClipboardText(); return text }
+func ReadClipboardText() (string, error) {
 	out, err := linuxCmd("xclip", "-o", "-selection", "clipboard").Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
+	return string(out), err
 }
 
 func SetClipboardText(text string) error {

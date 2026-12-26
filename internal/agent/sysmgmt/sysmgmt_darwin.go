@@ -165,6 +165,13 @@ func DiscoverHardware() protocol.HardwareInventory {
 				Charging: strings.Contains(s, "charging") && !strings.Contains(s, "discharging"),
 			}
 		}
+		if strings.Contains(s, "AC Power") || strings.Contains(s, "Battery Power") {
+			if hw.Battery == nil {
+				hw.Battery = &protocol.BatteryInfo{}
+			}
+			online := strings.Contains(s, "AC Power")
+			hw.Battery.ACOnline = &online
+		}
 	}
 
 	if out, err := exec.Command("drutil", "status").Output(); err == nil {

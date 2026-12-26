@@ -131,7 +131,11 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 				for drive := 'A'; drive <= 'Z'; drive++ {
 					root := fmt.Sprintf("%c:\\", drive)
 					if _, err := os.Stat(root); err == nil {
-						addEntry(root, root)
+						name := root
+						if lbl := driveLabel(root); lbl != "" {
+							name = fmt.Sprintf("%s (%s)", root, lbl)
+						}
+						addEntry(name, root)
 					}
 				}
 			} else {
@@ -140,10 +144,17 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 			if volumes, err := disk.Partitions(false); err == nil {
 				for _, volume := range volumes {
 					mp := strings.TrimSpace(volume.Mountpoint)
+					if mp == "" {
+						continue
+					}
 					if runtime.GOOS == "windows" && len(mp) == 2 && mp[1] == ':' {
 						mp += `\`
 					}
-					addEntry(mp, mp)
+					name := mp
+					if lbl := driveLabel(mp); lbl != "" {
+						name = fmt.Sprintf("%s (%s)", mp, lbl)
+					}
+					addEntry(name, mp)
 				}
 			}
 			return conn.WriteJSON(protocol.FilesFrame{Entries: entries, Done: true})

@@ -42,6 +42,9 @@ func (s *Handler) ingestApps(c fiber.Ctx) error {
 		_ = s.DB.Exec(`insert into app_activity_logs(device_id,app_name,window_title,started_at,duration_s,username,log_date)
  values(?,?,?,?,?,?,?)`, id, e.AppName, e.WindowTitle, t, e.DurationSec, e.Username, logDate).Error
 	}
+	if len(entries) > 0 {
+		s.Changes.Notify()
+	}
 	return nil
 }
 
@@ -56,7 +59,7 @@ func (s *Handler) ingestDisk(c fiber.Ctx) error {
 	}
 	for _, e := range entries {
 		switch e.EventType {
-		case "created", "moved", "renamed", "deleted":
+		case "created", "modified", "moved", "renamed", "deleted":
 		default:
 			continue
 		}
@@ -70,6 +73,9 @@ func (s *Handler) ingestDisk(c fiber.Ctx) error {
 		}
 		_ = s.DB.Exec(`insert into disk_activity_logs(device_id,event_time,event_type,username,path1,path2,log_date)
  values(?,?,?,?,?,?,?)`, id, t, e.EventType, e.Username, e.Path1, e.Path2, logDate).Error
+	}
+	if len(entries) > 0 {
+		s.Changes.Notify()
 	}
 	return nil
 }
@@ -100,8 +106,12 @@ func (s *Handler) ingestScreenshot(c fiber.Ctx) error {
 	if err := os.WriteFile(fpath, up.ImageJPEG, 0o600); err != nil {
 		return err
 	}
-	return s.DB.Exec(`insert into screenshot_logs(device_id,captured_at,size_bytes,log_date,file_path)
- values(?,?,?,?,?)`, id, t, int64(len(up.ImageJPEG)), logDate, fpath).Error
+	if err := s.DB.Exec(`insert into screenshot_logs(device_id,captured_at,size_bytes,log_date,file_path)
+ values(?,?,?,?,?)`, id, t, int64(len(up.ImageJPEG)), logDate, fpath).Error; err != nil {
+		return err
+	}
+	s.Changes.Notify()
+	return nil
 }
 
 func (s *Handler) checkViewDevice(c fiber.Ctx) (int64, error) {

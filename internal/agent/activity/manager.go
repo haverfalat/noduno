@@ -38,7 +38,7 @@ func Start(c client.Client, profileID int64, profileVersion int) *Manager {
 
 func (m *Manager) syncLoop() {
 	m.syncOnce()
-	tick := time.NewTicker(15 * time.Second)
+	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for range tick.C {
 		m.syncOnce()
@@ -70,23 +70,27 @@ func (m *Manager) syncOnce() {
 	m.profVer = syncResp.ProfileVersion
 	m.mu.Unlock()
 
-	if !changed {
+	if !changed && !syncResp.NeedsAck {
 		return
 	}
+	if changed {
+		log.Printf("Applying agent config (profile=%d v%d apps=%v disk=%v shots=%v)",
+			syncResp.ProfileID, syncResp.ProfileVersion, next.AppsLogEnabled, next.DiskLogEnabled, next.ScreenshotsEnabled)
 
-	log.Printf("Applying agent config (profile=%d v%d apps=%v disk=%v shots=%v)",
-		syncResp.ProfileID, syncResp.ProfileVersion, next.AppsLogEnabled, next.DiskLogEnabled, next.ScreenshotsEnabled)
-
-	m.apps.Apply(next.AppsLogEnabled, next.AppsMinUsageSec)
-	m.disk.Apply(next.DiskLogEnabled, next.DiskWatchPaths)
-	m.shots.Apply(next.ScreenshotsEnabled, next.ScreenshotIntervalSec, next.ScreenshotSkipIdle)
-
-	_ = m.client.Do("POST", "/agent/config/ack", protocol.AgentConfigAck{
+		m.apps.Apply(next.AppsLogEnabled, next.AppsMinUsageSec)
+		m.disk.Apply(next.DiskLogEnabled, next.DiskWatchPaths, next.DiskWatchOtherDrives, next.DiskWatchAllFiles)
+		m.shots.Apply(next.ScreenshotsEnabled, next.ScreenshotIntervalSec, next.ScreenshotSkipIdle)
+	}
+	if err := m.client.Do("POST", "/agent/config/ack", protocol.AgentConfigAck{
 		ProfileID:      syncResp.ProfileID,
 		ProfileVersion: syncResp.ProfileVersion,
 		Status:         "synced",
 		Applied:        next,
-	}, nil)
+	}, nil); err != nil {
+		m.mu.Lock()
+		m.hash = ""
+		m.mu.Unlock()
+	}
 }
 
 func (m *Manager) current() protocol.AgentConfig {

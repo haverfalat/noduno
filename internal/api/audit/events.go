@@ -62,9 +62,12 @@ func (s *Handler) agentEvents(c fiber.Ctx) error {
 			continue
 		}
 		if ev.Detail != "" {
-			act = act + " Â· " + ev.Detail
+			act = act + ": " + ev.Detail
 			if len(act) > 512 {
-				act = act[:512]
+				r := []rune(act)
+				if len(r) > 512 {
+					act = string(r[:512])
+				}
 			}
 		}
 		cat := ev.Category

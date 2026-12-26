@@ -85,6 +85,12 @@ func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) 
 	if ov.DiskWatchPaths != nil {
 		eff.DiskWatchPaths = append([]string(nil), ov.DiskWatchPaths...)
 	}
+	if ov.DiskWatchOtherDrives != nil {
+		eff.DiskWatchOtherDrives = *ov.DiskWatchOtherDrives
+	}
+	if ov.DiskWatchAllFiles != nil {
+		eff.DiskWatchAllFiles = *ov.DiskWatchAllFiles
+	}
 	if ov.ScreenshotsEnabled != nil {
 		eff.ScreenshotsEnabled = *ov.ScreenshotsEnabled
 	}

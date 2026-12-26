@@ -322,6 +322,7 @@ create table if not exists agent_profile_revisions (
 alter table devices add column if not exists profile_id bigint references agent_profiles(id) on delete set null;
 alter table devices add column if not exists profile_version integer not null default 0;
 alter table devices add column if not exists install_id text not null default '';
+update devices set install_id=gen_random_uuid()::text where install_id='' and uid is null;
 alter table devices add column if not exists config_overrides jsonb;
 alter table devices add column if not exists applied_config jsonb;
 alter table devices add column if not exists config_sync_status text not null default 'synced';

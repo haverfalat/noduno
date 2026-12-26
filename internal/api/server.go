@@ -73,7 +73,21 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	relH.StartGitHubSync()
 
 	app := fiber.New(fiber.Config{ErrorHandler: handleError, BodyLimit: 128 << 20})
-	app.Use(func(c fiber.Ctx) error { c.Set("Cache-Control", "no-store"); return c.Next() })
+	app.Use(func(c fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		if origin := c.Get("Origin"); isDesktopOrigin(origin) {
+			c.Set("Access-Control-Allow-Origin", origin)
+			c.Set("Access-Control-Allow-Credentials", "true")
+			c.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			c.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			c.Set("Access-Control-Expose-Headers", "X-Noduno-Web-Key")
+			c.Set("Vary", "Origin")
+			if c.Method() == fiber.MethodOptions {
+				return c.SendStatus(fiber.StatusNoContent)
+			}
+		}
+		return c.Next()
+	})
 
 	app.Post("/login", limiter.New(limiter.Config{Max: 10, Expiration: 5 * time.Second}), authH.Login)
 	app.Post("/deploy", env.NotifyAfter(authH.Deploy))
@@ -96,9 +110,7 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	profH.RegisterAgentRoutes(app)
 	app.Get("/audio/changes", s.audioChanges)
 
-	if webDir != "" {
-		sessH.RegisterWebAdmin(app, webDir)
-	}
+	sessH.RegisterWebAdmin(app, webDir)
 
 	app.Use(env.Authenticate)
 	app.Use(auditH.Middleware)
@@ -229,6 +241,14 @@ func (s server) listCapabilities(c fiber.Ctx) error {
 
 func (s server) transportStats(c fiber.Ctx) error {
 	return c.JSON(transport.Global.Snapshot())
+}
+
+func isDesktopOrigin(origin string) bool {
+	return origin == "http://tauri.localhost" ||
+		origin == "https://tauri.localhost" ||
+		origin == "tauri://localhost" ||
+		origin == "http://localhost:5173" ||
+		origin == "http://127.0.0.1:5173"
 }
 
 func handleError(c fiber.Ctx, err error) error {

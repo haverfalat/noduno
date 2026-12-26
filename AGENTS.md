@@ -2,10 +2,10 @@
 
 ## Layout
 
-- `cmd/{api,agent,admin}` - Thin `main` entrypoints only.
+- `cmd/{api,agent}` - Thin `main` entrypoints only.
 - `internal/api` - Fiber v3 + PostgreSQL API server (audit, auth, devices, export, iam, network, realtime, releases, scheduler, sessions).
-- `internal/agent` - Cross-platform device agent (audio, camera, collector, diag, files, flow, hardware, helper, ipc, location, lock, mediaplayer, netctl, openurl, permissions, popup, screen, spool, sysmgmt, terminal).
-- `internal/admin` - Fyne v2 desktop & WebAssembly console (bulk, files, iam, media, network, platform, remote, state, sysmgmt, ui).
+- `internal/agent` - Cross-platform device agent (activity, audio, camera, collector, diag, files, flow, hardware, helper, ipc, location, lock, mediaplayer, netctl, openurl, permissions, popup, screen, spool, sysmgmt, terminal).
+- `admin/` - SvelteKit 5 + Tailwind v4 + Tauri v2 cross-platform admin console (web, PWA, and desktop).
 - `pkg/buildinfo` - Release version (embeds root `VERSION`, overridable via `-ldflags -X noduno/pkg/buildinfo.Version=...`).
 - `pkg/core/*` - Shared domain definitions (`actions`, `capabilities`, `configuration`, `errors`, `events`, `operations`, `permissions`) with no web/DB/GUI dependencies.
 - `pkg/protocol` - Shared HTTP and WebSocket wire types.

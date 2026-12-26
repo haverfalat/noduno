@@ -10,7 +10,11 @@ import (
 func applyClipboardOperation(req protocol.SysMgmtFrame, reply *protocol.SysMgmtFrame) {
 	switch req.Op {
 	case "clip.get":
-		txt := getClipboardText()
+		txt, err := getClipboardText()
+		if err != nil {
+			reply.Error = err.Error()
+			return
+		}
 		truncated := false
 		const maxClip = configuration.MaxClipboardBytes
 		if len(txt) > maxClip {

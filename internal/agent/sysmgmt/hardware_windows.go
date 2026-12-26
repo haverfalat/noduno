@@ -146,14 +146,20 @@ const (
 func readWindowsBattery() *protocol.BatteryInfo {
 	var sps winSystemPowerStatus
 	r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&sps)))
-	if r == 0 || sps.BatteryFlag&batteryFlagNone != 0 || sps.BatteryFlag == batteryFlagUnknown || sps.BatteryLifePercent > 100 {
+	if r == 0 {
 		return nil
 	}
-	return &protocol.BatteryInfo{
-		Present:  true,
-		Percent:  int(sps.BatteryLifePercent),
-		Charging: sps.ACLineStatus == 1,
+	b := &protocol.BatteryInfo{}
+	if sps.ACLineStatus <= 1 {
+		online := sps.ACLineStatus == 1
+		b.ACOnline = &online
 	}
+	if sps.BatteryFlag != batteryFlagUnknown && sps.BatteryFlag&batteryFlagNone == 0 && sps.BatteryLifePercent <= 100 {
+		b.Present = true
+		b.Percent = int(sps.BatteryLifePercent)
+		b.Charging = sps.BatteryFlag&8 != 0
+	}
+	return b
 }
 
 func OpticalControl(driveID string, eject bool) error {

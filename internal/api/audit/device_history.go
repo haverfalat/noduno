@@ -25,7 +25,7 @@ func (s *Handler) deviceHistory(c fiber.Ctx) error {
 	}
 	var hist protocol.DeviceHistory
 	_ = s.DB.Raw(`select id, device, event, to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
-		duration_s, version, ip from connection_events where device=? order by id desc limit 100`, id).Scan(&hist.Connections).Error
+		duration_s, version, ip from connection_events where device=? order by id desc limit 600`, id).Scan(&hist.Connections).Error
 	_ = s.DB.Raw(`select to_char(at at time zone 'UTC', 'HH24:MI:SS') as at,
 		cpu_pct, mem_pct, disk_pct, net_rx_bps, net_tx_bps, battery_pct, temp_c
 		from metrics_history where device=? order by id desc limit 120`, id).Scan(&hist.Metrics).Error

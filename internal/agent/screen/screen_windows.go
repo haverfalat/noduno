@@ -154,6 +154,13 @@ func scaleBGRAToRGBAInto(img *image.RGBA, src []byte, srcPitch, srcW, srcH, dstW
 	}
 }
 
+func platformIsHeadless() bool {
+	if ipc.IsSession0() {
+		return ipc.DesktopAccessError() != nil
+	}
+	return len(ListDisplaysDirect()) == 0
+}
+
 func screenInputTrusted() bool { return true }
 
 func ListDisplays() []protocol.Display {

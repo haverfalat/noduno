@@ -87,22 +87,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (test)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-test-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-test-${{ runner.os }}-
-      - name: Run tests
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Run Go tests
         run: go test -count=1 ./tests/...
 
   build-pure-go:
@@ -115,21 +102,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (pure-go)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-pure-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-pure-${{ runner.os }}-
+          cache: true
+          cache-dependency-path: go.sum
       - name: Build pure-Go API and Agent binaries
         env:
           VER: ${{ needs.prepare.outputs.version }}
@@ -145,98 +119,6 @@ jobs:
           name: dist-pure-go
           path: dist/
 
-  build-admin-linux:
-    needs: prepare
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (admin-linux)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-admin-linux-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-admin-linux-
-      - name: Install Linux GUI headers
-        run: |
-          sudo apt-get -o Acquire::Languages=none update -qq
-          sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
-      - name: Build Linux Admin Console
-        env:
-          VER: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -eu
-          mkdir -p dist
-          go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/admin-linux-amd64 ./cmd/admin
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-admin-linux
-          path: dist/
-
-  build-admin-windows:
-    needs: prepare
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.tag }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (admin-windows mingw-w64)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-admin-win-v2-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-admin-win-v2-
-      - name: Cache ccache (admin-windows)
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: ccache-admin-win-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            ccache-admin-win-
-      - name: Install mingw-w64 and ccache
-        run: |
-          if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || ! command -v ccache >/dev/null 2>&1; then
-            sudo apt-get -o Acquire::Languages=none update -qq
-            sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 ccache
-          fi
-      - name: Build Windows Admin Console
-        env:
-          VER: ${{ needs.prepare.outputs.version }}
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: |
-          set -eu
-          mkdir -p dist "$CCACHE_DIR"
-          CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC="ccache x86_64-w64-mingw32-gcc" go build -trimpath -ldflags "-H windowsgui -s -w -X noduno/pkg/buildinfo.Version=$VER" -o dist/admin-windows-amd64.exe ./cmd/admin
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-admin-windows
-          path: dist/
-
   build-web:
     needs: prepare
     runs-on: ubuntu-latest
@@ -244,35 +126,80 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (web)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-web-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-web-
-      - name: Build /web WASM bundle
-        env:
-          ADMIN_VERSION: ${{ needs.prepare.outputs.version }}
+      - uses: oven-sh/setup-bun@v2
+      - name: Build SvelteKit /web bundle
+        working-directory: admin
         run: |
           set -eu
-          mkdir -p dist
-          sh scripts/build-web-admin.sh
-          tar -czf dist/web-admin.tar.gz -C bin/web-admin .
+          bun install --frozen-lockfile
+          bun run check
+          bun run build
+          mkdir -p ../dist
+          tar -czf ../dist/web-admin.tar.gz -C build .
       - uses: actions/upload-artifact@v4
         with:
           name: dist-web
+          path: dist/
+
+  build-admin-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: admin/src-tauri
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get -o Acquire::Languages=none update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libasound2-dev pkg-config build-essential
+      - name: Build Linux Tauri Admin Console
+        working-directory: admin
+        run: |
+          set -eu
+          bun install --frozen-lockfile
+          bunx tauri build --no-bundle
+          mkdir -p ../dist
+          cp src-tauri/target/release/noduno-admin ../dist/admin-linux-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-admin-linux
+          path: dist/
+
+  build-admin-windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: admin/src-tauri
+      - name: Build Windows Tauri Admin Console
+        working-directory: admin
+        shell: bash
+        run: |
+          set -eu
+          bun install --frozen-lockfile
+          bunx tauri build --bundles nsis
+          mkdir -p ../dist
+          cp src-tauri/target/release/noduno-admin.exe ../dist/admin-windows-amd64.exe
+          NSIS_EXE="$(find src-tauri/target/release/bundle/nsis -name '*-setup.exe' | head -n 1 || true)"
+          if [ -n "$NSIS_EXE" ]; then
+            cp "$NSIS_EXE" ../dist/noduno-admin-setup-windows-amd64.exe
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-admin-windows
           path: dist/
 
   build-android:
@@ -317,36 +244,29 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
-      - name: Cache Go modules
-        uses: actions/cache@v4
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
         with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-mod-${{ runner.os }}-
-      - name: Cache Go build (macos)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/go-build
-          key: go-build-macos-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-build-macos-
-      - name: Build macOS Agent and Admin
+          workspaces: admin/src-tauri
+      - name: Build macOS Agent and Tauri Admin
         env:
           VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
           mkdir -p dist
           CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
-          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER -extldflags '-Wl,-sectcreate,__TEXT,__info_plist,$PWD/cmd/admin/Info.plist'" -o dist/admin-darwin-arm64 ./cmd/admin
+          (cd admin && bun install --frozen-lockfile && bunx tauri build --no-bundle)
+          cp admin/src-tauri/target/release/noduno-admin dist/admin-darwin-arm64
       - uses: actions/upload-artifact@v4
         with:
           name: dist-macos
           path: dist/
 
   publish:
-    needs: [prepare, test, build-pure-go, build-admin-linux, build-admin-windows, build-web, build-android, build-macos]
+    needs: [prepare, test, build-pure-go, build-web, build-admin-linux, build-admin-windows, build-android, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -374,8 +294,9 @@ jobs:
             "noduno-agent-android.apk": ("agent", "android", "arm64"),
             "admin-linux-amd64": ("admin", "linux", "amd64"),
             "admin-windows-amd64.exe": ("admin", "windows", "amd64"),
+            "noduno-admin-setup-windows-amd64.exe": ("admin-installer", "windows", "amd64"),
             "admin-darwin-arm64": ("admin", "darwin", "arm64"),
-            "web-admin.tar.gz": ("web", "all", "wasm"),
+            "web-admin.tar.gz": ("web", "all", "static"),
           }
           assets = []
           for fname, (kind, osname, arch) in mapping.items():

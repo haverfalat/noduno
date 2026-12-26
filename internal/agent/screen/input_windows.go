@@ -249,48 +249,67 @@ func ScreenKeyDirect(action, key, text string, mods []string) {
 }
 
 var (
-	procGlobalFree    = kernel32.NewProc("GlobalFree")
-	procGlobalSize    = kernel32.NewProc("GlobalSize")
-	procMoveMemory    = kernel32.NewProc("RtlMoveMemory")
-	procCreateWindow  = user32.NewProc("CreateWindowExW")
-	procDestroyWindow = user32.NewProc("DestroyWindow")
+	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
+	procGlobalFree                 = kernel32.NewProc("GlobalFree")
+	procGlobalSize                 = kernel32.NewProc("GlobalSize")
+	procMoveMemory                 = kernel32.NewProc("RtlMoveMemory")
+	procCreateWindow               = user32.NewProc("CreateWindowExW")
+	procDestroyWindow              = user32.NewProc("DestroyWindow")
 )
 
 func GetClipboardText() string {
-	if ipc.IsSession0() {
-		if resp, err := ipc.Call(ipc.Request{Op: "clip.get"}, 5*time.Second); err == nil {
-			return resp.ClipText
-		}
-		return ""
-	}
-	return GetClipboardTextDirect()
+	text, _ := ReadClipboardText()
+	return text
 }
 
-func GetClipboardTextDirect() string {
+func ReadClipboardText() (string, error) {
+	if ipc.IsSession0() {
+		resp, err := ipc.Call(ipc.Request{Op: "clip.get"}, 5*time.Second)
+		return resp.ClipText, err
+	}
+	return ReadClipboardTextDirect()
+}
+
+func openClipboard(owner uintptr) error {
+	for i := 0; ; i++ {
+		r, _, err := procOpenClipboard.Call(owner)
+		if r != 0 {
+			return nil
+		}
+		if i == 4 {
+			return fmt.Errorf("open clipboard: %w", err)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+}
+
+func ReadClipboardTextDirect() (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if r, _, _ := procOpenClipboard.Call(0); r == 0 {
-		return ""
+	if err := openClipboard(0); err != nil {
+		return "", err
 	}
 	defer procCloseClipboard.Call()
-	h, _, _ := procGetClipboardData.Call(13)
-	if h == 0 {
-		return ""
+	if ok, _, _ := procIsClipboardFormatAvailable.Call(13); ok == 0 {
+		return "", nil
 	}
-	size, _, _ := procGlobalSize.Call(h)
+	h, _, err := procGetClipboardData.Call(13)
+	if h == 0 {
+		return "", fmt.Errorf("read clipboard: %w", err)
+	}
+	size, _, err := procGlobalSize.Call(h)
 	units := min(size/2, uintptr(configuration.MaxClipboardBytes+1))
 	if units == 0 {
-		return ""
+		return "", fmt.Errorf("read clipboard size: %w", err)
 	}
-	ptr, _, _ := procGlobalLock.Call(h)
+	ptr, _, err := procGlobalLock.Call(h)
 	if ptr == 0 {
-		return ""
+		return "", fmt.Errorf("lock clipboard: %w", err)
 	}
 	defer procGlobalUnlock.Call(h)
-
 	buf := make([]uint16, units)
 	procMoveMemory.Call(uintptr(unsafe.Pointer(&buf[0])), ptr, units*2)
-	return windows.UTF16ToString(buf)
+	return windows.UTF16ToString(buf), nil
 }
 
 func SetClipboardText(text string) error {
@@ -316,8 +335,8 @@ func SetClipboardTextDirect(text string) error {
 		return fmt.Errorf("create clipboard owner: %w", err)
 	}
 	defer procDestroyWindow.Call(hwnd)
-	if r, _, err := procOpenClipboard.Call(hwnd); r == 0 {
-		return fmt.Errorf("open clipboard: %w", err)
+	if err := openClipboard(hwnd); err != nil {
+		return err
 	}
 	defer procCloseClipboard.Call()
 	size := uintptr(len(u16) * 2)

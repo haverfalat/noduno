@@ -128,8 +128,13 @@ func Run(addr string) {
 			}
 			resp.OK = true
 		case "clip.get":
-			resp.ClipText = screen.GetClipboardTextDirect()
-			resp.OK = true
+			text, err := screen.ReadClipboardTextDirect()
+			if err != nil {
+				resp.Error = err.Error()
+			} else {
+				resp.ClipText = text
+				resp.OK = true
+			}
 		case "clip.set":
 			if err := screen.SetClipboardTextDirect(req.ClipText); err != nil {
 				resp.Error = err.Error()

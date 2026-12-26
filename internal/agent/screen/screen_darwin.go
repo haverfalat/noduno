@@ -187,6 +187,10 @@ func nextMacCapRGBA(w, h int) *image.RGBA {
 	return img
 }
 
+func platformIsHeadless() bool {
+	return len(ListDisplays()) == 0
+}
+
 func screenInputTrusted() bool {
 	return C.nodunoAXTrusted() != 0
 }
@@ -372,12 +376,10 @@ func screenKey(action, key, text string, mods []string) {
 	}
 }
 
-func GetClipboardText() string {
+func GetClipboardText() string { text, _ := ReadClipboardText(); return text }
+func ReadClipboardText() (string, error) {
 	out, err := exec.Command("pbpaste").Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
+	return string(out), err
 }
 
 func SetClipboardText(text string) error {

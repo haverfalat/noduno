@@ -81,7 +81,6 @@ func detectPlatformVM(add func(sig, vendor string, strong bool)) {
 		{"vmhgfs", "VMware"},
 		{"vmmouse", "VMware"},
 		{"vmrawdsk", "VMware"},
-		{"vmci", "VMware"},
 		{"vm3dmp", "VMware"},
 		{"vmusbmouse", "VMware"},
 		{"vmxnet3", "VMware"},

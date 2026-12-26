@@ -17,6 +17,7 @@ import (
 
 	"noduno/internal/agent/activity"
 	"noduno/internal/agent/lock"
+	"noduno/internal/agent/screen"
 	"noduno/pkg/buildinfo"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
@@ -66,10 +67,15 @@ func Run(cfg BuildConfig) {
 	ipcAddr := flag.String("ipc-addr", "", "loopback IPC address for interactive session helper")
 	repair := flag.Bool("repair", false, "repair or upgrade an existing installation in place")
 	desktopMode := flag.Bool("desktop", false, "run foreground interactive desktop session without installing the service")
+	headlessMode := flag.Bool("headless", false, "force headless server mode (disable screen, screenshots, and GUI activity logging)")
 	lockOverlay := flag.Bool("lock-overlay", false, "internal macOS lock screen & input helper")
 	demoViewer := flag.Bool("demo-viewer", false, "internal macOS demo screen cast viewer")
 	mediaHost := flag.String("media-host", "", "internal native managed media player host")
+	enrollCode := flag.String("code", "", "one-time group code (or set NODUNO_CODE); enrollment is remembered afterwards")
 	flag.Parse()
+	if *headlessMode {
+		screen.SetForceHeadless(true)
+	}
 	if *mediaHost != "" {
 		runMediaHost(*mediaHost)
 		return
@@ -217,6 +223,9 @@ func Run(cfg BuildConfig) {
 		info.ProfileID = config.ProfileID
 		info.ProfileVersion = config.ProfileVersion
 		info.InstallID = config.InstallID
+		if info.InstallID == "" {
+			info.InstallID = config.UID
+		}
 		for {
 			err := c.Do("POST", "/agent/machine", info, nil)
 			if err == nil {
@@ -242,29 +251,60 @@ func Run(cfg BuildConfig) {
 		log.Fatal(err)
 	}
 	report := inventory()
+	info.InstallID = cfgInstallID
 	report.Audio = audioState(!*once)
 	preview, _ := json.MarshalIndent(report, "", "  ")
 	fmt.Printf("Share %+v and the following inventory with %s\n%s\n", info, *server, preview)
-	if report.Audio.Enabled {
-		fmt.Print("\nAdministrators and group operators can adjust output and volume while connected.\n")
+	c := client.Client{Server: *server}
+	if cached := loadCachedToken(*server); cached != "" && *enrollCode == "" {
+		c.Token = cached
+		switch err := c.Do("POST", "/heartbeat", nil, nil); err {
+		case nil:
+			log.Printf("Using saved enrollment for %s", *server)
+		case client.Unauthorized:
+			log.Print("Saved enrollment was rejected. A new enrollment key is required.")
+			c.Token = ""
+		default:
+			log.Fatal(err)
+		}
 	}
-	fmt.Print("Enter one-time group code: ")
-	code, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Println()
-	if err != nil {
-		log.Fatal(err)
+	codeText := *enrollCode
+	if codeText == "" {
+		codeText = os.Getenv("NODUNO_CODE")
 	}
-	c := client.Client{Server: *server, Token: string(code)}
-	var token string
-	if err = c.Do("POST", "/enroll", info, &token); err != nil {
-		log.Fatal(err)
+	for c.Token == "" {
+		if codeText == "" {
+			fmt.Print("Enter one-time group code: ")
+			code, err := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Println()
+			if err != nil {
+				log.Fatal(err)
+			}
+			codeText = string(code)
+		}
+		c.Token = codeText
+		var token string
+		if err = c.Do("POST", "/enroll", info, &token); err != nil {
+			if err == client.Unauthorized {
+				log.Print("Enrollment key was rejected. Enter a new key.")
+				c.Token = ""
+				codeText = ""
+				continue
+			}
+			log.Fatal(err)
+		}
+		if token == "" {
+			log.Fatal("Enrollment returned an empty device token")
+		}
+		c.Token = token
+		saveCachedToken(*server, token)
 	}
-	c.Token = token
 	if !*once {
 		go lock.ResetOnStartup()
 		startSessionManager()
 		startPresence(c)
 		startActivityMonitor(c)
+		activity.Start(c, 0, 0)
 		log.Print("Enrolled. Ctrl+C stops reporting.")
 	}
 	reportLoop(c, report, *once)

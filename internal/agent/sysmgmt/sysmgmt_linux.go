@@ -132,7 +132,34 @@ func DiscoverHardware() protocol.HardwareInventory {
 			Percent:  pct,
 			Charging: strings.EqualFold(strings.TrimSpace(string(statBytes)), "Charging"),
 		}
+		if raw, err := os.ReadFile(filepath.Join(bats[0], "power_now")); err == nil {
+			if microwatts, err := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64); err == nil {
+				watts := microwatts / 1e6
+				hw.Battery.BatteryWatts = &watts
+			}
+		}
 	}
+	if supplies, _ := filepath.Glob("/sys/class/power_supply/*"); len(supplies) > 0 {
+		for _, supply := range supplies {
+			raw, err := os.ReadFile(filepath.Join(supply, "online"))
+			if err != nil {
+				continue
+			}
+			v := strings.TrimSpace(string(raw))
+			if v != "0" && v != "1" {
+				continue
+			}
+			if hw.Battery == nil {
+				hw.Battery = &protocol.BatteryInfo{}
+			}
+			online := v == "1"
+			hw.Battery.ACOnline = &online
+			if online {
+				break
+			}
+		}
+	}
+
 	if zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*"); len(zones) > 0 {
 		for _, z := range zones {
 			tBytes, err := os.ReadFile(filepath.Join(z, "temp"))

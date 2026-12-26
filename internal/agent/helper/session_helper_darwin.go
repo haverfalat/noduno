@@ -118,8 +118,13 @@ func Run(sockPath string) {
 			}
 			resp.OK = true
 		case "clip.get":
-			resp.ClipText = screen.GetClipboardText()
-			resp.OK = true
+			text, err := screen.ReadClipboardText()
+			if err != nil {
+				resp.Error = err.Error()
+			} else {
+				resp.ClipText = text
+				resp.OK = true
+			}
 		case "clip.set":
 			if err := screen.SetClipboardText(req.ClipText); err != nil {
 				resp.Error = err.Error()

@@ -1,0 +1,81 @@
+<script lang="ts">
+	import type { InputDevice, OutputDevice } from '$api/types';
+	import AudioListenCard from './AudioListenCard.svelte';
+	import AudioTalkbackCard from './AudioTalkbackCard.svelte';
+
+	interface Props {
+		deviceId: number;
+		deviceHost?: string;
+		inputs?: InputDevice[];
+		outputs?: OutputDevice[];
+		compact?: boolean;
+		onSave?: (msg: string) => void;
+	}
+
+	let {
+		deviceId,
+		deviceHost = '',
+		inputs = [],
+		outputs = [],
+		compact = false,
+		onSave
+	}: Props = $props();
+
+	let micCard = $state<{ setAutoRecord: (on: boolean) => void } | null>(null);
+	let sysCard = $state<{ setAutoRecord: (on: boolean) => void } | null>(null);
+
+	export function setAutoRecord(on: boolean) {
+		micCard?.setAutoRecord(on);
+		sysCard?.setAutoRecord(on);
+	}
+</script>
+
+{#if compact}
+	<div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+		<AudioListenCard
+			bind:this={micCard}
+			{deviceId}
+			{deviceHost}
+			source="mic"
+			initialInputs={inputs}
+			initialOutputs={outputs}
+			compact
+			{onSave}
+		/>
+		<AudioListenCard
+			bind:this={sysCard}
+			{deviceId}
+			{deviceHost}
+			source="output"
+			initialInputs={inputs}
+			initialOutputs={outputs}
+			compact
+			{onSave}
+		/>
+		<AudioTalkbackCard {deviceId} remoteOutputs={outputs} compact />
+	</div>
+{:else}
+	<div class="space-y-4">
+		<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+			<AudioListenCard
+				bind:this={micCard}
+				{deviceId}
+				{deviceHost}
+				source="mic"
+				initialInputs={inputs}
+				initialOutputs={outputs}
+				{onSave}
+			/>
+			<AudioListenCard
+				bind:this={sysCard}
+				{deviceId}
+				{deviceHost}
+				source="output"
+				initialInputs={inputs}
+				initialOutputs={outputs}
+				{onSave}
+			/>
+		</div>
+		<AudioTalkbackCard {deviceId} remoteOutputs={outputs} />
+	</div>
+{/if}

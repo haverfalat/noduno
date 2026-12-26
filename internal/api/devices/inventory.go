@@ -103,5 +103,6 @@ func (s *Handler) remove(c fiber.Ctx) error {
 		return err
 	}
 	s.Presence.Replace(id, nil)
+	s.Changes.Notify()
 	return nil
 }

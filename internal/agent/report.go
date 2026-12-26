@@ -16,6 +16,7 @@ import (
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 	"noduno/internal/agent/collector"
+	"noduno/internal/agent/screen"
 	"noduno/pkg/client"
 	"noduno/pkg/core/capabilities"
 	"noduno/pkg/protocol"
@@ -56,6 +57,7 @@ func inventory() protocol.Report {
 		}
 	})
 	safeProbe("platformInfo", func() { platformInfo(&r) })
+	r.Headless = screen.IsHeadless()
 	safeProbe("refreshUsage", func() { refreshUsage(&r) })
 	return r
 }
@@ -86,11 +88,12 @@ func refreshUsage(r *protocol.Report) {
 	if parts, err := disk.Partitions(false); err == nil {
 		r.Volumes = []protocol.Volume{}
 		for _, p := range parts {
-			if p.Fstype == "devfs" || p.Fstype == "autofs" {
+			mp := strings.TrimSpace(p.Mountpoint)
+			if mp == "" || p.Fstype == "devfs" || p.Fstype == "autofs" {
 				continue
 			}
-			v := protocol.Volume{Device: p.Device, Mount: p.Mountpoint, Format: p.Fstype}
-			if u, err := disk.Usage(p.Mountpoint); err == nil {
+			v := protocol.Volume{Device: p.Device, Mount: mp, Format: p.Fstype, Label: volumeLabel(mp)}
+			if u, err := disk.Usage(mp); err == nil {
 				v.Total = u.Total
 				v.Used = u.Used
 				v.Free = u.Free
@@ -103,6 +106,7 @@ func refreshUsage(r *protocol.Report) {
 	ls := getDeviceLockState()
 	r.LockState = &ls
 	r.DemoActive, r.DemoMode = getDemoLiveState()
+	r.Headless = screen.IsHeadless()
 }
 
 func sampleMetrics(vols []protocol.Volume) *protocol.LiveMetrics {
@@ -147,6 +151,10 @@ func sampleMetrics(vols []protocol.Volume) *protocol.LiveMetrics {
 		m.ConnectedUsers = len(users)
 	}
 	hw := discoverHardware()
+	if hw.Battery != nil {
+		m.ACOnline = hw.Battery.ACOnline
+		m.BatteryWatts = hw.Battery.BatteryWatts
+	}
 	if hw.Battery != nil && hw.Battery.Present {
 		m.BatteryPct = hw.Battery.Percent
 		m.BatteryCharging = hw.Battery.Charging

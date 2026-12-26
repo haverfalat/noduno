@@ -24,7 +24,7 @@ func idleDuration() time.Duration {
 	var lii lastInputInfo
 	lii.cbSize = uint32(unsafe.Sizeof(lii))
 	r, _, _ := procLastIn.Call(uintptr(unsafe.Pointer(&lii)))
-	if r == 0 {
+	if r == 0 || lii.dwTime == 0 {
 		return 0
 	}
 	now, _, _ := procTickCnt.Call()

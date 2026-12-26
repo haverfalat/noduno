@@ -49,10 +49,13 @@ func (l *screenshotLogger) Apply(enabled bool, intervalSec int, skipIdle bool) {
 
 func (l *screenshotLogger) run(stop <-chan struct{}, interval time.Duration, skipIdle bool) {
 	capture := func() {
+		if screen.IsHeadless() {
+			return
+		}
 		if skipIdle && idleDuration() >= idleThreshold {
 			return
 		}
-		img, err := screen.CaptureScreenSnapshot(1280, 65)
+		img, err := screen.CaptureScreenSnapshot(2560, 88)
 		if err != nil || len(img) == 0 {
 			return
 		}

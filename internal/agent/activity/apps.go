@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"noduno/internal/agent/collector"
+	"noduno/internal/agent/screen"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -49,8 +50,8 @@ func currentUsername() string {
 }
 
 func (l *appLogger) run(stop <-chan struct{}) {
-	pollTick := time.NewTicker(1 * time.Second)
-	flushTick := time.NewTicker(15 * time.Second)
+	pollTick := time.NewTicker(500 * time.Millisecond)
+	flushTick := time.NewTicker(4 * time.Second)
 	defer pollTick.Stop()
 	defer flushTick.Stop()
 
@@ -67,8 +68,11 @@ func (l *appLogger) run(stop <-chan struct{}) {
 		l.mu.Lock()
 		minU := l.minUsage
 		l.mu.Unlock()
-		if dur < int64(minU) || dur <= 0 {
+		if minU > 0 && dur < int64(minU) {
 			return
+		}
+		if dur <= 0 {
+			dur = 1
 		}
 		pending = append(pending, protocol.AppActivityEntry{
 			AppName:     curApp,
@@ -100,6 +104,9 @@ func (l *appLogger) run(stop <-chan struct{}) {
 			flush()
 			return
 		case now := <-pollTick.C:
+			if screen.IsHeadless() {
+				continue
+			}
 			app, title := collector.GetActiveWindowTitle()
 			if app != curApp || title != curTitle {
 				if !curStart.IsZero() {

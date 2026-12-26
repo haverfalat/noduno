@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"gorm.io/gorm"
+	"reflect"
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
@@ -14,9 +16,13 @@ import (
 )
 
 func (s *Handler) buildDeviceConfig(deviceID int64) (protocol.DeviceConfigState, string, error) {
+	return buildDeviceConfig(s.DB, deviceID)
+}
+
+func buildDeviceConfig(db *gorm.DB, deviceID int64) (protocol.DeviceConfigState, string, error) {
 	var st protocol.DeviceConfigState
 	var profSettings, revSettings, ovRaw, appliedRaw string
-	row := s.DB.Raw(`select d.id, d.team, d.install_id, coalesce(d.profile_id,0), d.profile_version,
+	row := db.Raw(`select d.id, d.team, d.install_id, coalesce(d.profile_id,0), d.profile_version,
  coalesce(d.config_overrides::text,''), coalesce(d.applied_config::text,''),
  d.config_sync_status, d.config_sync_error,
  coalesce(to_char(d.config_synced_at at time zone 'UTC','YYYY-MM-DD HH24:MI:SS'),''),
@@ -89,6 +95,7 @@ func (s *Handler) agentConfig(c fiber.Ctx) error {
 		ProfileID:      st.ProfileID,
 		ProfileVersion: st.ProfileVersion,
 		RevisionHash:   hash,
+		NeedsAck:       st.SyncStatus != "synced" || st.Applied == nil,
 		Effective:      st.Effective,
 	})
 }
@@ -106,9 +113,26 @@ func (s *Handler) agentConfigAck(c fiber.Ctx) error {
 	if status != "synced" && status != "error" {
 		status = "synced"
 	}
-	raw, _ := json.Marshal(configuration.NormalizeAgentConfig(ack.Applied))
-	return s.DB.Exec(`update devices set applied_config=?::jsonb, config_sync_status=?, config_sync_error=?, config_synced_at=now()
- where id=?`, string(raw), status, ack.Error, id).Error
+	applied := configuration.NormalizeAgentConfig(ack.Applied)
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("select id from devices where id=? for update", id).Error; err != nil {
+			return err
+		}
+		st, _, err := buildDeviceConfig(tx, id)
+		if err != nil {
+			return err
+		}
+		if ack.ProfileID != st.ProfileID || ack.ProfileVersion != st.ProfileVersion ||
+			(status == "synced" && !reflect.DeepEqual(st.Effective, applied)) {
+			return fiber.ErrConflict
+		}
+		raw, _ := json.Marshal(applied)
+		return tx.Exec(`update devices set applied_config=?::jsonb, config_sync_status=?, config_sync_error=?, config_synced_at=now() where id=?`, string(raw), status, ack.Error, id).Error
+	})
+	if err == nil {
+		s.Changes.Notify()
+	}
+	return err
 }
 
 func (s *Handler) getDeviceConfig(c fiber.Ctx) error {
@@ -153,7 +177,10 @@ func (s *Handler) updateDeviceConfig(c fiber.Ctx) error {
 		raw, _ := json.Marshal(req.Overrides)
 		ovVal = string(raw)
 	}
-	if err := s.DB.Exec(`update devices set config_overrides=?::jsonb, config_sync_status='pending', config_sync_error='' where id=?`, ovVal, id).Error; err != nil {
+	effectiveJSON, _ := json.Marshal(eff)
+	if err := s.DB.Exec(`update devices set config_overrides=?::jsonb,
+ config_sync_status=case when config_sync_status='synced' and applied_config=?::jsonb then 'synced' else 'pending' end,
+ config_sync_error='' where id=?`, ovVal, string(effectiveJSON), id).Error; err != nil {
 		return err
 	}
 	s.RecordAudit(u.Username, id, "device.config.override", "", "ok", "")

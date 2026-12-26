@@ -8,6 +8,7 @@ import (
 
 	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
+	"github.com/valyala/fasthttp"
 
 	"noduno/internal/api/core"
 	"noduno/internal/api/realtime"
@@ -45,13 +46,19 @@ func (s *Handler) adminSession(c fiber.Ctx) error {
 	x.mu.Unlock()
 	digest := core.Bearer(c)
 	web := fiber.Locals[[]byte](c, core.WebSessionDigestKey) != nil
-	adminNDP2 := web || c.Get(transport.ProtoHeader) == transport.ProtoValue
+	webJSON := web && strings.Contains(c.Get("Sec-WebSocket-Protocol"), webJSONProto)
+	adminNDP2 := (web && !webJSON) || c.Get(transport.ProtoHeader) == transport.ProtoValue
 	adminDirect := !web && adminNDP2 && c.Get(transport.DirectHeader) == transport.DirectValue && directEligibleKind(x.kind)
 	if adminDirect {
 		c.Set(transport.DirectHeader, transport.DirectValue)
 	}
 	var upgrade websocket.FastHTTPUpgrader
 	if web {
+		upgrade.CheckOrigin = func(*fasthttp.RequestCtx) bool { return true }
+	}
+	if webJSON {
+		upgrade.Subprotocols = []string{webJSONProto}
+	} else if web {
 		upgrade.Subprotocols = []string{transport.ProtoValue}
 	}
 	return upgrade.Upgrade(c.RequestCtx(), func(admin *websocket.Conn) {
@@ -91,27 +98,26 @@ func (s *Handler) adminSession(c fiber.Ctx) error {
 			conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 			conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(30 * time.Second)) })
 		}
-		extractJSON := func(raw []byte) ([]byte, bool) {
+		extractFrame := func(raw []byte) (jsonPayload []byte, binPayload []byte, isNDP2 bool) {
 			if !transport.IsNDP2(raw) {
-				return raw, false
+				return raw, nil, false
 			}
 			f, err := transport.DecodeFrame(raw, nil)
 			if err != nil {
-				return nil, true
+				return nil, nil, true
 			}
-
 			if f.Flags&transport.FlagBinary != 0 {
-				return nil, true
+				return nil, f.Payload, true
 			}
 			payload := f.Payload
 			if f.Flags&transport.FlagCompressedZstd != 0 {
 				p, err := transport.Decompress(payload)
 				if err != nil {
-					return nil, true
+					return nil, nil, true
 				}
 				payload = p
 			}
-			return payload, true
+			return payload, nil, true
 		}
 		copyFrames := func(dst, src *websocket.Conn, audit bool, dstNDP2 bool) {
 			defer func() { done <- struct{}{} }()
@@ -134,7 +140,11 @@ func (s *Handler) adminSession(c fiber.Ctx) error {
 					return
 				}
 				transport.Global.RecordRX(len(data))
-				jsonBytes, isNDP2 := extractJSON(data)
+				jsonBytes, binBytes, isNDP2 := extractFrame(data)
+				if kind == websocket.BinaryMessage && !isNDP2 {
+					binBytes = data
+					jsonBytes = nil
+				}
 				if len(jsonBytes) > 0 && (x.kind == protocol.PortForwardSession || x.kind == protocol.VPNRoutesSession || x.kind == "audio" || x.kind == "terminal" || x.kind == "camera") {
 					s.auditLiveSessionFrame(x, audit, jsonBytes)
 				}
@@ -267,9 +277,30 @@ func (s *Handler) adminSession(c fiber.Ctx) error {
 				}
 
 				outKind, outData := kind, data
-				if isNDP2 && !dstNDP2 && len(jsonBytes) > 0 {
-					outKind = websocket.TextMessage
-					outData = jsonBytes
+				if isNDP2 && !dstNDP2 {
+					if len(jsonBytes) > 0 {
+						outKind = websocket.TextMessage
+						outData = jsonBytes
+					} else if len(binBytes) > 0 {
+						outKind = websocket.BinaryMessage
+						outData = binBytes
+					}
+				} else if !isNDP2 && dstNDP2 && len(data) > 0 {
+					msgType := byte(transport.MsgData)
+					flags := byte(transport.FlagJSON)
+					if kind == websocket.BinaryMessage {
+						msgType = transport.MsgStreamChunk
+						flags = transport.FlagBinary
+					}
+					if wire, err := transport.EncodeFrame(transport.Frame{
+						Version: transport.ProtocolVersion,
+						Type:    msgType,
+						Flags:   flags,
+						Payload: data,
+					}, nil); err == nil {
+						outKind = websocket.BinaryMessage
+						outData = wire
+					}
 				}
 				dst.SetWriteDeadline(time.Now().Add(15 * time.Second))
 				if dst.WriteMessage(outKind, outData) != nil {

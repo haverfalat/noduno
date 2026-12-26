@@ -170,6 +170,27 @@ func nativeSysMgmt(conn *client.Stream) {
 			} else {
 				reply.Error = "missing config"
 			}
+		case "url.open":
+			u, err := protocol.WebsiteURL(req.Path)
+			if err != nil {
+				reply.Error = err.Error()
+			} else if runtime.GOOS == "windows" {
+				res, err := showNativePopup(protocol.PopupRequest{
+					Title:    "Open Website",
+					LinkURL:  u.String(),
+					AutoOpen: true,
+				})
+				if err != nil {
+					reply.Error = err.Error()
+				} else {
+					reply.PopupRes = &res
+					reply.OK = true
+				}
+			} else if err := openURLImmediately(u.String()); err != nil {
+				reply.Error = err.Error()
+			} else {
+				reply.OK = true
+			}
 		case "ui.popup":
 			if req.Popup == nil {
 				reply.Error = "missing popup request"

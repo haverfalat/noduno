@@ -2,6 +2,7 @@ package screen
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,11 @@ import (
 )
 
 func Serve(conn *client.Stream) {
+	if IsHeadless() {
+		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		_ = conn.WriteJSON(protocol.ScreenFrame{Kind: "error", Unavailable: true, Error: "Headless server: no display attached"})
+		return
+	}
 	if err := ipc.DesktopAccessError(); err != nil {
 		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		_ = conn.WriteJSON(protocol.ScreenFrame{Kind: "error", Unavailable: true, Error: err.Error()})
@@ -323,6 +329,9 @@ func Serve(conn *client.Stream) {
 }
 
 func CaptureScreenSnapshot(maxW, quality int) ([]byte, error) {
+	if IsHeadless() {
+		return nil, fmt.Errorf("headless server: no display attached")
+	}
 	if err := ipc.DesktopAccessError(); err != nil {
 		return nil, err
 	}
@@ -333,6 +342,40 @@ func CaptureScreenSnapshot(maxW, quality int) ([]byte, error) {
 		quality = 78
 	}
 	displays := ListDisplays()
+	if len(displays) > 1 {
+		minX, minY := displays[0].X, displays[0].Y
+		maxX, maxY := displays[0].X+displays[0].Width, displays[0].Y+displays[0].Height
+		for _, d := range displays[1:] {
+			if d.X < minX {
+				minX = d.X
+			}
+			if d.Y < minY {
+				minY = d.Y
+			}
+			if d.X+d.Width > maxX {
+				maxX = d.X + d.Width
+			}
+			if d.Y+d.Height > maxY {
+				maxY = d.Y + d.Height
+			}
+		}
+		totalW := maxX - minX
+		scale := 1.0
+		if totalW > 0 && maxW > 0 {
+			scale = float64(maxW) / float64(totalW)
+			if scale > 1.0 {
+				scale = 1.0
+			} else if scale < 0.25 {
+				scale = 0.25
+			}
+		}
+		if img, _, err := captureMultiDisplay("all", scale, "jpeg"); err == nil && img != nil {
+			var buf bytes.Buffer
+			if err := codec.EncodeJPEG(&buf, img, quality); err == nil {
+				return buf.Bytes(), nil
+			}
+		}
+	}
 	primaryID := 0
 	primaryW := 0
 	for _, d := range displays {

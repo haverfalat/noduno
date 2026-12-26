@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,3 +22,18 @@ jobs:
         run: CGO_ENABLED=0 go vet ./cmd/api ./cmd/agent ./pkg/... ./internal/api/... ./internal/agent/... ./tests/...
       - name: Test
         run: go test -count=1 ./tests/...
+
+  test-admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Type-check
+        run: bun run check
+      - name: Build web bundle
+        run: bun run build

@@ -16,6 +16,7 @@ type Report struct {
 	LockState                            *DeviceLockState     `json:",omitempty"`
 	DemoActive                           bool                 `json:"demo_active,omitempty"`
 	DemoMode                             string               `json:"demo_mode,omitempty"`
+	Headless                             bool                 `json:"headless,omitempty"`
 	VM                                   *VMInfo              `json:"vm,omitempty"`
 }
 
@@ -45,17 +46,19 @@ type SessionHelperStatus struct {
 }
 
 type LiveMetrics struct {
-	CPUPct          float64 `json:"cpu_pct"`
-	MemPct          float64 `json:"mem_pct"`
-	DiskPct         float64 `json:"disk_pct"`
-	NetRxBps        int64   `json:"net_rx_bps"`
-	NetTxBps        int64   `json:"net_tx_bps"`
-	BatteryPct      int     `json:"battery_pct"`
-	BatteryCharging bool    `json:"battery_charging"`
-	TempC           float64 `json:"temp_c"`
-	UptimeSec       uint64  `json:"uptime_sec"`
-	ActiveProcs     int     `json:"active_procs"`
-	ConnectedUsers  int     `json:"connected_users"`
+	CPUPct          float64  `json:"cpu_pct"`
+	MemPct          float64  `json:"mem_pct"`
+	DiskPct         float64  `json:"disk_pct"`
+	NetRxBps        int64    `json:"net_rx_bps"`
+	NetTxBps        int64    `json:"net_tx_bps"`
+	BatteryPct      int      `json:"battery_pct"`
+	BatteryCharging bool     `json:"battery_charging"`
+	ACOnline        *bool    `json:"ac_online,omitempty"`
+	BatteryWatts    *float64 `json:"battery_watts,omitempty"`
+	TempC           float64  `json:"temp_c"`
+	UptimeSec       uint64   `json:"uptime_sec"`
+	ActiveProcs     int      `json:"active_procs"`
+	ConnectedUsers  int      `json:"connected_users"`
 }
 
 type Adapter struct {
@@ -66,6 +69,7 @@ type Adapter struct {
 
 type Volume struct {
 	Device, Mount, Format string
+	Label                 string `json:",omitempty"`
 	Total, Used, Free     uint64
 }
 

@@ -58,12 +58,14 @@ type OpticalDrive struct {
 }
 
 type BatteryInfo struct {
-	Present  bool    `json:"present"`
-	Percent  int     `json:"percent"`
-	Charging bool    `json:"charging"`
-	Health   string  `json:"health,omitempty"`
-	Cycles   int     `json:"cycles,omitempty"`
-	TempC    float64 `json:"temp_c,omitempty"`
+	ACOnline     *bool    `json:"ac_online,omitempty"`
+	BatteryWatts *float64 `json:"battery_watts,omitempty"`
+	Present      bool     `json:"present"`
+	Percent      int      `json:"percent"`
+	Charging     bool     `json:"charging"`
+	Health       string   `json:"health,omitempty"`
+	Cycles       int      `json:"cycles,omitempty"`
+	TempC        float64  `json:"temp_c,omitempty"`
 }
 
 type SensorReading struct {
@@ -88,6 +90,8 @@ type AgentConfig struct {
 	AppsMinUsageSec       int      `json:"apps_min_usage_sec,omitempty"`
 	DiskLogEnabled        bool     `json:"disk_log_enabled,omitempty"`
 	DiskWatchPaths        []string `json:"disk_watch_paths,omitempty"`
+	DiskWatchOtherDrives  bool     `json:"disk_watch_other_drives,omitempty"`
+	DiskWatchAllFiles     bool     `json:"disk_watch_all_files,omitempty"`
 	ScreenshotsEnabled    bool     `json:"screenshots_enabled,omitempty"`
 	ScreenshotIntervalSec int      `json:"screenshot_interval_sec,omitempty"`
 	ScreenshotSkipIdle    bool     `json:"screenshot_skip_idle,omitempty"`
@@ -103,6 +107,8 @@ type AgentConfigOverride struct {
 	AppsMinUsageSec       *int     `json:"apps_min_usage_sec,omitempty"`
 	DiskLogEnabled        *bool    `json:"disk_log_enabled,omitempty"`
 	DiskWatchPaths        []string `json:"disk_watch_paths,omitempty"`
+	DiskWatchOtherDrives  *bool    `json:"disk_watch_other_drives,omitempty"`
+	DiskWatchAllFiles     *bool    `json:"disk_watch_all_files,omitempty"`
 	ScreenshotsEnabled    *bool    `json:"screenshots_enabled,omitempty"`
 	ScreenshotIntervalSec *int     `json:"screenshot_interval_sec,omitempty"`
 	ScreenshotSkipIdle    *bool    `json:"screenshot_skip_idle,omitempty"`

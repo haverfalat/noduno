@@ -7,6 +7,7 @@ import (
 	"image"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -26,6 +27,11 @@ var (
 		Data4: [8]byte{0xA3, 0x40, 0xA6, 0x85, 0x22, 0x66, 0x66, 0xCC},
 	}
 
+	iidIDXGIOutput6 = windows.GUID{
+		Data1: 0x068346E8, Data2: 0xAAEC, Data3: 0x4B84,
+		Data4: [8]byte{0xAD, 0xD7, 0x13, 0x7F, 0x51, 0x3F, 0x77, 0xA1},
+	}
+
 	iidID3D11Texture2D = windows.GUID{
 		Data1: 0x6F15AAF2, Data2: 0xD208, Data3: 0x4E89,
 		Data4: [8]byte{0x9A, 0xB4, 0x48, 0x95, 0x35, 0xD3, 0x4F, 0x9C},
@@ -43,6 +49,9 @@ const (
 	d3d11UsageStaging            = 3
 	d3d11CPUAccessRead           = 0x20000
 	d3d11MapRead                 = 1
+	dxgiFormatR16G16B16A16Float  = 10
+	dxgiFormatR10G10B10A2Unorm   = 24
+	dxgiFormatR8G8B8A8Unorm      = 28
 	dxgiFormatB8G8R8A8Unorm      = 87
 )
 
@@ -87,6 +96,40 @@ type dxgiOutputDesc struct {
 	Monitor            uintptr
 }
 
+type dxgiOutputDesc1 struct {
+	DeviceName            [32]uint16
+	DesktopCoordinates    winRect
+	AttachedToDesktop     int32
+	Rotation              uint32
+	Monitor               uintptr
+	BitsPerColor          uint32
+	ColorSpace            uint32
+	RedPrimary            [2]float32
+	GreenPrimary          [2]float32
+	BluePrimary           [2]float32
+	WhitePoint            [2]float32
+	MinLuminance          float32
+	MaxLuminance          float32
+	MaxFullFrameLuminance float32
+}
+
+func dxgiOutputNeedsColorConversion(out uintptr) bool {
+	out6, hr := comQueryInterface(out, &iidIDXGIOutput6)
+	if hr != 0 || out6 == 0 {
+		return false
+	}
+	defer comRelease(&out6)
+	var d1 dxgiOutputDesc1
+	ghr, _, _ := syscall.SyscallN(comVtbl(out6, 27), out6, uintptr(unsafe.Pointer(&d1)))
+	if uint32(ghr) != 0 {
+		return false
+	}
+	// 0 = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 (standard sRGB).
+	// Non-zero (e.g. Windows 11 ACM / scRGB / HDR10) causes raw DXGI duplication
+	// to appear dark and oversaturated, so fall back to DWM color-managed GDI BitBlt.
+	return d1.ColorSpace != 0 || d1.BitsPerColor > 8
+}
+
 func comVtbl(obj uintptr, index int) uintptr {
 	vtblPtr := *(*uintptr)(unsafe.Pointer(obj))
 	return *(*uintptr)(unsafe.Pointer(vtblPtr + uintptr(index)*unsafe.Sizeof(uintptr(0))))
@@ -113,11 +156,13 @@ type dxgiCapturer struct {
 	dupl       uintptr
 	staging    uintptr
 	srcW, srcH int
+	srcFormat  uint32
 	hasFrame   bool
 	scaledBufs [2]*image.RGBA
 	scaledSlot int
 	lastScaleW int
 	lastScaleH int
+	skipUntil  time.Time
 }
 
 var (
@@ -142,6 +187,7 @@ func (d *dxgiCapturer) resetLocked() {
 	comRelease(&d.ctx)
 	comRelease(&d.dev)
 	d.srcW, d.srcH = 0, 0
+	d.srcFormat = 0
 	d.hasFrame = false
 	d.scaledBufs = [2]*image.RGBA{}
 	d.scaledSlot = 0
@@ -212,6 +258,13 @@ func (d *dxgiCapturer) initForRectLocked(target winRect) error {
 	}
 	defer comRelease(&chosenOut)
 
+	if dxgiOutputNeedsColorConversion(chosenOut) {
+		comRelease(&ctx)
+		comRelease(&dev)
+		d.skipUntil = time.Now().Add(30 * time.Second)
+		return fmt.Errorf("dxgi output uses advanced color/HDR; using color-managed GDI fallback")
+	}
+
 	out1, o1hr := comQueryInterface(chosenOut, &iidIDXGIOutput1)
 	if o1hr != 0 || out1 == 0 {
 		comRelease(&ctx)
@@ -239,6 +292,10 @@ func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
 	d := getDXGICapturer(target)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	if !d.skipUntil.IsZero() && time.Now().Before(d.skipUntil) {
+		return nil, fmt.Errorf("dxgi skipped for advanced color/HDR display")
+	}
 
 	for attempt := 0; attempt < 2; attempt++ {
 		if d.dupl == 0 || d.displayKey != target {
@@ -295,21 +352,21 @@ func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
 		var desc d3d11Texture2DDesc
 
 		syscall.SyscallN(comVtbl(tex, 10), tex, uintptr(unsafe.Pointer(&desc)))
-		if desc.Width == 0 || desc.Height == 0 || desc.Format != dxgiFormatB8G8R8A8Unorm {
+		if desc.Width == 0 || desc.Height == 0 || !isSupportedDXGIFormat(desc.Format) {
 			comRelease(&tex)
 			syscall.SyscallN(comVtbl(d.dupl, 14), d.dupl)
 			d.resetLocked()
 			return nil, fmt.Errorf("unsupported dxgi format %d", desc.Format)
 		}
 
-		if d.staging == 0 || d.srcW != int(desc.Width) || d.srcH != int(desc.Height) {
+		if d.staging == 0 || d.srcW != int(desc.Width) || d.srcH != int(desc.Height) || d.srcFormat != desc.Format {
 			comRelease(&d.staging)
 			stDesc := d3d11Texture2DDesc{
 				Width:          desc.Width,
 				Height:         desc.Height,
 				MipLevels:      1,
 				ArraySize:      1,
-				Format:         dxgiFormatB8G8R8A8Unorm,
+				Format:         desc.Format,
 				SampleCount:    1,
 				SampleQuality:  0,
 				Usage:          d3d11UsageStaging,
@@ -329,6 +386,7 @@ func captureDXGI(target winRect, scale float64) (*image.RGBA, error) {
 			d.staging = staging
 			d.srcW = int(desc.Width)
 			d.srcH = int(desc.Height)
+			d.srcFormat = desc.Format
 		}
 
 		syscall.SyscallN(comVtbl(d.ctx, 47), d.ctx, d.staging, tex)

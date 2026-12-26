@@ -91,7 +91,7 @@ func nativeScreen(conn *client.Stream) { screen.Serve(conn) }
 func captureScreenSnapshot(displayID, quality int) ([]byte, error) {
 	return screen.CaptureScreenSnapshot(displayID, quality)
 }
-func getClipboardText() string           { return screen.GetClipboardText() }
+func getClipboardText() (string, error)  { return screen.ReadClipboardText() }
 func setClipboardText(text string) error { return screen.SetClipboardText(text) }
 
 func platformInfo(r *protocol.Report)                   { hardware.PopulateReport(r) }

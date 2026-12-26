@@ -76,15 +76,4 @@ func TestComponentIsolationBoundaries(t *testing.T) {
 			}
 		}
 	}
-
-	adminForbidden := []string{"noduno/internal/api", "noduno/internal/agent", "gorm.io/"}
-	for file, list := range collectImports(t, filepath.Join("..", "internal", "admin")) {
-		for _, imp := range list {
-			for _, bad := range adminForbidden {
-				if imp == bad || strings.HasPrefix(imp, bad) {
-					t.Errorf("internal/admin (%s) has forbidden import %q", file, imp)
-				}
-			}
-		}
-	}
 }

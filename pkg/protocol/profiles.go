@@ -80,6 +80,7 @@ type DeviceApplyProfileRequest struct {
 }
 
 type AgentConfigSync struct {
+	NeedsAck       bool        `json:"needs_ack,omitempty"`
 	ProfileID      int64       `json:"profile_id,omitempty"`
 	ProfileVersion int         `json:"profile_version,omitempty"`
 	RevisionHash   string      `json:"revision_hash"`
