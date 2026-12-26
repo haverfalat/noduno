@@ -43,7 +43,8 @@
 		fps: number;
 		quality: number;
 		scale: number;
-		compression: 'jpeg' | 'png';
+		compression: 'jpeg' | 'png' | 'h264';
+		h264Supported?: boolean;
 		actualSize: boolean;
 		controlOn: boolean;
 		syncClipboard: boolean;
@@ -76,6 +77,7 @@
 		quality = $bindable(),
 		scale = $bindable(),
 		compression = $bindable(),
+		h264Supported = false,
 		actualSize = $bindable(),
 		controlOn = $bindable(),
 		syncClipboard = $bindable(),
@@ -144,6 +146,9 @@
 		<Select bind:value={compression} onchange={onConfig} class="w-auto">
 			<option value="jpeg">JPEG</option>
 			<option value="png">PNG</option>
+			{#if h264Supported}
+				<option value="h264">H.264 (HW)</option>
+			{/if}
 		</Select>
 	{/if}
 

@@ -3,7 +3,7 @@ export const TILE_COLUMNS = 16;
 export const TILE_MARKER = 65535;
 
 export interface ParsedMediaFrame {
-	format: 'jpeg' | 'png';
+	format: 'jpeg' | 'png' | 'h264';
 	width: number;
 	height: number;
 	seq: number;
@@ -30,8 +30,8 @@ export function parseMediaFrame(buf: ArrayBuffer): ParsedMediaFrame | null {
 	const view = new DataView(buf);
 	const tag = view.getUint8(0);
 	const fmtCode = tag & 63;
-	if (fmtCode !== 1 && fmtCode !== 2) return null;
-	const format: 'jpeg' | 'png' = fmtCode === 2 ? 'png' : 'jpeg';
+	if (fmtCode !== 1 && fmtCode !== 2 && fmtCode !== 4) return null;
+	const format: 'jpeg' | 'png' | 'h264' = fmtCode === 2 ? 'png' : fmtCode === 4 ? 'h264' : 'jpeg';
 	const width = view.getUint16(1, false);
 	const height = view.getUint16(3, false);
 	const seq = Number(view.getBigUint64(5, false));

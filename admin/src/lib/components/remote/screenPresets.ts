@@ -3,11 +3,12 @@ export interface ScreenPreset {
 	fps: number;
 	quality: number;
 	scale: number;
-	compression: 'jpeg' | 'png';
+	compression: 'jpeg' | 'png' | 'h264';
 }
 
 export const SCREEN_PRESETS: ScreenPreset[] = [
 	{ name: 'Balanced', fps: 30, quality: 75, scale: 0.75, compression: 'jpeg' },
+	{ name: 'H.264 60 FPS (HW)', fps: 60, quality: 75, scale: 1.0, compression: 'h264' },
 	{ name: 'Ultra 60 FPS', fps: 60, quality: 60, scale: 0.75, compression: 'jpeg' },
 	{ name: 'Crisp 60 FPS', fps: 60, quality: 85, scale: 1.0, compression: 'jpeg' },
 	{ name: 'High quality', fps: 24, quality: 90, scale: 1.0, compression: 'jpeg' },

@@ -12,6 +12,7 @@
 		FrameQueue
 	} from '$utils/media';
 	import { autoSaveRecording } from '$utils/save';
+	import { H264CanvasDecoder, isH264WebCodecsSupported } from '$lib/media/h264';
 	import { untrack } from 'svelte';
 	import Touchpad from './Touchpad.svelte';
 	import ScreenToolbar from './ScreenToolbar.svelte';
@@ -42,6 +43,8 @@
 	let savedNotice = $state('');
 	let recorder: { stop: () => void } | null = null;
 	let frameQueue: FrameQueue | null = null;
+	let h264Decoder: H264CanvasDecoder | null = null;
+	const h264Supported = isH264WebCodecsSupported();
 
 	let generation = 0;
 	let settings = $state(false);
@@ -55,7 +58,7 @@
 	let fps = $state(30);
 	let quality = $state(75);
 	let scale = $state(0.75);
-	let compression = $state<'jpeg' | 'png'>('jpeg');
+	let compression = $state<'jpeg' | 'png' | 'h264'>('jpeg');
 	let actualSize = $state(false);
 	let controlOn = $state(true);
 	let syncClipboard = $state(false);
@@ -182,8 +185,27 @@
 			connected = true;
 			status = `Connected (${deviceHost || `#${deviceId}`})`;
 
+			h264Decoder = new H264CanvasDecoder(
+				() => canvasEl,
+				() => {
+					hasFrame = true;
+					frameCount++;
+					const now = performance.now();
+					if (now - lastFpsAt >= 1000) {
+						liveFps = Math.round((frameCount * 1000) / (now - lastFpsAt));
+						frameCount = 0;
+						lastFpsAt = now;
+					}
+				},
+				() => s.send({ kind: 'keyframe' })
+			);
+
 			frameQueue = new FrameQueue(async (frame) => {
 				if (!canvasEl) return;
+				if (frame.format === 'h264') {
+					h264Decoder?.decode(frame);
+					return;
+				}
 				try {
 					const ok = await drawMediaFrame(canvasEl, frame);
 					if (!ok) s.send({ kind: 'keyframe' });
@@ -247,6 +269,7 @@
 		if (recording) setRecording(false);
 		stopSysAudio();
 		frameQueue?.close(); frameQueue = null;
+		h264Decoder?.close(); h264Decoder = null;
 		if (session) { session.close(); session = null; }
 		connected = false;
 	}
@@ -323,6 +346,7 @@
 		bind:quality
 		bind:scale
 		bind:compression
+		{h264Supported}
 		bind:actualSize
 		bind:controlOn
 		bind:syncClipboard

@@ -231,6 +231,8 @@ func Serve(conn *client.Stream) {
 	var lastKey time.Time
 	var buf bytes.Buffer
 	var pngEncoder codec.PNGStreamEncoder
+	var h264Enc h264StreamEncoder
+	defer h264Enc.Close()
 	for {
 		select {
 		case <-done:
@@ -242,6 +244,7 @@ func Serve(conn *client.Stream) {
 			lastHash = 0
 			lastKey = time.Time{}
 			flow.Next = time.Time{}
+			h264Enc.Reset()
 		case <-tick.C:
 			start := time.Now()
 			v2 := extended.Load()
@@ -254,7 +257,7 @@ func Serve(conn *client.Stream) {
 			if v2 {
 				m.Started = start.UnixMicro()
 			}
-			if lay == "" || lay == "single" {
+			if (lay == "" || lay == "single") && comp != "h264" {
 				if resp, used, err := captureDisplayFast(disp, scale, quality, comp, lastHash, v2 && start.Sub(lastKey) < 15*time.Second, tiles.Load()); used {
 					if err != nil {
 						_ = sendFrame(protocol.ScreenFrame{Kind: "error", Error: err.Error()})
@@ -297,6 +300,31 @@ func Serve(conn *client.Stream) {
 			m.Width, m.Height = b.Dx(), b.Dy()
 			buf.Reset()
 			rgba, ok := img.(*image.RGBA)
+			if comp == "h264" && ok {
+				encStart := time.Now()
+				m.CaptureUS = uint32(encStart.Sub(start).Microseconds())
+				au, hw, hh, isKey, herr := h264Enc.Encode(rgba, rate, quality)
+				if herr == nil {
+					if len(au) == 0 {
+						continue
+					}
+					m.Format = "h264"
+					m.Width, m.Height = hw, hh
+					m.Patch = !isKey
+					m.EncodeUS = uint32(time.Since(encStart).Microseconds())
+					m.Data, m.Seq = au, flow.Advance(len(au))
+					if sendMedia(m) != nil {
+						return
+					}
+					if isKey {
+						lastKey = start
+					}
+					continue
+				}
+				// Graceful fallback to JPEG when ffmpeg is unavailable.
+				m.Format = "jpeg"
+				comp = "jpeg"
+			}
 			if ok {
 				img, m.Patch, m.X, m.Y = DesktopRegionInto(prev, rgba, v2 && start.Sub(lastKey) < 10*time.Second, tiles.Load(), &buf, &tileScratch)
 				if img == nil {

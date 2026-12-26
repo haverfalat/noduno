@@ -27,6 +27,8 @@ func (s *Stream) WriteMediaFrame(m MediaFrame) error {
 	h[0] = 1
 	if m.Format == "png" {
 		h[0] = 2
+	} else if m.Format == "h264" {
+		h[0] = 4
 	}
 	if m.Width <= 0 || m.Height <= 0 || m.Width > 65535 || m.Height > 65535 || len(m.Data) == 0 {
 		return errors.New("invalid media dimensions or data")
@@ -51,12 +53,15 @@ func (s *Stream) WriteMediaFrame(m MediaFrame) error {
 }
 
 func parseMedia(p []byte) (MediaFrame, error) {
-	if len(p) <= 13 || (p[0]&63 != 1 && p[0]&63 != 2) {
+	fmtCode := p[0] & 63
+	if len(p) <= 13 || (fmtCode != 1 && fmtCode != 2 && fmtCode != 4) {
 		return MediaFrame{}, errors.New("invalid media header")
 	}
 	m := MediaFrame{Format: "jpeg", Width: int(binary.BigEndian.Uint16(p[1:])), Height: int(binary.BigEndian.Uint16(p[3:])), Seq: binary.BigEndian.Uint64(p[5:]), Data: p[13:]}
-	if p[0]&63 == 2 {
+	if fmtCode == 2 {
 		m.Format = "png"
+	} else if fmtCode == 4 {
+		m.Format = "h264"
 	}
 	if p[0]&128 != 0 {
 		if len(p) <= 37 {

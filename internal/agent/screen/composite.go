@@ -130,7 +130,7 @@ func (c *screenConfig) apply(f protocol.ScreenFrame) bool {
 	if f.Scale > 0 {
 		c.scale = min(1.0, max(0.25, f.Scale))
 	}
-	if f.Compression == "jpeg" || f.Compression == "png" {
+	if f.Compression == "jpeg" || f.Compression == "png" || f.Compression == "h264" {
 		c.compression = f.Compression
 	}
 	return fpsChanged
