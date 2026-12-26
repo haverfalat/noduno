@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "@novnc/novnc": "^1.7.0",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "clsx": "^2.1.1",

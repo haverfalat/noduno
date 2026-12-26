@@ -44,6 +44,7 @@
 				{ id: 'surveillance', label: 'Surveillance', icon: Eye },
 				{ id: 'desktop', label: 'Remote Desktop', icon: Monitor },
 				{ id: 'rdp', label: 'RDP Login', icon: Monitor },
+				{ id: 'vnc', label: 'VNC Viewer', icon: Monitor },
 				{ id: 'camera', label: 'Camera', icon: Camera },
 				{ id: 'audio', label: 'Audio', icon: Volume2 },
 				{ id: 'media', label: 'Media Player', icon: PlayCircle }

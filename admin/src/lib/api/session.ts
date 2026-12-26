@@ -113,6 +113,72 @@ export async function openSession(deviceId: number, kind: SessionKind): Promise<
 	return session;
 }
 
+export async function openRawPortForwardSocket(
+	deviceId: number,
+	remoteHost: string,
+	remotePort: number
+): Promise<WebSocket> {
+	const token = authToken();
+	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+	if (token) headers['Authorization'] = `Bearer ${token}`;
+	const res = await fetch(apiUrl(`/web/devices/${deviceId}/sessions`), {
+		method: 'POST',
+		headers,
+		body: JSON.stringify('port_forward')
+	});
+	if (!res.ok) {
+		const txt = (await res.text()).trim();
+		throw new ApiError(res.status, txt || `HTTP ${res.status}`);
+	}
+	const webKey = res.headers.get('X-Noduno-Web-Key') || undefined;
+	const ticket = (await res.json()) as string | { ID?: string; id?: string };
+	const sessionId = typeof ticket === 'string' ? ticket : (ticket.ID || ticket.id || '');
+	if (!sessionId) throw new Error('Server returned empty session ticket');
+	const httpUrl = apiUrl(`/web/sessions/${encodeURIComponent(sessionId)}`);
+	const wsUrl = httpUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+	const protos = webKey ? ['noduno-json', `noduno-key.${webKey}`] : ['noduno-json'];
+	const ws = new WebSocket(wsUrl, protos);
+	ws.binaryType = 'arraybuffer';
+
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			try { ws.close(); } catch { /* ignore */ }
+			reject(new Error('VNC tunnel timed out waiting for remote host'));
+		}, 15000);
+		ws.onopen = () => {
+			ws.send(JSON.stringify({ kind: 'open', host: remoteHost || '127.0.0.1', port: remotePort }));
+		};
+		ws.onerror = () => {
+			clearTimeout(timer);
+			reject(new Error('WebSocket connection failed'));
+		};
+		ws.onclose = () => {
+			clearTimeout(timer);
+			reject(new Error('VNC tunnel closed before ready'));
+		};
+		ws.onmessage = (ev) => {
+			if (typeof ev.data !== 'string') return;
+			try {
+				const msg = JSON.parse(ev.data) as { kind?: string; error?: string };
+				if (msg.kind === 'ready') {
+					clearTimeout(timer);
+					ws.onmessage = null;
+					ws.onerror = null;
+					ws.onclose = null;
+					resolve();
+				} else if (msg.kind === 'error') {
+					clearTimeout(timer);
+					try { ws.close(); } catch { /* ignore */ }
+					reject(new Error(msg.error || 'Failed to connect to remote VNC port'));
+				}
+			} catch {
+				// ignore
+			}
+		};
+	});
+	return ws;
+}
+
 export async function sysMgmtCall<T = Record<string, unknown>>(
 	deviceId: number,
 	frame: Record<string, unknown>,

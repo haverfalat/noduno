@@ -12,6 +12,7 @@
 	import DeviceOverview from '$components/devices/DeviceOverview.svelte';
 	import RemoteDesktopView from '$components/remote/RemoteDesktopView.svelte';
 	import RdpView from '$components/remote/RdpView.svelte';
+	import VncView from '$components/remote/VncView.svelte';
 	import CameraView from '$components/remote/CameraView.svelte';
 	import SurveillanceView from '$components/remote/SurveillanceView.svelte';
 	import TerminalView from '$components/remote/TerminalView.svelte';
@@ -82,6 +83,8 @@
 				<RemoteDesktopView {deviceId} deviceHost={device.Host} />
 			{:else if activeTab === 'rdp'}
 				<RdpView {deviceId} defaultUsername={device.Username} />
+			{:else if activeTab === 'vnc'}
+				<VncView {deviceId} />
 			{:else if activeTab === 'surveillance'}
 				<SurveillanceView {device} />
 			{:else if activeTab === 'camera'}
