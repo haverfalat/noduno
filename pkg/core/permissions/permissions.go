@@ -36,8 +36,15 @@ const (
 	PermRemoteDesktopControl = "remote_desktop.control"
 	PermRemoteDesktopDisplay = "remote_desktop.manage_displays"
 	PermRemoteDesktopCapture = "remote_desktop.capture"
+	PermRemoteRDP            = "remote.rdp"
+	PermRemoteVNC            = "remote.vnc"
 	PermRemoteCamera         = "remote.camera"
 	PermRemoteAudio          = "remote.audio"
+	PermRemoteAudioListen    = "remote.audio.listen"
+	PermRemoteAudioTalk      = "remote.audio.talk"
+	PermRestrictionsManage   = "restrictions.manage"
+	PermProfilesManage       = "profiles.manage"
+	PermActivityView         = "activity.view"
 	PermClipboardView        = "clipboard.view"
 	PermClipboardRead        = "clipboard.read"
 	PermClipboardWrite       = "clipboard.write"
@@ -82,6 +89,7 @@ var catalog = []protocol.PermissionDef{
 	{ID: PermDevicesView, Category: "Devices", Name: "View devices", Description: "View device inventory, hardware, and status"},
 	{ID: PermDevicesEnroll, Category: "Devices", Name: "Enroll devices", Description: "Generate invite codes and installers"},
 	{ID: PermDevicesManage, Category: "Devices", Name: "Manage devices", Description: "Modify device settings and remove devices", Sensitive: true},
+	{ID: PermProfilesManage, Category: "Devices", Name: "Manage agent profiles", Description: "Create, revise, and roll out agent configuration profiles", Sensitive: true},
 	{ID: PermDevicesRevoke, Category: "Devices", Name: "Revoke credentials", Description: "Decommission and revoke device authentication", Sensitive: true},
 	{ID: PermDevicesPower, Category: "Devices", Name: "Power control", Description: "Sleep, hibernate, restart, or shut down devices", Sensitive: true},
 	{ID: PermReleasesPub, Category: "Devices", Name: "Publish agent updates", Description: "Upload and publish OTA agent releases", Sensitive: true},
@@ -91,8 +99,13 @@ var catalog = []protocol.PermissionDef{
 	{ID: PermRemoteDesktopControl, Category: "Remote Control", Name: "Remote desktop control", Description: "Send mouse, keyboard, and scroll input", Sensitive: true},
 	{ID: PermRemoteDesktopDisplay, Category: "Remote Control", Name: "Manage remote displays", Description: "Switch displays and multi-monitor layouts"},
 	{ID: PermRemoteDesktopCapture, Category: "Remote Control", Name: "Capture screenshots", Description: "Save remote desktop screenshots"},
+	{ID: PermRemoteRDP, Category: "Remote Control", Name: "RDP login tunnel", Description: "Open audited RDP login tunnels to endpoints or LAN hosts", Sensitive: true},
+	{ID: PermRemoteVNC, Category: "Remote Control", Name: "VNC viewer", Description: "Connect to remote VNC servers over audited tunnels", Sensitive: true},
 	{ID: PermRemoteCamera, Category: "Remote Control", Name: "Webcam preview", Description: "Discover and preview device webcams", Sensitive: true},
 	{ID: PermRemoteAudio, Category: "Remote Control", Name: "Audio management", Description: "Control outputs, microphones, and live audio streaming", Sensitive: true},
+	{ID: PermRemoteAudioListen, Category: "Remote Control", Name: "Listen to audio", Description: "Stream microphone input or system audio loopback", Sensitive: true},
+	{ID: PermRemoteAudioTalk, Category: "Remote Control", Name: "Talkback & broadcast audio", Description: "Speak to devices or broadcast audio/media playback", Sensitive: true},
+	{ID: PermRestrictionsManage, Category: "Remote Control", Name: "Restrictions & screen cast", Description: "Apply device lockdown restrictions and live screen casting", Sensitive: true},
 	{ID: PermClipboardView, Category: "Remote Control", Name: "Clipboard status", Description: "Inspect clipboard availability and format"},
 	{ID: PermClipboardRead, Category: "Remote Control", Name: "Read clipboard", Description: "Retrieve remote clipboard text", Sensitive: true},
 	{ID: PermClipboardWrite, Category: "Remote Control", Name: "Write clipboard", Description: "Modify or clear remote clipboard", Sensitive: true},
@@ -118,6 +131,7 @@ var catalog = []protocol.PermissionDef{
 	{ID: PermHardwareManage, Category: "System Management", Name: "Hardware & peripherals", Description: "Inspect peripherals and control optical drives"},
 
 	{ID: PermMonitoringView, Category: "Monitoring & Audit", Name: "Monitoring & diagnostics", Description: "View live metrics, history, network diagnostics, and logs"},
+	{ID: PermActivityView, Category: "Monitoring & Audit", Name: "Activity history", Description: "View application usage, disk activity, and periodic screenshots", Sensitive: true},
 	{ID: PermAuditView, Category: "Monitoring & Audit", Name: "View audit logs", Description: "Inspect and export tamper-evident audit history"},
 	{ID: PermOperationsBulk, Category: "Monitoring & Audit", Name: "Execute bulk actions", Description: "Run multi-device bulk jobs across authorized targets", Sensitive: true},
 }
@@ -174,27 +188,31 @@ func DefaultSystemRoles() []protocol.Role {
 		{Name: "Super Administrator", Description: "Full unrestricted system and authorization control", System: true, Permissions: AllIDs()},
 		{Name: "Administrator", Description: "Broad platform administration excluding super-admin protections", System: true, Permissions: []string{
 			PermAccountsView, PermAccountsCreate, PermAccountsEdit, PermGroupsView, PermGroupsManage, PermRolesView,
-			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermDevicesRevoke, PermDevicesPower, PermReleasesPub,
-			PermRemoteScreen, PermRemoteCamera, PermRemoteAudio, PermTerminalExecute, PermNotificationsSend, PermNetworkForward, PermNetworkRoutes,
+			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermProfilesManage, PermDevicesRevoke, PermDevicesPower, PermReleasesPub,
+			PermRemoteScreen, PermRemoteRDP, PermRemoteVNC, PermRemoteCamera, PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk, PermRestrictionsManage,
+			PermTerminalExecute, PermNotificationsSend, PermNetworkForward, PermNetworkRoutes,
 			PermFilesView, PermFilesDownload, PermFilesUpload, PermFilesDelete,
 			PermProcessesView, PermProcessesTerminate, PermServicesView, PermServicesManage, PermRegistryView, PermRegistryEdit, PermHardwareManage,
-			PermMonitoringView, PermAuditView, PermOperationsBulk,
+			PermMonitoringView, PermActivityView, PermAuditView, PermOperationsBulk,
 		}},
 		{Name: "Account Administrator", Description: "Manage accounts, account groups, roles, and access assignments", System: true, Permissions: []string{
 			PermAccountsView, PermAccountsCreate, PermAccountsEdit, PermAccountsManagePermissions, PermGroupsView, PermGroupsManage, PermRolesView, PermRolesManage, PermPoliciesManage, PermAuditView,
 		}},
 		{Name: "Device Administrator", Description: "Full operational control over authorized devices and agents", System: true, Permissions: []string{
-			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermDevicesPower, PermRemoteScreen, PermRemoteCamera, PermRemoteAudio,
-			PermTerminalExecute, PermNotificationsSend, PermFilesView, PermFilesDownload, PermFilesUpload, PermFilesDelete,
+			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermProfilesManage, PermDevicesPower,
+			PermRemoteScreen, PermRemoteRDP, PermRemoteVNC, PermRemoteCamera, PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk, PermRestrictionsManage,
+			PermTerminalExecute, PermNotificationsSend, PermNetworkForward, PermNetworkRoutes,
+			PermFilesView, PermFilesDownload, PermFilesUpload, PermFilesDelete,
 			PermProcessesView, PermProcessesTerminate, PermServicesView, PermServicesManage, PermRegistryView, PermRegistryEdit, PermHardwareManage,
-			PermMonitoringView, PermOperationsBulk,
+			PermMonitoringView, PermActivityView, PermOperationsBulk,
 		}},
 		{Name: "Operator", Description: "Execute day-to-day operational support tasks on authorized devices", System: true, Permissions: []string{
-			PermDevicesView, PermRemoteScreen, PermRemoteAudio, PermTerminalExecute, PermNotificationsSend,
-			PermFilesView, PermFilesDownload, PermFilesUpload, PermProcessesView, PermProcessesTerminate, PermServicesView, PermServicesManage, PermMonitoringView, PermOperationsBulk,
+			PermDevicesView, PermRemoteScreen, PermRemoteRDP, PermRemoteVNC, PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk, PermRestrictionsManage,
+			PermTerminalExecute, PermNotificationsSend,
+			PermFilesView, PermFilesDownload, PermFilesUpload, PermProcessesView, PermProcessesTerminate, PermServicesView, PermServicesManage, PermMonitoringView, PermActivityView, PermOperationsBulk,
 		}},
 		{Name: "Monitoring Operator", Description: "View live metrics, diagnostics, processes, services, and logs", System: true, Permissions: []string{
-			PermDevicesView, PermProcessesView, PermServicesView, PermRegistryView, PermHardwareManage, PermMonitoringView,
+			PermDevicesView, PermProcessesView, PermServicesView, PermRegistryView, PermHardwareManage, PermMonitoringView, PermActivityView,
 		}},
 		{Name: "Read Only", Description: "Inspect devices and status without making modifications", System: true, Permissions: []string{
 			PermDevicesView, PermGroupsView, PermProcessesView, PermServicesView, PermFilesView, PermMonitoringView,
