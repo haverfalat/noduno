@@ -1,0 +1,21 @@
+# Noduno TODO
+
+Planned features and improvements to bring Noduno even closer to (and past) alternatives like MeshCentral, RustDesk, and Tactical RMM.
+
+## Remote Desktop & Protocols
+
+- [ ] **Hardware video codecs (H.264 / H.265 / AV1 / WebRTC):** Move beyond JPEG/PNG tile streaming for much lower bandwidth and smoother 60 FPS video/WAN remote desktop.
+- [ ] **RDP login support:** Allow connecting to remote Windows machines via RDP (including credential/login prompt) through an agent relay or browser client.
+- [ ] **VNC support:** Support relaying/viewing VNC sessions (agentless devices and Linux/macOS targets).
+
+## Power & Discovery
+
+- [ ] **Wake-on-LAN (WoL):** Send magic packets from the server or an online peer agent on the same LAN to wake powered-off devices.
+
+## Helpdesk & Security
+
+- [ ] **User consent prompts:** Optional per-group/per-profile prompt asking the local user to approve or decline remote view/control sessions (with timeout and audit log).
+
+## Mobile
+
+- [ ] **Native mobile admin apps (iOS & Android):** Dedicated mobile apps (via Tauri mobile or native wrappers) building on the existing responsive SvelteKit console and touch remote desktop controls.
