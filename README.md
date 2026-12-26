@@ -4,7 +4,7 @@
 
 # Noduno
 
-**Self-hosted cross-platform RMM, remote desktop, and fleet management built with Go, PostgreSQL, SvelteKit, and Tauri.**
+**Self-hosted cross-platform remote desktop and computer management for Windows, macOS, Linux, and Android.**
 
 [![CI](https://github.com/haverfalat/noduno/actions/workflows/ci.yml/badge.svg)](https://github.com/haverfalat/noduno/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haverfalat/noduno?label=version)](https://github.com/haverfalat/noduno/releases)
@@ -16,14 +16,14 @@
 
 ---
 
-Noduno is a self-hosted remote monitoring, remote desktop, and endpoint management platform for Windows, macOS, Linux (desktop and headless servers), and Android. It combines a single Go API server backed by PostgreSQL, a lightweight native device agent with automatic OTA rollback, and a fast SvelteKit 5 + Tauri v2 admin console that runs as a native desktop app, web app, and mobile PWA.
+Noduno is a self-hosted remote desktop and device administration tool. Run one Go server with PostgreSQL, install the lightweight agent on your computers or servers, and control everything from the native desktop app, web browser, or phone.
 
-No third-party cloud relay, no per-seat fees, and no bloated stack.
+No third-party cloud relay, no per-device fees, and no complex container stack.
 
 <p align="center">
-  <img src="docs/screenshots/01-devices.png" alt="Noduno Fleet Dashboard" width="100%">
+  <img src="docs/screenshots/01-devices.png" alt="Noduno Devices List and Live Thumbnail Grid" width="100%">
   <br>
-  <em>Fleet dashboard with live telemetry, device inspector, profile status, and multi-select bulk actions.</em>
+  <em>Switch between a detailed device list and a live thumbnail grid, with a side inspector and multi-select bulk actions.</em>
 </p>
 
 ---
@@ -43,12 +43,12 @@ No third-party cloud relay, no per-seat fees, and no bloated stack.
 
 ## Why Noduno
 
-Most self-hosted remote access tools either stop at basic screen sharing (no RBAC, no audit trail, no fleet orchestration) or require deploying a sprawling stack of containers and agents. Noduno keeps the footprint small while covering the full operational lifecycle:
+Most self-hosted remote desktop tools stop at basic screen sharing, while enterprise management tools require heavy setups and paid tiers. Noduno keeps things fast and self-contained:
 
-- **One Go API server + PostgreSQL:** Handles REST, WebSocket relay, NDP2 binary framing (`X25519` + `ChaCha20-Poly1305` AEAD + `Zstd`), direct LAN handoff, IAM, task scheduling, and serves the `/web/` console directly.
-- **Native desktop, web, and mobile console:** A single SvelteKit 5 + Tailwind v4 frontend compiles to both a static web/PWA bundle (with touch remote desktop controls) and a native Tauri v2 desktop app with multi-window device views, native Win32 screen casting, auto-saved MP4/MP3 recordings, Start Menu integration, and in-place self-updates.
-- **Workstations, kiosks, and headless servers together:** Supports pre-login Windows `SYSTEM` (Session 0 / `Winlogon` / UAC / `SendSAS`), macOS `LaunchDaemon` + `LaunchAgent`, Linux X11/Wayland desktops, and headless Linux/Windows servers (`--headless` or auto-detected).
-- **Zero-compiler group installers:** Every device group gets public download URLs that stamp the server URL, enrollment secret, and profile directly into cached release binaries on download.
+- **One Go server + PostgreSQL:** Handles the API, encrypted WebSocket and direct LAN streaming (`X25519` + `ChaCha20-Poly1305` + `Zstd`), user permissions, scheduled tasks, and serves the `/web/` console directly.
+- **Desktop app, web browser, and mobile in one UI:** Built with SvelteKit 5, Tailwind v4, and Tauri v2. Use it as a native desktop app (multi-window device views, native Win32 screen casting, auto-saved MP4/MP3 recordings, Start Menu shortcut, built-in self-updater) or open `/web/` on any browser or phone.
+- **Desktops, kiosks, and headless servers:** Supports Windows lock screens and UAC prompts (`SYSTEM` service + `Ctrl+Alt+Del`), macOS (`LaunchDaemon` + `LaunchAgent`), Linux X11/Wayland desktops, Android/Android TV, and headless servers (`--headless` or auto-detected).
+- **One-link group installers:** Every device group gets direct download links that bake your server URL, enrollment secret, and profile straight into the agent binary.
 
 ---
 
@@ -56,85 +56,85 @@ Most self-hosted remote access tools either stop at basic screen sharing (no RBA
 
 ### Remote Desktop, Surveillance, Terminal, and Files
 
-Open any endpoint in a dedicated window with lazy-loaded modules so idle tabs do not consume bandwidth:
+Open any device in its own window with tabs that only connect when you open them:
 
-- **Remote Desktop & Multi-Monitor:** Adaptive JPEG/PNG streaming with dirty-region tile patches, multi-monitor layouts (`single`, `side_by_side`, `stacked`, `grid`), HDR/ACM color-managed Windows capture, clipboard sync, PNG snapshots, and MP4 recording.
-- **Surveillance & Camera/Audio:** Live camera streaming (native MediaFoundation on Windows, AVFoundation on macOS, pure-Go V4L2 on Linux), microphone listen/talkback, system audio loopback capture, and MP3/MP4 auto-save recording.
-- **Interactive PTY Terminal:** Real remote shells (`SYSTEM` or logged-in user context) with saved command snippets.
-- **File Browser & System Management:** Browse, upload, download files or folders (as folder or ZIP with progress), inspect and terminate processes, manage OS services, browse Windows Registry or Unix configs, and view hardware/storage with volume labels.
+- **Remote Desktop & Multi-Monitor:** Low-latency JPEG/PNG streaming with dirty-region updates, single or combined multi-monitor layouts (`side_by_side`, `stacked`, `grid`), HDR/ACM color-accurate Windows capture, clipboard sync, PNG snapshots, and MP4 recording.
+- **Surveillance, Camera, and Audio:** View live webcams (MediaFoundation on Windows, AVFoundation on macOS, pure-Go V4L2 on Linux), listen to microphones or system audio playback, talk back to devices, and auto-save MP3/MP4 recordings.
+- **Interactive Terminal:** Full remote shell (`SYSTEM` or logged-in user) with saved commands.
+- **File Manager & System Tools:** Browse, upload, and download files or whole folders (as a folder or ZIP with progress), manage processes and services, edit Windows Registry or Unix configs, and view hardware and drives with volume labels.
 
 <p align="center">
-  <img src="docs/screenshots/02-device-overview.png" alt="Device Overview and Telemetry" width="100%">
+  <img src="docs/screenshots/02-device-overview.png" alt="Device Overview" width="100%">
   <br>
-  <em>Per-device overview showing live CPU/RAM/disk/network metrics, hardware inventory, user sessions, restriction state, and quick actions.</em>
+  <em>Device overview with live CPU, RAM, disk, and network stats, hardware details, active user sessions, and quick actions.</em>
 </p>
 
-### Agent Profiles and Activity Logging
+### Agent Profiles and Activity Logs
 
-Define reusable, versioned agent profiles per group and roll out revisions to outdated devices with one click:
+Create reusable profiles per group and push updates to older devices with one click:
 
-- **Application Activity Log:** Tracks foreground applications and window titles with configurable minimum usage thresholds.
-- **Disk Activity Log:** Logs file creations, modifications, moves, renames, and deletions. Watches user folders by default, with per-profile toggles for **secondary/mounted drives** and **full filesystem including system files**.
-- **Screenshot History:** Periodic high-resolution multi-monitor captures with optional idle skipping.
-- **Headless Server Mode:** Automatically detects servers without a display (or force with `--headless` / `NODUNO_HEADLESS=1`), skips GUI-only collectors, and marks GUI tabs as `N/A` in the console.
+- **Application Activity:** Logs active applications and window titles with a configurable minimum time threshold.
+- **Disk Activity:** Logs file creations, edits, moves, renames, and deletions. Watches user folders by default, with optional toggles for **other drives** and **all files including system files**.
+- **Periodic Screenshots:** Captures high-resolution multi-monitor screenshots on a schedule, with an option to skip when the user is idle.
+- **Headless Server Support:** Automatically detects servers without a screen (or force with `--headless` / `NODUNO_HEADLESS=1`), skips GUI-only collectors, and marks GUI tabs as `N/A`.
 
 <p align="center">
   <img src="docs/screenshots/03-profiles.png" alt="Agent Profiles" width="100%">
   <br>
-  <em>Versioned agent profiles for workstations, headless servers, and locked-down labs with one-click installer generation.</em>
+  <em>Versioned agent profiles for workstations, headless servers, and lab computers with one-click installer downloads.</em>
 </p>
 
-### Restrictions, Live Screen Casting, and Bulk Orchestration
+### Device Restrictions, Screen Casting, and Bulk Actions
 
-Target a single endpoint, a selection, or an entire group:
+Apply actions to one computer, a selection, or a whole group:
 
-- **Composable Device Restrictions:** Independently toggle **Disable Internet** (preserves the Noduno API connection), **Lock Screen Overlay** with custom message, **Lock Keyboard/Mouse Input**, and **Disable Monitor**, or apply one-click presets.
-- **Live Screen Casting:** Cast the operator screen to one or many endpoints in **Fullscreen (Locked)** or **Windowed (Unlocked)** mode. Runs in the background via the built-in background task bar.
-- **Bulk Actions & Persistent Scheduler:** Run bulk commands, file pushes, popups, websites, audio/media broadcasts, and power actions immediately or on cron/interval schedules stored in PostgreSQL.
+- **Device Restrictions:** Independently toggle **Disable Internet** (keeps the Noduno connection alive), **Lock Screen Overlay** with a custom message, **Lock Keyboard/Mouse**, and **Turn Off Monitor**.
+- **Live Screen Casting:** Share your screen to one or many computers in **Fullscreen (Locked)** or **Windowed (Unlocked)** mode. Keeps running in the background while you use the rest of the app.
+- **Bulk Actions & Schedules:** Run commands, push files, send popups, open websites, broadcast audio/media, or reboot/shut down immediately or on recurring cron/interval schedules.
 
-### Scoped IAM and Tamper-Evident Audit Logs
+### Access Control and Audit Log
 
-- **RBAC + ABAC:** Built-in and custom roles scoped to `global`, `device_group`, or individual `device`. Supports nested account groups, explicit allow/deny policies (deny always wins), account lifecycle states, session revocation, and a live **Permission Simulator**.
-- **Hash-Chained Audit Log:** Every administrative action, session open, restriction change, and denied request is stored in PostgreSQL with a SHA-256 hash chain, structured search (`user:`, `action:`, `-exclude`), and CSV/JSON/XLSX/PDF/ZIP exports.
+- **Users, Groups, Roles, and Policies:** Assign built-in or custom roles globally, per device group, or per individual device. Group users together, add explicit allow/deny rules (deny always wins), suspend accounts, and test rules with the built-in **Permission Simulator**.
+- **Audit Log:** Every login, remote session, restriction change, and denied action is saved in PostgreSQL with a SHA-256 hash chain, structured search (`user:`, `action:`, `-exclude`), and CSV/JSON/XLSX/PDF/ZIP exports.
 
 <p align="center">
-  <img src="docs/screenshots/04-iam.png" alt="IAM and Access Control" width="100%">
+  <img src="docs/screenshots/04-iam.png" alt="Access Control" width="100%">
   <br>
-  <em>Access Control panel managing accounts, nested groups, scoped roles, explicit policies, and the permission simulator.</em>
+  <em>Access Control for managing accounts, user groups, roles, policies, and testing permissions.</em>
 </p>
 
 <p align="center">
   <img src="docs/screenshots/05-audit.png" alt="Audit Log" width="100%">
   <br>
-  <em>Searchable audit trail recording operator sessions, restrictions, config changes, and RBAC denials.</em>
+  <em>Searchable audit log tracking remote sessions, restrictions, config changes, and denied actions.</em>
 </p>
 
-### Port Forwarding, CIDR VPN Routes, and Mobile Console
+### Port Forwarding, VPN Routes, and Mobile Console
 
-- **Network Tunneling:** Persistent per-device TCP port forwarding and CIDR subnet routing without third-party VPN daemons.
-- **Mobile Web / PWA:** Full responsive console at `/web/` with touchpad virtual cursor, drag/right-click/scroll controls, and on-screen keyboard input for managing devices from a phone.
+- **Port Forwarding & CIDR Routes:** Forward remote TCP ports locally or route private subnets across Windows, macOS, and Linux without installing a separate VPN client.
+- **Mobile Web / PWA:** Open `/web/` on a phone to control computers with a virtual touchpad cursor, tap/drag/right-click/scroll controls, and an on-screen keyboard.
 
 <p align="center">
-  <img src="docs/screenshots/06-mobile.png" alt="Mobile PWA Console" width="320">
+  <img src="docs/screenshots/06-mobile.png" alt="Mobile Console" width="320">
   <br>
-  <em>Responsive mobile console served directly from the API server at <code>/web/</code>.</em>
+  <em>Mobile-friendly web console served directly at <code>/web/</code>.</em>
 </p>
 
 ---
 
 ## Platform Support
 
-| Capability | Windows (amd64) | macOS (arm64) | Linux (amd64) | Android / Android TV |
+| Feature | Windows (amd64) | macOS (arm64) | Linux (amd64) | Android / Android TV |
 | :--- | :--- | :--- | :--- | :--- |
-| Service & OTA Auto-Rollback | Windows SCM (`SYSTEM`) | `LaunchDaemon` + `LaunchAgent` | `systemd` (`root`) | Foreground Service + APK |
+| Service & Auto-Rollback Updates | Windows SCM (`SYSTEM`) | `LaunchDaemon` + `LaunchAgent` | `systemd` (`root`) | Foreground Service + APK |
 | Remote Desktop & Multi-Monitor | Full (`Winlogon` / UAC / `SendSAS`, HDR/ACM) | Full (Screen Recording & Accessibility) | X11 full; Wayland via `grim` | MediaProjection + Accessibility |
 | Headless Server Mode | Supported | Supported | Supported (auto-detected) | N/A |
-| Live Screen Cast Receiver | Fullscreen & Windowed | Fullscreen & Windowed | Fullscreen & Windowed | Supported |
+| Screen Cast Receiver | Fullscreen & Windowed | Fullscreen & Windowed | Fullscreen & Windowed | Supported |
 | Restrictions (Net/Lock/Input/Monitor) | Full | Supported | Supported | OS-limited |
-| PTY Terminal & File Manager | Full | Full | Full | Shell / App storage |
-| Webcam & Audio (Mic + Loopback) | MediaFoundation + WASAPI | AVFoundation + CoreAudio | Pure-Go V4L2 + Pulse/PipeWire | Not supported |
+| Terminal & File Manager | Full | Full | Full | Shell / App storage |
+| Webcam & Audio (Mic + System) | MediaFoundation + WASAPI | AVFoundation + CoreAudio | Pure-Go V4L2 + Pulse/PipeWire | Not supported |
 | Port Forward & CIDR VPN | Supported | Supported | Supported | Not supported |
-| Native Location & Popups | Supported | Supported | Supported | Notifications |
+| Location & Native Popups | Supported | Supported | Supported | Notifications |
 
 **Admin Console:** Native desktop apps for Windows, macOS, and Linux (Tauri v2), plus browser and mobile PWA at `/web/`.
 
@@ -144,7 +144,7 @@ Target a single endpoint, a selection, or an entire group:
 
 ### 1. Run the API Server
 
-Requires PostgreSQL 14+ (schema migrates automatically on startup) and Go 1.26+ (or prebuilt binaries from [GitHub Releases](https://github.com/haverfalat/noduno/releases)).
+Requires PostgreSQL 14+ (tables are created automatically on startup) and Go 1.26+ (or prebuilt binaries from [GitHub Releases](https://github.com/haverfalat/noduno/releases)).
 
 ```bash
 git clone https://github.com/haverfalat/noduno.git
@@ -154,7 +154,7 @@ cd noduno
 go build -o bin/api ./cmd/api
 cd admin && bun install && bun run build && cd ..
 
-# Create the initial admin user
+# Create the first admin account
 export DATABASE_URL="postgres://noduno:secret@127.0.0.1:5432/noduno?sslmode=disable"
 ./bin/api -create-admin admin -password "ChangeMeNow!"
 
@@ -165,11 +165,11 @@ NODUNO_WEB_DIR="$PWD/admin/build" \
 ./bin/api
 ```
 
-For production systemd units and reverse proxy examples (Caddy/Nginx with WebSocket upgrades), see [DEPLOYMENT.md](DEPLOYMENT.md).
+For production `systemd` units and reverse proxy configs (Caddy/Nginx with WebSocket upgrades), see [DEPLOYMENT.md](DEPLOYMENT.md).
 
-### 2. Enroll Devices
+### 2. Install Agents
 
-Create a group in the Admin Console (for example, `engineering`), then download and run its stamped installer URL on any target machine:
+Create a group in the Admin Console (for example, `engineering`), then download and run its installer link on each device:
 
 ```powershell
 # Windows (PowerShell as Administrator)
@@ -190,7 +190,7 @@ sudo ./noduno-agent -setup-permissions
 sudo ./noduno-agent
 ```
 
-Or run manually from source/CLI:
+Or run directly from the CLI:
 
 ```bash
 ./noduno-agent -install -server "https://noduno.example.com" -token "<group-or-invite-token>"
@@ -200,9 +200,9 @@ Or run manually from source/CLI:
 ./noduno-agent -uninstall
 ```
 
-### 3. Launch the Admin Console
+### 3. Open the Admin Console
 
-- **Browser / Mobile PWA:** Open `https://noduno.example.com/web/`.
+- **Web / Phone:** Open `https://noduno.example.com/web/`.
 - **Desktop App:** Download from [GitHub Releases](https://github.com/haverfalat/noduno/releases) or build locally:
   ```bash
   cd admin
@@ -219,10 +219,10 @@ Or run manually from source/CLI:
 | `DATABASE_URL` | *(required)* | PostgreSQL connection string. |
 | `NODUNO_LISTEN` | `:8787` | Listen address for the API server. |
 | `NODUNO_URL` | `http://127.0.0.1:8787` | Public base URL embedded into generated group installers. |
-| `NODUNO_WEB_DIR` | *(empty)* | Path to built `admin/build` static directory served at `/web/`. |
-| `NODUNO_GITHUB_REPO` | `haverfalat/noduno` | GitHub repository for automatic OTA release sync. |
-| `NODUNO_AUTO_SYNC` | `true` | Auto-sync new GitHub Releases (`false` for air-gapped deployments). |
-| `NODUNO_SYNC_INTERVAL` | `15m` | Polling interval for GitHub Release sync (minimum `1m`). |
+| `NODUNO_WEB_DIR` | *(empty)* | Path to built `admin/build` static files served at `/web/`. |
+| `NODUNO_GITHUB_REPO` | `haverfalat/noduno` | GitHub repository used for automatic release sync. |
+| `NODUNO_AUTO_SYNC` | `true` | Auto-sync new GitHub Releases (`false` for offline/air-gapped setups). |
+| `NODUNO_SYNC_INTERVAL` | `15m` | How often to check GitHub Releases (minimum `1m`). |
 
 ---
 
@@ -230,16 +230,16 @@ Or run manually from source/CLI:
 
 ```text
 cmd/
-  api/            Thin API server entrypoint
-  agent/          Thin device agent entrypoint
+  api/            API server entrypoint
+  agent/          Device agent entrypoint
 internal/
   api/            Fiber v3 API server, IAM, WebSocket relay, scheduler, audit, profiles
   agent/          Cross-platform agent (screen, camera, audio, files, terminal, activity, lock, netctl)
-admin/            SvelteKit 5 + Tailwind v4 + Tauri v2 admin console (web, PWA, desktop)
+admin/            SvelteKit 5 + Tailwind v4 + Tauri v2 admin console (web, mobile PWA, desktop)
 android-agent/    Kotlin Android and Android TV agent
 pkg/
   buildinfo/      Release version (embeds VERSION)
-  core/           Domain catalogs (actions, capabilities, configuration, errors, events, permissions)
+  core/           Shared domain definitions (actions, capabilities, configuration, errors, events, permissions)
   protocol/       Shared HTTP and WebSocket wire types
   transport/      NDP2 framing, X25519 + ChaCha20-Poly1305 AEAD, Zstd, direct LAN
   client/         Shared HTTP/WebSocket client
@@ -259,23 +259,23 @@ cd admin && bun run check && bun run build
 
 ## FAQ
 
-**Can Noduno run completely air-gapped?**
-Yes. Set `NODUNO_AUTO_SYNC=false` and upload release binaries manually through the **Updates** tab or `PUT /releases/{os}/{arch}?version=<ver>`.
+**Can Noduno run completely offline / air-gapped?**
+Yes. Set `NODUNO_AUTO_SYNC=false` and upload release binaries manually in the **Updates** page or via `PUT /releases/{os}/{arch}?version=<ver>`.
 
-**How do OTA updates avoid bricking remote agents?**
-The agent supervisor verifies the SHA-256 checksum, runs `-self-test` on the downloaded binary before switching, and monitors a 60-second health window. If the new worker fails to connect or exits abnormally, the supervisor automatically rolls back to the previous binary.
+**What happens if a bad agent update is published?**
+The agent supervisor checks the SHA-256 hash, runs `-self-test` before switching, and watches the new worker for 60 seconds. If it crashes or fails to connect, it rolls back automatically to the previous binary.
 
 **Does the Windows agent work on lock screens and UAC prompts?**
-Yes. When installed as a Windows Service (`SYSTEM`), it uses an interactive session helper with `Winlogon`/UAC desktop switching and `SendSAS` (`Ctrl+Alt+Del`).
+Yes. When installed as a Windows Service (`SYSTEM`), it runs a session helper that switches desktops for `Winlogon` and UAC prompts and supports `Ctrl+Alt+Del` (`SendSAS`).
 
 **What happens on headless Linux servers?**
-The agent auto-detects missing X11/Wayland displays (or runs with `--headless`), skips screen/screenshot/window collectors, and keeps Terminal, Files, Processes, Services, Disk Activity, Port Forwarding, Metrics, and OTA updates active.
+The agent detects missing X11/Wayland displays automatically (or via `--headless`), skips screen and window collectors, and keeps Terminal, Files, Processes, Services, Disk Activity, Port Forwarding, Metrics, and auto-updates working normally.
 
 ---
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for engineering guidelines and architecture boundary rules.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) for guidelines and architecture rules.
 
 ## License
 
