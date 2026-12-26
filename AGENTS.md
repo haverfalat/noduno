@@ -19,7 +19,7 @@
 ## Rules
 
 1. **Single source of truth:** Define versions in `VERSION`, domain catalogs in `pkg/core/`, shared media code in `pkg/media/`, and shared UI config forms as reusable Svelte components in `admin/src/lib/components/`.
-2. **Use proven libraries:** Prefer existing dependencies (`excelize/v2`, `fpdf`, `go-audio/wav`, `icza/mjpeg`, `oto/v3`, `bbolt`, `robfig/cron/v3`, `zenity`, `open-golang`, `mp4-muxer`, `@breezystack/lamejs`, `rfd`, `zip`, `jpeg-encoder`) over manual reimplementations or shell-outs.
+2. **Use proven libraries:** Prefer existing dependencies (`excelize/v2`, `fpdf`, `go-audio/wav`, `icza/mjpeg`, `oto/v3`, `bbolt`, `robfig/cron/v3`, `zenity`, `open-golang`, `mp4-muxer`, `@breezystack/lamejs`, `@novnc/novnc`, `rfd`, `zip`, `jpeg-encoder`, `tokio-tungstenite`, `reqwest`) over manual reimplementations or shell-outs.
 3. **Boundaries (enforced by `tests/architecture_test.go`):**
    - `pkg/core/*`, `pkg/protocol`, `pkg/transport`, and `pkg/buildinfo` must not import `internal/*`, `pkg/client`, `pkg/deployment`, `gorm`, or `fiber`.
    - `internal/agent` must not import `internal/api` or `gorm`.

@@ -146,7 +146,7 @@ async fn open_agent_tcp_ws(
 }
 
 async fn relay_tcp_ws(
-    mut tcp: TcpStream,
+    tcp: TcpStream,
     ws: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
     bytes_in: Arc<AtomicU64>,
     bytes_out: Arc<AtomicU64>,

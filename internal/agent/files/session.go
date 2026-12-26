@@ -132,7 +132,7 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 					root := fmt.Sprintf("%c:\\", drive)
 					if _, err := os.Stat(root); err == nil {
 						name := root
-						if lbl := driveLabel(root); lbl != "" {
+						if lbl := VolumeLabel(root); lbl != "" {
 							name = fmt.Sprintf("%s (%s)", root, lbl)
 						}
 						addEntry(name, root)
@@ -151,7 +151,7 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 						mp += `\`
 					}
 					name := mp
-					if lbl := driveLabel(mp); lbl != "" {
+					if lbl := VolumeLabel(mp); lbl != "" {
 						name = fmt.Sprintf("%s (%s)", mp, lbl)
 					}
 					addEntry(name, mp)

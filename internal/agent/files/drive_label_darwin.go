@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-func driveLabel(mount string) string {
+func VolumeLabel(mount string) string {
 	clean := filepath.Clean(mount)
 	if strings.HasPrefix(clean, "/Volumes/") {
 		return strings.TrimSpace(filepath.Base(clean))

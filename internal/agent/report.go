@@ -16,6 +16,7 @@ import (
 	psnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
 	"noduno/internal/agent/collector"
+	"noduno/internal/agent/files"
 	"noduno/internal/agent/screen"
 	"noduno/pkg/client"
 	"noduno/pkg/core/capabilities"
@@ -92,7 +93,7 @@ func refreshUsage(r *protocol.Report) {
 			if mp == "" || p.Fstype == "devfs" || p.Fstype == "autofs" {
 				continue
 			}
-			v := protocol.Volume{Device: p.Device, Mount: mp, Format: p.Fstype, Label: volumeLabel(mp)}
+			v := protocol.Volume{Device: p.Device, Mount: mp, Format: p.Fstype, Label: files.VolumeLabel(mp)}
 			if u, err := disk.Usage(mp); err == nil {
 				v.Total = u.Total
 				v.Used = u.Used

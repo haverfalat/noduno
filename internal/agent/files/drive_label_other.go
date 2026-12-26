@@ -2,4 +2,4 @@
 
 package files
 
-func driveLabel(string) string { return "" }
+func VolumeLabel(string) string { return "" }

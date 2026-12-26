@@ -13,7 +13,7 @@ var (
 	pFilesVolInfoW = filesKernel32.NewProc("GetVolumeInformationW")
 )
 
-func driveLabel(root string) string {
+func VolumeLabel(root string) string {
 	ptr, err := syscall.UTF16PtrFromString(root)
 	if err != nil {
 		return ""

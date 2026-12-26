@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-func driveLabel(mount string) string {
+func VolumeLabel(mount string) string {
 	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
 		return ""
