@@ -1,3 +1,4 @@
+mod embedded_cfg;
 mod screen_cap;
 mod shortcut;
 mod updater;
@@ -120,6 +121,7 @@ pub fn run() {
             screen_cap::list_monitors,
             screen_cap::capture_monitor_jpeg,
             shortcut::install_start_menu_shortcut,
+            embedded_cfg::get_embedded_server,
             updater::app_platform_info,
             updater::apply_admin_update
         ])

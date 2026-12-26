@@ -13,6 +13,20 @@
 	let busy = $state(false);
 	let error = $state('');
 	let shortcutMsg = $state('');
+	let embeddedChecked = false;
+
+	$effect(() => {
+		if (embeddedChecked || !isTauriDesktop()) return;
+		embeddedChecked = true;
+		const inv = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: unknown) => Promise<unknown> } })
+			.__TAURI_INTERNALS__?.invoke;
+		if (!inv) return;
+		void inv('get_embedded_server').then((val) => {
+			if (typeof val === 'string' && val.trim() && (!server || server === 'http://127.0.0.1:8787')) {
+				server = val.trim();
+			}
+		}).catch(() => {});
+	});
 
 	async function installShortcut() {
 		shortcutMsg = '';
