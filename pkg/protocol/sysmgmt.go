@@ -79,11 +79,33 @@ type HardwareInventory struct {
 }
 
 type AgentConfig struct {
-	HeartbeatSec int  `json:"heartbeat_sec"`
-	MonitorSec   int  `json:"monitor_sec"`
-	AllowScreen  bool `json:"allow_screen"`
-	AllowCamera  bool `json:"allow_camera"`
-	AllowAudio   bool `json:"allow_audio"`
+	HeartbeatSec          int      `json:"heartbeat_sec"`
+	MonitorSec            int      `json:"monitor_sec"`
+	AllowScreen           bool     `json:"allow_screen"`
+	AllowCamera           bool     `json:"allow_camera"`
+	AllowAudio            bool     `json:"allow_audio"`
+	AppsLogEnabled        bool     `json:"apps_log_enabled,omitempty"`
+	AppsMinUsageSec       int      `json:"apps_min_usage_sec,omitempty"`
+	DiskLogEnabled        bool     `json:"disk_log_enabled,omitempty"`
+	DiskWatchPaths        []string `json:"disk_watch_paths,omitempty"`
+	ScreenshotsEnabled    bool     `json:"screenshots_enabled,omitempty"`
+	ScreenshotIntervalSec int      `json:"screenshot_interval_sec,omitempty"`
+	ScreenshotSkipIdle    bool     `json:"screenshot_skip_idle,omitempty"`
+}
+
+type AgentConfigOverride struct {
+	HeartbeatSec          *int     `json:"heartbeat_sec,omitempty"`
+	MonitorSec            *int     `json:"monitor_sec,omitempty"`
+	AllowScreen           *bool    `json:"allow_screen,omitempty"`
+	AllowCamera           *bool    `json:"allow_camera,omitempty"`
+	AllowAudio            *bool    `json:"allow_audio,omitempty"`
+	AppsLogEnabled        *bool    `json:"apps_log_enabled,omitempty"`
+	AppsMinUsageSec       *int     `json:"apps_min_usage_sec,omitempty"`
+	DiskLogEnabled        *bool    `json:"disk_log_enabled,omitempty"`
+	DiskWatchPaths        []string `json:"disk_watch_paths,omitempty"`
+	ScreenshotsEnabled    *bool    `json:"screenshots_enabled,omitempty"`
+	ScreenshotIntervalSec *int     `json:"screenshot_interval_sec,omitempty"`
+	ScreenshotSkipIdle    *bool    `json:"screenshot_skip_idle,omitempty"`
 }
 
 type PopupRequest struct {

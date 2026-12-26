@@ -1,0 +1,96 @@
+package activity
+
+import (
+	"log"
+	"sync"
+	"time"
+
+	"noduno/pkg/client"
+	"noduno/pkg/core/configuration"
+	"noduno/pkg/protocol"
+)
+
+type Manager struct {
+	mu      sync.RWMutex
+	client  client.Client
+	cfg     protocol.AgentConfig
+	hash    string
+	profID  int64
+	profVer int
+	apps    *appLogger
+	disk    *diskLogger
+	shots   *screenshotLogger
+}
+
+func Start(c client.Client, profileID int64, profileVersion int) *Manager {
+	m := &Manager{
+		client:  c,
+		cfg:     configuration.DefaultAgentConfig(),
+		profID:  profileID,
+		profVer: profileVersion,
+		apps:    newAppLogger(c),
+		disk:    newDiskLogger(c),
+		shots:   newScreenshotLogger(c),
+	}
+	go m.syncLoop()
+	return m
+}
+
+func (m *Manager) syncLoop() {
+	m.syncOnce()
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	for range tick.C {
+		m.syncOnce()
+	}
+}
+
+func (m *Manager) syncOnce() {
+	var syncResp protocol.AgentConfigSync
+	if err := m.client.Do("GET", "/agent/config", nil, &syncResp); err != nil {
+		return
+	}
+	next := configuration.NormalizeAgentConfig(syncResp.Effective)
+	if err := configuration.ValidateAgentConfig(next); err != nil {
+		_ = m.client.Do("POST", "/agent/config/ack", protocol.AgentConfigAck{
+			ProfileID:      syncResp.ProfileID,
+			ProfileVersion: syncResp.ProfileVersion,
+			Status:         "error",
+			Error:          err.Error(),
+			Applied:        m.current(),
+		}, nil)
+		return
+	}
+
+	m.mu.Lock()
+	changed := m.hash != syncResp.RevisionHash || m.profID != syncResp.ProfileID || m.profVer != syncResp.ProfileVersion
+	m.cfg = next
+	m.hash = syncResp.RevisionHash
+	m.profID = syncResp.ProfileID
+	m.profVer = syncResp.ProfileVersion
+	m.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	log.Printf("Applying agent config (profile=%d v%d apps=%v disk=%v shots=%v)",
+		syncResp.ProfileID, syncResp.ProfileVersion, next.AppsLogEnabled, next.DiskLogEnabled, next.ScreenshotsEnabled)
+
+	m.apps.Apply(next.AppsLogEnabled, next.AppsMinUsageSec)
+	m.disk.Apply(next.DiskLogEnabled, next.DiskWatchPaths)
+	m.shots.Apply(next.ScreenshotsEnabled, next.ScreenshotIntervalSec, next.ScreenshotSkipIdle)
+
+	_ = m.client.Do("POST", "/agent/config/ack", protocol.AgentConfigAck{
+		ProfileID:      syncResp.ProfileID,
+		ProfileVersion: syncResp.ProfileVersion,
+		Status:         "synced",
+		Applied:        next,
+	}, nil)
+}
+
+func (m *Manager) current() protocol.AgentConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg
+}

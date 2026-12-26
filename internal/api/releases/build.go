@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -119,8 +120,16 @@ func validTarget(goos, goarch string) bool {
 }
 
 func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
+	return s.serveAgentWithProfile(c, team, goos, goarch, 0, 0)
+}
+
+func (s *Handler) serveAgentWithProfile(c fiber.Ctx, team, goos, goarch string, profileID int64, profileVersion int) error {
 	if !validTarget(goos, goarch) {
 		return fiber.ErrBadRequest
+	}
+	installID := ""
+	if profileID > 0 {
+		installID = protocol.NewID()
 	}
 	if goos == "android" {
 		secret, err := s.groupSecret(team)
@@ -139,25 +148,40 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 		servePath := baseAPK
 
 		srvURL := requestServerURL(c)
-		key := "apk|" + srvURL + "|" + secret + "|" + release.SHA256
-		buildMu.Lock()
-		cached := buildCache[key]
-		buildMu.Unlock()
-		if cached != "" {
-			if _, err := os.Stat(cached); err == nil {
-				servePath = cached
+		if profileID == 0 {
+			key := "apk|" + srvURL + "|" + secret + "|" + release.SHA256
+			buildMu.Lock()
+			cached := buildCache[key]
+			buildMu.Unlock()
+			if cached != "" {
+				if _, err := os.Stat(cached); err == nil {
+					servePath = cached
+				}
 			}
-		}
-		if servePath == baseAPK {
-			out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+".apk")
+			if servePath == baseAPK {
+				out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+".apk")
+				if err := deployment.WriteAPKEmbeddedConfig(baseAPK, out, deployment.EmbeddedConfig{
+					Server:  srvURL,
+					Token:   secret,
+					Version: release.Version,
+				}); err == nil {
+					buildMu.Lock()
+					buildCache[key] = out
+					buildMu.Unlock()
+					servePath = out
+				}
+			}
+		} else {
+			out := filepath.Join(os.TempDir(), "noduno-prof-"+protocol.NewID()+".apk")
 			if err := deployment.WriteAPKEmbeddedConfig(baseAPK, out, deployment.EmbeddedConfig{
-				Server:  srvURL,
-				Token:   secret,
-				Version: release.Version,
+				Server:         srvURL,
+				Token:          secret,
+				Version:        release.Version,
+				ProfileID:      profileID,
+				ProfileVersion: profileVersion,
+				InstallID:      installID,
 			}); err == nil {
-				buildMu.Lock()
-				buildCache[key] = out
-				buildMu.Unlock()
+				defer os.Remove(out)
 				servePath = out
 			}
 		}
@@ -177,29 +201,48 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 	if err := deployment.Read(manifestPath, &rel); err == nil && rel.SHA256 != "" {
 		baseBin := filepath.Join(releaseRoot(), rel.SHA256)
 		if st, serr := os.Stat(baseBin); serr == nil && st.Size() > 0 {
-			key := "trailer|" + srvURL + "|" + secret + "|" + rel.SHA256 + "|" + goos + "|" + goarch
-			buildMu.Lock()
-			cached := buildCache[key]
-			buildMu.Unlock()
-			if cached != "" {
-				if _, err := os.Stat(cached); err == nil {
-					path = cached
+			if profileID == 0 {
+				key := "trailer|" + srvURL + "|" + secret + "|" + rel.SHA256 + "|" + goos + "|" + goarch
+				buildMu.Lock()
+				cached := buildCache[key]
+				buildMu.Unlock()
+				if cached != "" {
+					if _, err := os.Stat(cached); err == nil {
+						path = cached
+					}
 				}
-			}
-			if path == "" {
+				if path == "" {
+					ext := ""
+					if goos == "windows" {
+						ext = ".exe"
+					}
+					out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+ext)
+					if err := deployment.WriteEmbeddedConfig(baseBin, out, deployment.EmbeddedConfig{
+						Server:  srvURL,
+						Token:   secret,
+						Version: rel.Version,
+					}); err == nil {
+						buildMu.Lock()
+						buildCache[key] = out
+						buildMu.Unlock()
+						path = out
+					}
+				}
+			} else {
 				ext := ""
 				if goos == "windows" {
 					ext = ".exe"
 				}
-				out := filepath.Join(os.TempDir(), "noduno-group-"+protocol.NewID()+ext)
+				out := filepath.Join(os.TempDir(), "noduno-prof-"+protocol.NewID()+ext)
 				if err := deployment.WriteEmbeddedConfig(baseBin, out, deployment.EmbeddedConfig{
-					Server:  srvURL,
-					Token:   secret,
-					Version: rel.Version,
+					Server:         srvURL,
+					Token:          secret,
+					Version:        rel.Version,
+					ProfileID:      profileID,
+					ProfileVersion: profileVersion,
+					InstallID:      installID,
 				}); err == nil {
-					buildMu.Lock()
-					buildCache[key] = out
-					buildMu.Unlock()
+					defer os.Remove(out)
 					path = out
 				}
 			}
@@ -218,6 +261,51 @@ func (s *Handler) serveAgent(c fiber.Ctx, team, goos, goarch string) error {
 	c.Set("Content-Type", "application/octet-stream")
 	c.Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	return c.SendFile(path)
+}
+
+func (s *Handler) profileBinary(c fiber.Ctx) error {
+	team := c.Params("name")
+	ok, err := s.CanManageGroup(c, team)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fiber.ErrForbidden
+	}
+	pid, err := strconv.ParseInt(c.Params("profileId"), 10, 64)
+	if err != nil || pid <= 0 {
+		return fiber.ErrBadRequest
+	}
+	var ver int
+	if err := s.DB.Raw("select version from agent_profiles where id=? and group_name=? and deleted_at is null", pid, team).Scan(&ver).Error; err != nil || ver == 0 {
+		return fiber.ErrNotFound
+	}
+	return s.serveAgentWithProfile(c, team, c.Params("os"), c.Params("arch"), pid, ver)
+}
+
+func (s *Handler) publicProfileBinary(c fiber.Ctx) error {
+	groupID := strings.TrimSpace(c.Params("groupid"))
+	if unescaped, err := url.PathUnescape(groupID); err == nil {
+		groupID = strings.TrimSpace(unescaped)
+	}
+	pid, err := strconv.ParseInt(c.Params("profileid"), 10, 64)
+	if err != nil || pid <= 0 {
+		return fiber.ErrBadRequest
+	}
+	var canonical string
+	var ver int
+	row := s.DB.Raw("select group_name, version from agent_profiles where id=? and lower(group_name)=lower(?) and deleted_at is null", pid, groupID).Row()
+	if err := row.Scan(&canonical, &ver); err != nil {
+		return fiber.ErrNotFound
+	}
+	goos, goarch := normalizePlatformArch(c.Params("platform"), c.Params("arch"))
+	if goos == "apk" {
+		goos = "android"
+	}
+	if goarch == "" && goos == "android" {
+		goarch = "arm64"
+	}
+	return s.serveAgentWithProfile(c, canonical, goos, goarch, pid, ver)
 }
 
 func (s *Handler) publicGroupBinary(c fiber.Ctx) error {

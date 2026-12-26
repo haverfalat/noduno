@@ -292,3 +292,74 @@ create table if not exists peripheral_claims (
 );
 create unique index if not exists peripheral_claims_unique on peripheral_claims(device_id, peripheral_id);
 create index if not exists peripheral_claims_dev on peripheral_claims(device_id, id);
+
+-- Agent Profiles & Revisions
+create table if not exists agent_profiles (
+ id bigint generated always as identity primary key,
+ group_name text not null references groups(name) on delete cascade,
+ name text not null,
+ description text not null default '',
+ version integer not null default 1,
+ settings jsonb not null default '{}'::jsonb,
+ created_by text not null default '',
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now(),
+ deleted_at timestamptz
+);
+create index if not exists agent_profiles_group on agent_profiles(group_name) where deleted_at is null;
+
+create table if not exists agent_profile_revisions (
+ id bigint generated always as identity primary key,
+ profile_id bigint not null references agent_profiles(id) on delete cascade,
+ version integer not null,
+ settings jsonb not null default '{}'::jsonb,
+ note text not null default '',
+ created_by text not null default '',
+ created_at timestamptz not null default now(),
+ unique(profile_id, version)
+);
+
+alter table devices add column if not exists profile_id bigint references agent_profiles(id) on delete set null;
+alter table devices add column if not exists profile_version integer not null default 0;
+alter table devices add column if not exists install_id text not null default '';
+alter table devices add column if not exists config_overrides jsonb;
+alter table devices add column if not exists applied_config jsonb;
+alter table devices add column if not exists config_sync_status text not null default 'synced';
+alter table devices add column if not exists config_sync_error text not null default '';
+alter table devices add column if not exists config_synced_at timestamptz;
+create index if not exists devices_profile on devices(profile_id) where profile_id is not null;
+
+-- Activity Logging (Applications, Disk Activity, Screenshots)
+create table if not exists app_activity_logs (
+ id bigint generated always as identity primary key,
+ device_id bigint not null references devices(id) on delete cascade,
+ app_name text not null default '',
+ window_title text not null default '',
+ started_at timestamptz not null,
+ duration_s bigint not null default 0,
+ username text not null default '',
+ log_date text not null
+);
+create index if not exists app_activity_device_date on app_activity_logs(device_id, log_date, started_at desc);
+
+create table if not exists disk_activity_logs (
+ id bigint generated always as identity primary key,
+ device_id bigint not null references devices(id) on delete cascade,
+ event_time timestamptz not null,
+ event_type text not null check(event_type in ('created','moved','renamed','deleted')),
+ username text not null default '',
+ path1 text not null default '',
+ path2 text not null default '',
+ log_date text not null
+);
+create index if not exists disk_activity_device_date on disk_activity_logs(device_id, log_date, event_time desc);
+
+create table if not exists screenshot_logs (
+ id bigint generated always as identity primary key,
+ device_id bigint not null references devices(id) on delete cascade,
+ captured_at timestamptz not null,
+ size_bytes bigint not null default 0,
+ log_date text not null,
+ file_path text not null
+);
+create index if not exists screenshot_logs_device_date on screenshot_logs(device_id, log_date, captured_at desc);

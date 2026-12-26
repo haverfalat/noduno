@@ -244,6 +244,7 @@ func (b *Handler) agentConfigView(w state.DeviceContext) fyne.CanvasObject {
 	)
 	load()
 	return container.NewPadded(container.NewVBox(
+		b.deviceProfilePanel(w),
 		ui.PanelCard("Agent Configuration, "+w.Device.Host, "Version "+w.Device.Version, container.NewVBox(
 			form,
 			container.NewHBox(saveBtn, widget.NewButton("Reload", load), restartAgentBtn),

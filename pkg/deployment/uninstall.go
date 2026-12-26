@@ -36,11 +36,12 @@ func (rep *UninstallReport) removeWindowsFile(root string, e os.DirEntry) {
 }
 
 func Uninstall(userMode bool) UninstallReport {
+	return UninstallInstance("", userMode)
+}
+
+func UninstallInstance(instanceID string, userMode bool) UninstallReport {
 	rep := UninstallReport{ServiceStatus: "not_installed"}
-	root := Root()
-	if userMode {
-		root = UserRoot()
-	}
+	root := InstanceRoot(instanceID, userMode)
 
 	var cfg Config
 	cfgPath := filepath.Join(root, "config.json")
@@ -58,7 +59,7 @@ func Uninstall(userMode bool) UninstallReport {
 		}
 	}
 
-	s, err := nativeWithMode(root, userMode)
+	s, err := nativeWithMode(root, instanceID, ServerHostLabel(cfg.Server), userMode)
 	if err != nil {
 		rep.ServiceStatus = "unknown"
 		rep.Failed = append(rep.Failed, "service lookup: "+err.Error())
@@ -102,10 +103,11 @@ func Uninstall(userMode bool) UninstallReport {
 	}
 
 	if runtime.GOOS == "darwin" {
-		plist := "/Library/LaunchDaemons/io.noduno.agent.plist"
+		plistName := serviceName(instanceID) + ".plist"
+		plist := "/Library/LaunchDaemons/" + plistName
 		if userMode {
 			if home, err := os.UserHomeDir(); err == nil {
-				plist = filepath.Join(home, "Library", "LaunchAgents", "io.noduno.agent.plist")
+				plist = filepath.Join(home, "Library", "LaunchAgents", plistName)
 			}
 		}
 		if _, err := os.Stat(plist); err == nil {

@@ -15,9 +15,12 @@ const (
 )
 
 type EmbeddedConfig struct {
-	Server  string `json:"server"`
-	Token   string `json:"token"`
-	Version string `json:"version,omitempty"`
+	Server         string `json:"server"`
+	Token          string `json:"token"`
+	Version        string `json:"version,omitempty"`
+	ProfileID      int64  `json:"profile_id,omitempty"`
+	ProfileVersion int    `json:"profile_version,omitempty"`
+	InstallID      string `json:"install_id,omitempty"`
 }
 
 func WriteEmbeddedConfig(srcPath, dstPath string, cfg EmbeddedConfig) error {

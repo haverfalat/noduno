@@ -80,7 +80,12 @@ func (s *Handler) machine(c fiber.Ctx) error {
 	if !core.ReadJSON(c, &m) || !validMachine(m) {
 		return fiber.ErrBadRequest
 	}
-	return core.Changed(s.DB.Exec("update devices set host=?,os=?,arch=?,cpus=?,username=?,memory=?,version=? where digest=?", m.Host, m.OS, m.Arch, m.CPUs, m.Username, m.Memory, m.Version, core.Bearer(c)), fiber.ErrUnauthorized)
+	return core.Changed(s.DB.Exec(`update devices set host=?,os=?,arch=?,cpus=?,username=?,memory=?,version=?,
+ profile_id=coalesce(nullif(?,0),profile_id),
+ profile_version=case when profile_version=0 and ?>0 then ? else profile_version end,
+ install_id=case when install_id='' and ?<>'' then ? else install_id end
+ where digest=?`, m.Host, m.OS, m.Arch, m.CPUs, m.Username, m.Memory, m.Version,
+		m.ProfileID, m.ProfileVersion, m.ProfileVersion, m.InstallID, m.InstallID, core.Bearer(c)), fiber.ErrUnauthorized)
 }
 
 func (s *Handler) deploy(c fiber.Ctx) error {

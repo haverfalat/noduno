@@ -25,6 +25,9 @@ type Machine struct {
 	Username       string
 	Memory         uint64
 	Version        string
+	ProfileID      int64  `json:"profile_id,omitempty"`
+	ProfileVersion int    `json:"profile_version,omitempty"`
+	InstallID      string `json:"install_id,omitempty"`
 }
 
 type Device struct {
@@ -34,7 +37,9 @@ type Device struct {
 	Group, LastSeen string
 	Online          bool
 	IP              string
-	Manage          bool `gorm:"-" json:"manage,omitempty"`
+	Manage          bool   `gorm:"-" json:"manage,omitempty"`
+	ProfileName     string `gorm:"-" json:"profile_name,omitempty"`
+	ConfigUpToDate  bool   `gorm:"-" json:"config_up_to_date,omitempty"`
 }
 
 type Enrollment struct {

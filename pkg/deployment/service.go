@@ -48,18 +48,32 @@ func UserRoot() string {
 	return Root()
 }
 
-func nativeWithMode(root string, userMode bool) (service.Service, error) {
+func serviceName(instanceID string) string {
+	if instanceID == "" {
+		return "io.noduno.agent"
+	}
+	return "io.noduno.agent." + instanceID
+}
+
+func nativeWithMode(root, instanceID, serverLabel string, userMode bool) (service.Service, error) {
 	args := []string{"-service"}
 	opts := service.KeyValue{
 		"RunAtLoad": true, "KeepAlive": true, "Restart": "always",
 		"OnFailure": "restart", "OnFailureDelayDuration": "5s", "OnFailureResetPeriod": 86400,
 	}
+	if instanceID != "" {
+		args = append(args, "-instance", instanceID)
+	}
 	if userMode {
 		args = append(args, "-user")
 		opts["UserService"] = true
 	}
+	display := "Noduno Agent"
+	if serverLabel != "" {
+		display = "Noduno Agent (" + serverLabel + ")"
+	}
 	return service.New(&program{root: root}, &service.Config{
-		Name: "io.noduno.agent", DisplayName: "Noduno Agent", Description: "School device management agent",
+		Name: serviceName(instanceID), DisplayName: display, Description: "School device management agent",
 		Executable: supervisorExecutable(root, userMode), Arguments: args,
 		WorkingDirectory: root, Option: opts,
 	})
@@ -74,14 +88,16 @@ func Run() error {
 	return RunWithMode(false)
 }
 func RunWithMode(userMode bool) error {
-	root := Root()
-	if userMode {
-		root = UserRoot()
-	}
+	return RunWithInstance("", userMode)
+}
+func RunWithInstance(instanceID string, userMode bool) error {
+	root := InstanceRoot(instanceID, userMode)
 	log.SetOutput(&lumberjack.Logger{Filename: filepath.Join(root, "agent.log"), MaxSize: 2, MaxBackups: 1, MaxAge: 7, Compress: true})
 	log.SetFlags(log.LstdFlags | log.LUTC)
 
-	s, err := nativeWithMode(root, userMode)
+	var cfg Config
+	_ = Read(filepath.Join(root, "config.json"), &cfg)
+	s, err := nativeWithMode(root, instanceID, ServerHostLabel(cfg.Server), userMode)
 	if err != nil {
 		return err
 	}
@@ -91,10 +107,7 @@ func Install(config Config) error {
 	return InstallWithMode(config, false)
 }
 func InstallWithMode(config Config, userMode bool) error {
-	root := Root()
-	if userMode {
-		root = UserRoot()
-	}
+	instanceID, root := ResolveInstance(config.Server, userMode)
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
@@ -137,7 +150,7 @@ func InstallWithMode(config Config, userMode bool) error {
 	if err := Write(filepath.Join(root, "state.json"), State{Active: "initial" + extension()}); err != nil {
 		return err
 	}
-	s, err := nativeWithMode(root, userMode)
+	s, err := nativeWithMode(root, instanceID, ServerHostLabel(config.Server), userMode)
 	if err != nil {
 		return err
 	}

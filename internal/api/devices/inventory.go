@@ -29,10 +29,14 @@ func (s *Handler) inventory(c fiber.Ctx) error {
 		if err := s.groups(c, false).Select("name, true as manage").Order("name").Scan(&inv.Groups).Error; err != nil {
 			return err
 		}
-		if err := s.DB.Table("devices").Select(`report,host,os,arch,cpus as "CPUs",uid,username,memory,version,
- id,team as "Group",lastip as "IP",
- to_char(seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
-			Order("team,host,id").Scan(&inv.Devices).Error; err != nil {
+		if err := s.DB.Table("devices").Select(`devices.report,devices.host,devices.os,devices.arch,devices.cpus as "CPUs",devices.uid,devices.username,devices.memory,devices.version,
+ coalesce(devices.profile_id,0) as profile_id, devices.profile_version, devices.install_id,
+ coalesce(p.name,'') as profile_name,
+ (coalesce(devices.profile_id,0)=0 or (devices.profile_version>=coalesce(p.version,0) and p.deleted_at is null)) as config_up_to_date,
+ devices.id,devices.team as "Group",devices.lastip as "IP",
+ to_char(devices.seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
+			Joins("left join agent_profiles p on p.id=devices.profile_id").
+			Order("devices.team,devices.host,devices.id").Scan(&inv.Devices).Error; err != nil {
 			return err
 		}
 		for i := range inv.Devices {
@@ -40,10 +44,14 @@ func (s *Handler) inventory(c fiber.Ctx) error {
 		}
 	} else {
 		var allDevs []protocol.Device
-		if err := s.DB.Table("devices").Select(`report,host,os,arch,cpus as "CPUs",uid,username,memory,version,
- id,team as "Group",lastip as "IP",
- to_char(seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
-			Order("team,host,id").Scan(&allDevs).Error; err != nil {
+		if err := s.DB.Table("devices").Select(`devices.report,devices.host,devices.os,devices.arch,devices.cpus as "CPUs",devices.uid,devices.username,devices.memory,devices.version,
+ coalesce(devices.profile_id,0) as profile_id, devices.profile_version, devices.install_id,
+ coalesce(p.name,'') as profile_name,
+ (coalesce(devices.profile_id,0)=0 or (devices.profile_version>=coalesce(p.version,0) and p.deleted_at is null)) as config_up_to_date,
+ devices.id,devices.team as "Group",devices.lastip as "IP",
+ to_char(devices.seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
+			Joins("left join agent_profiles p on p.id=devices.profile_id").
+			Order("devices.team,devices.host,devices.id").Scan(&allDevs).Error; err != nil {
 			return err
 		}
 		visibleTeams := map[string]bool{}

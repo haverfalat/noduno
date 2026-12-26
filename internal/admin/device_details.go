@@ -121,6 +121,9 @@ func (b *dashboard) deviceDetails(d protocol.Device) {
 	w.tabs.Append(addLazy("Diagnostics", theme.SearchIcon(), func() fyne.CanvasObject { return b.diagnosticsView(w) }))
 
 	w.tabs.Section("Logs & Config")
+	w.tabs.Append(addLazy("Applications", theme.ComputerIcon(), func() fyne.CanvasObject { return b.appsActivityView(w) }))
+	w.tabs.Append(addLazy("Disk Activity", theme.FolderIcon(), func() fyne.CanvasObject { return b.diskActivityView(w) }))
+	w.tabs.Append(addLazy("Screenshots", theme.MediaPhotoIcon(), func() fyne.CanvasObject { return b.screenshotsActivityView(w) }))
 	w.tabs.Append(addLazy("Metrics", theme.InfoIcon(), func() fyne.CanvasObject { return b.monitoringView(w) }))
 	w.tabs.Append(addLazy("Location", theme.SearchIcon(), func() fyne.CanvasObject { return b.locationView(w) }))
 	w.tabs.Append(addLazy("Audit Log", theme.HistoryIcon(), func() fyne.CanvasObject { return b.auditPage(w.Window, d.ID) }))

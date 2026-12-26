@@ -13,6 +13,8 @@ func (s *Handler) AdminUpdateManifest(c fiber.Ctx) error { return s.adminUpdateM
 func (s *Handler) AdminReleaseBinary(c fiber.Ctx) error  { return s.adminReleaseBinary(c) }
 func (s *Handler) PublicGroupBinary(c fiber.Ctx) error   { return s.publicGroupBinary(c) }
 func (s *Handler) GroupBinary(c fiber.Ctx) error         { return s.groupBinary(c) }
+func (s *Handler) ProfileBinary(c fiber.Ctx) error       { return s.profileBinary(c) }
+func (s *Handler) PublicProfileBinary(c fiber.Ctx) error { return s.publicProfileBinary(c) }
 func (s *Handler) ListReleases(c fiber.Ctx) error        { return s.listReleases(c) }
 func (s *Handler) PublishRelease(c fiber.Ctx) error      { return s.publishRelease(c) }
 func (s *Handler) TriggerGitHubSync(c fiber.Ctx) error   { return s.triggerGitHubSync(c) }

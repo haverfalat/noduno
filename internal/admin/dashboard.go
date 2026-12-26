@@ -144,6 +144,7 @@ func openDashboard(w fyne.Window, c client.Client, admin bool) {
 	b.tabs = container.NewAppTabs(
 		container.NewTabItemWithIcon("Devices", theme.ComputerIcon(), b.devicePage()),
 		container.NewTabItemWithIcon("Groups", theme.FolderIcon(), b.groupPage()),
+		addDashLazy("Profiles", theme.SettingsIcon(), b.profilesPage),
 		container.NewTabItemWithIcon("Bulk Jobs", theme.ListIcon(), b.bulkJobsPage()),
 		addDashLazy("Schedules", theme.HistoryIcon(), b.schedulerPage),
 		addDashLazy("Exports", theme.DownloadIcon(), b.exportPage),

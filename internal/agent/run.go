@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/term"
 
+	"noduno/internal/agent/activity"
 	"noduno/internal/agent/lock"
 	"noduno/pkg/buildinfo"
 	"noduno/pkg/client"
@@ -28,7 +29,9 @@ type BuildConfig struct {
 	Version string
 }
 
-var cfgServer, cfgToken, cfgVersion string
+var cfgServer, cfgToken, cfgVersion, cfgInstallID string
+var cfgProfileID int64
+var cfgProfileVersion int
 var healthPath string
 var presenceHealthy atomic.Bool
 
@@ -53,6 +56,7 @@ func Run(cfg BuildConfig) {
 	userMode := flag.Bool("user", false, "use user-session LaunchAgent/service (recommended on macOS for Camera/Mic/Screen)")
 	setupPerms := flag.Bool("setup-permissions", false, "request OS permissions (macOS Camera, Microphone, Screen, Accessibility)")
 	serviceMode := flag.Bool("service", false, "run the installed supervisor")
+	instanceID := flag.String("instance", "", "server instance identifier for side-by-side agent services")
 	worker := flag.Bool("worker", false, "run the installed worker")
 	configPath := flag.String("config", "", "installed configuration")
 	health := flag.String("health", "", "supervisor health marker")
@@ -80,6 +84,15 @@ func Run(cfg BuildConfig) {
 			}
 			if cfgVersion == "" {
 				cfgVersion = emb.Version
+			}
+			if cfgProfileID == 0 {
+				cfgProfileID = emb.ProfileID
+			}
+			if cfgProfileVersion == 0 {
+				cfgProfileVersion = emb.ProfileVersion
+			}
+			if cfgInstallID == "" {
+				cfgInstallID = emb.InstallID
 			}
 		}
 	}
@@ -117,13 +130,17 @@ func Run(cfg BuildConfig) {
 				return
 			}
 		}
-		rep := deployment.Uninstall(*userMode)
+		inst := *instanceID
+		if inst == "" && cfgServer != "" {
+			inst, _ = deployment.ResolveInstance(cfgServer, *userMode)
+		}
+		rep := deployment.UninstallInstance(inst, *userMode)
 		out, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Println(string(out))
 		return
 	}
 	if *serviceMode {
-		if err := deployment.RunWithMode(*userMode); err != nil {
+		if err := deployment.RunWithInstance(*instanceID, *userMode); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -148,19 +165,23 @@ func Run(cfg BuildConfig) {
 		if cfgServer == "" || cfgToken == "" {
 			log.Fatal("Use a group-specific installer")
 		}
-		root := deployment.Root()
-		if *userMode {
-			root = deployment.UserRoot()
-		}
+		inst, root := deployment.ResolveInstance(cfgServer, *userMode)
 		if _, err := os.Stat(filepath.Join(root, "config.json")); err == nil {
 			if *repair || cfgToken != "" {
-				log.Print("Existing installation detected; upgrading/repairing in place…")
-				_ = deployment.Uninstall(*userMode)
+				log.Print("Existing installation for this server detected; upgrading/repairing in place…")
+				_ = deployment.UninstallInstance(inst, *userMode)
 			} else {
 				log.Fatal("Agent already installed (pass -repair to upgrade/repair)")
 			}
 		}
-		if err := deployment.InstallWithMode(deployment.Config{Server: cfgServer, Bootstrap: cfgToken, UID: protocol.NewID()}, *userMode); err != nil {
+		if err := deployment.InstallWithMode(deployment.Config{
+			Server:         cfgServer,
+			Bootstrap:      cfgToken,
+			UID:            protocol.NewID(),
+			ProfileID:      cfgProfileID,
+			ProfileVersion: cfgProfileVersion,
+			InstallID:      cfgInstallID,
+		}, *userMode); err != nil {
 			log.Fatal(err)
 		}
 		log.Print("Noduno installed and started")
@@ -172,6 +193,9 @@ func Run(cfg BuildConfig) {
 		var config deployment.Config
 		if err := deployment.Read(*configPath, &config); err != nil {
 			log.Fatal(err)
+		}
+		if config.Server != "" {
+			cfgServer = config.Server
 		}
 		healthPath = *health
 		go func() {
@@ -190,6 +214,9 @@ func Run(cfg BuildConfig) {
 		}
 		info.UID = config.UID
 		info.Version = cfgVersion
+		info.ProfileID = config.ProfileID
+		info.ProfileVersion = config.ProfileVersion
+		info.InstallID = config.InstallID
 		for {
 			err := c.Do("POST", "/agent/machine", info, nil)
 			if err == nil {
@@ -204,6 +231,7 @@ func Run(cfg BuildConfig) {
 		startSessionManager()
 		startPresence(c)
 		startActivityMonitor(c)
+		activity.Start(c, config.ProfileID, config.ProfileVersion)
 		report := inventory()
 		report.Audio = audioState(true)
 		reportLoop(c, report, false)

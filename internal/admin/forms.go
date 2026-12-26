@@ -52,11 +52,31 @@ func (b *dashboard) save(path string, in any) {
 
 func (b *dashboard) group() {
 	name := widget.NewEntry()
-	dialog.ShowForm("New group", "Create", "Cancel", []*widget.FormItem{widget.NewFormItem("Name", name)}, func(ok bool) {
-		if ok {
-			b.save("/groups", name.Text)
+	name.SetPlaceHolder("e.g. Lab, Office, Engineering")
+	dlg := dialog.NewForm("New group", "Create", "Cancel", []*widget.FormItem{widget.NewFormItem("Name", name)}, func(ok bool) {
+		if !ok {
+			return
 		}
+		groupName := strings.TrimSpace(name.Text)
+		if groupName == "" {
+			return
+		}
+		b.request("POST", "/groups", groupName, nil, func() {
+			b.refresh()
+			dialog.ShowConfirm(
+				"Group Created: "+groupName,
+				"Next step: create an Agent Profile for \""+groupName+"\" to configure activity logging (Applications, Disk Activity, Screenshots) and download preconfigured installers.\n\nCreate an Agent Profile now?",
+				func(createNow bool) {
+					if createNow {
+						b.openProfileEditorForGroup(groupName)
+					}
+				},
+				b,
+			)
+		})
 	}, b)
+	fitDialog(dlg, b.Window, 440, 200)
+	dlg.Show()
 }
 
 func (b *dashboard) user() {

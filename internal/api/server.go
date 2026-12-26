@@ -19,6 +19,7 @@ import (
 	"noduno/internal/api/export"
 	"noduno/internal/api/iam"
 	"noduno/internal/api/network"
+	"noduno/internal/api/profiles"
 	"noduno/internal/api/realtime"
 	"noduno/internal/api/releases"
 	"noduno/internal/api/scheduler"
@@ -64,6 +65,7 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	expH := &export.Handler{Env: env}
 	iamH := &iam.Handler{Env: env}
 	netH := &network.Handler{Env: env}
+	profH := &profiles.Handler{Env: env}
 	relH := &releases.Handler{Env: env}
 	schedH := &scheduler.Handler{Env: env}
 
@@ -86,10 +88,12 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	app.Get("/admin/update/:os/:arch", relH.AdminUpdateManifest)
 	app.Get("/admin/release/:os/:arch", relH.AdminReleaseBinary)
 	app.Get("/admin/installer/:os/:arch", relH.AdminReleaseBinary)
+	app.Get("/:groupid/p/:profileid/:platform<regex(^(darwin|mac|macos|linux|windows|win|android|apk)$)>/:arch<regex(^(amd64|arm64|x64|x86_64|aarch64)$)>", relH.PublicProfileBinary)
 	app.Get("/:groupid/:platform<regex(^(darwin|mac|macos|linux|windows|win|android|apk)$)>/:arch<regex(^(amd64|arm64|x64|x86_64|aarch64)$)>", relH.PublicGroupBinary)
 	app.Get("/:groupid/:platform<regex(^(android|apk)$)>", relH.PublicGroupBinary)
 	app.Post("/report", devH.Report)
 	auditH.RegisterAgentRoutes(app)
+	profH.RegisterAgentRoutes(app)
 	app.Get("/audio/changes", s.audioChanges)
 
 	if webDir != "" {
@@ -107,6 +111,7 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	app.Post("/devices/:id/sessions", sessH.Create)
 	app.Get("/sessions/:session", sessH.AdminSocket)
 	app.Get("/groups/:name/agent/:os/:arch", relH.GroupBinary)
+	app.Get("/groups/:name/profiles/:profileId/agent/:os/:arch", relH.ProfileBinary)
 	app.Delete("/devices/:id", env.NotifyAfter(devH.Remove))
 	app.Get("/actions", s.listActions)
 	app.Get("/capabilities", s.listCapabilities)
@@ -116,6 +121,7 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	app.Post("/presets", devH.SavePreset)
 	app.Delete("/presets/:id", devH.DeletePreset)
 	iamH.RegisterRoutes(app)
+	profH.RegisterAdminRoutes(app)
 	schedH.RegisterRoutes(app)
 	app.Post("/export", expH.RunExport)
 	app.Post("/devices/:id/audio", devH.AudioSetting)

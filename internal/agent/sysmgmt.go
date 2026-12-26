@@ -10,6 +10,7 @@ import (
 
 	"noduno/internal/agent/ipc"
 	"noduno/pkg/client"
+	"noduno/pkg/deployment"
 	"noduno/pkg/protocol"
 )
 
@@ -293,8 +294,14 @@ func nativeSysMgmt(conn *client.Stream) {
 				time.Sleep(350 * time.Millisecond)
 				if exe, err := os.Executable(); err == nil && exe != "" {
 					args := []string{"-uninstall"}
-					if os.Getenv("NODUNO_USER_AGENT") == "1" {
+					userMode := os.Getenv("NODUNO_USER_AGENT") == "1"
+					if userMode {
 						args = append(args, "-user")
+					}
+					if cfgServer != "" {
+						if inst, _ := deployment.ResolveInstance(cfgServer, userMode); inst != "" {
+							args = append(args, "-instance", inst)
+						}
 					}
 					_ = exec.Command(exe, args...).Start()
 				}

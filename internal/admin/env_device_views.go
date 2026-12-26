@@ -79,3 +79,22 @@ func (b *dashboard) locationView(w *computerWindow) fyne.CanvasObject {
 func (b *dashboard) installer(group string) {
 	(&sysmgmt.Handler{Env: b.env()}).Installer(group)
 }
+func (b *dashboard) profilesPage() fyne.CanvasObject {
+	return (&sysmgmt.Handler{Env: b.env()}).ProfilesPage()
+}
+func (b *dashboard) openProfileEditorForGroup(group string) {
+	(&sysmgmt.Handler{Env: b.env()}).OpenProfileEditorForGroup(group, func() {
+		if b.tabs != nil {
+			b.tabs.SelectIndex(2)
+		}
+	})
+}
+func (b *dashboard) appsActivityView(w *computerWindow) fyne.CanvasObject {
+	return (&sysmgmt.Handler{Env: b.env()}).AppsActivityView(w.ctx())
+}
+func (b *dashboard) diskActivityView(w *computerWindow) fyne.CanvasObject {
+	return (&sysmgmt.Handler{Env: b.env()}).DiskActivityView(w.ctx())
+}
+func (b *dashboard) screenshotsActivityView(w *computerWindow) fyne.CanvasObject {
+	return (&sysmgmt.Handler{Env: b.env()}).ScreenshotsActivityView(w.ctx())
+}

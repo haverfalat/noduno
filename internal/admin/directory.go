@@ -13,7 +13,7 @@ import (
 )
 
 func (b *dashboard) groupPage() fyne.CanvasObject {
-	b.groups = newGrid([]string{"Group", "Your access", "Online / total", "", "", ""}, []float32{270, 160, 160, 120, 120, 125}, "No groups available")
+	b.groups = newGrid([]string{"Group", "Your access", "Online / total", "", "", "", ""}, []float32{220, 130, 120, 110, 110, 115, 115}, "No groups available")
 	bar := container.NewHBox(
 		widget.NewButtonWithIcon("Device Restrictions…", theme.WarningIcon(), func() {
 			b.openBatchLockDialog(b.Window, nil)
@@ -46,9 +46,10 @@ func (b *dashboard) updateGroups() {
 		names = append(names, g.Name)
 		n := counts[g.Name]
 		role := "Viewer"
-		var enroll, installer cell
+		var enroll, installer, profs cell
 		if g.Manage {
 			role = "Operator"
+			profs = action("Profiles", func() { b.tabs.SelectIndex(2) })
 			installer = action("Installer", func() { b.installer(g.Name) })
 			enroll = action("Enroll device", func() { b.invite(g.Name) })
 		}
@@ -60,7 +61,7 @@ func (b *dashboard) updateGroups() {
 			b.filter.SetSelected(g.Name)
 			b.tabs.SelectIndex(0)
 		})
-		rows = append(rows, []cell{value(g.Name), value(role), value(fmt.Sprintf("%d / %d", n.online, n.total)), view, enroll, installer})
+		rows = append(rows, []cell{value(g.Name), value(role), value(fmt.Sprintf("%d / %d", n.online, n.total)), view, profs, enroll, installer})
 	}
 	b.groups.Set(rows)
 	b.filter.SetOptions(names)
