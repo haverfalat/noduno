@@ -20,7 +20,7 @@ Noduno lets you view, control, monitor, and lock down computers and servers from
 Run one server binary with PostgreSQL, install the lightweight agent on your machines, and connect from the desktop app, any browser, or your phone.
 
 <p align="center">
-  <img src="docs/screenshots/01-devices.png" alt="Noduno Devices List and Live Thumbnail Grid" width="100%">
+  <img src="docs/screenshots/01-devices-split.png" alt="Noduno Devices List and Live Thumbnail Grid" width="100%">
   <br>
   <em>Manage all your computers in a detailed list or a live thumbnail grid, with quick actions and bulk controls.</em>
 </p>
