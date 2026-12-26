@@ -1,4 +1,5 @@
 mod embedded_cfg;
+mod rdp;
 mod screen_cap;
 mod shortcut;
 mod tunnel;
@@ -127,6 +128,7 @@ pub fn run() {
             tunnel::start_cidr_proxy,
             tunnel::stop_tunnel,
             tunnel::list_tunnels,
+            rdp::launch_rdp,
             updater::app_platform_info,
             updater::apply_admin_update
         ])
