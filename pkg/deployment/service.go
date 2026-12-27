@@ -111,7 +111,8 @@ func InstallWithMode(config Config, userMode bool) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	lock := flock.New(filepath.Join(root, "install.lock"))
+	lockPath := filepath.Join(root, "install.lock")
+	lock := flock.New(lockPath)
 	locked, err := lock.TryLock()
 	if err != nil {
 		return err
@@ -119,7 +120,10 @@ func InstallWithMode(config Config, userMode bool) error {
 	if !locked {
 		return fmt.Errorf("installation already running")
 	}
-	defer lock.Unlock()
+	defer func() {
+		_ = lock.Unlock()
+		_ = os.Remove(lockPath)
+	}()
 	if _, err := os.Stat(filepath.Join(root, "config.json")); err == nil {
 		return fmt.Errorf("already installed; use the update mechanism")
 	}

@@ -20,6 +20,12 @@ func cleanupStaleTempFiles() {
 			strings.HasPrefix(name, "noduno-mac-media-") ||
 			strings.HasPrefix(name, "noduno-install-") ||
 			strings.HasPrefix(name, "noduno-media-") ||
+			strings.HasPrefix(name, "noduno-spectacle-") ||
+			strings.HasPrefix(name, "noduno-gnome-") ||
+			strings.HasPrefix(name, "noduno-x11-") ||
+			strings.HasPrefix(name, "noduno-prof-") ||
+			strings.HasPrefix(name, "noduno-admin-inst-") ||
+			strings.HasPrefix(name, "noduno-rdp-") ||
 			(strings.HasPrefix(name, "noduno-") && strings.HasSuffix(name, ".zip"))
 		if !match {
 			continue
