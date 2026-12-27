@@ -211,6 +211,8 @@ func SessionPermission(kind string) string {
 	switch kind {
 	case "screen":
 		return PermRemoteScreen
+	case "rdp":
+		return PermRemoteRDP
 	case "camera":
 		return PermRemoteCamera
 	case "audio":

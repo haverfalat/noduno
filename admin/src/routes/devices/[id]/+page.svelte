@@ -11,8 +11,6 @@
 	import DeviceSidebar from '$components/devices/DeviceSidebar.svelte';
 	import DeviceOverview from '$components/devices/DeviceOverview.svelte';
 	import RemoteDesktopView from '$components/remote/RemoteDesktopView.svelte';
-	import RdpView from '$components/remote/RdpView.svelte';
-	import VncView from '$components/remote/VncView.svelte';
 	import CameraView from '$components/remote/CameraView.svelte';
 	import SurveillanceView from '$components/remote/SurveillanceView.svelte';
 	import TerminalView from '$components/remote/TerminalView.svelte';
@@ -39,11 +37,17 @@
 	const device = $derived(inventory.devices.find((d) => d.ID === deviceId) ?? null);
 	const isStandaloneWindow = $derived(typeof window !== 'undefined' && (window.opener !== null || isTauriDesktop()));
 	let activeTab = $state('overview');
+	let desktopProtocol = $state<'native' | 'rdp' | 'vnc'>('native');
 	let filesInitialPath = $state('');
 
 	$effect(() => {
 		const q = $page.url.searchParams.get('tab');
-		activeTab = q === 'tools' ? 'overview' : q || 'overview';
+		if (q === 'rdp' || q === 'vnc') {
+			desktopProtocol = q;
+			activeTab = 'desktop';
+		} else {
+			activeTab = q === 'tools' ? 'overview' : q || 'overview';
+		}
 	});
 
 </script>
@@ -80,11 +84,7 @@
 			{:else if activeTab === 'overview'}
 				<DeviceOverview {device} onTab={(t) => (activeTab = t)} />
 			{:else if activeTab === 'desktop'}
-				<RemoteDesktopView {deviceId} deviceHost={device.Host} />
-			{:else if activeTab === 'rdp'}
-				<RdpView {deviceId} defaultUsername={device.Username} />
-			{:else if activeTab === 'vnc'}
-				<VncView {deviceId} />
+				<RemoteDesktopView {deviceId} deviceHost={device.Host} defaultUsername={device.Username} initialProtocol={desktopProtocol} />
 			{:else if activeTab === 'surveillance'}
 				<SurveillanceView {device} />
 			{:else if activeTab === 'camera'}

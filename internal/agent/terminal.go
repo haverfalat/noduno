@@ -15,6 +15,7 @@ import (
 
 	pty "github.com/aymanbagabas/go-pty"
 	"github.com/shirou/gopsutil/v4/process"
+	"noduno/internal/agent/rdp"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -47,6 +48,8 @@ func sessionLoop(c client.Client) {
 					nativeTerminal(stream)
 				case "screen":
 					nativeScreen(stream)
+				case "rdp":
+					rdp.Serve(stream)
 				case "camera":
 					nativeCamera(stream)
 				case "audio":

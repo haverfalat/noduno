@@ -32,6 +32,7 @@
 	}
 
 	interface Props {
+		protocol?: 'native' | 'rdp' | 'vnc';
 		connected: boolean;
 		connecting: boolean;
 		compact: boolean;
@@ -51,6 +52,7 @@
 		sysAudioOn: boolean;
 		recording: boolean;
 		hasFrame: boolean;
+		onProtocolChange?: (p: 'native' | 'rdp' | 'vnc') => void;
 		onConnect: () => void;
 		onDisconnect: () => void;
 		onPreset: (name: string) => void;
@@ -65,6 +67,7 @@
 	}
 
 	let {
+		protocol = 'native',
 		connected,
 		connecting,
 		compact,
@@ -84,6 +87,7 @@
 		sysAudioOn,
 		recording,
 		hasFrame,
+		onProtocolChange,
 		onConnect,
 		onDisconnect,
 		onPreset,
@@ -103,7 +107,7 @@
 <div class="shrink-0 border-b border-border px-2.5 py-2 flex flex-wrap items-center gap-1.5">
 	{#if !connected}
 		<Button size="sm" variant="default" onclick={onConnect} disabled={connecting}>
-			<Play class="h-3.5 w-3.5" /> {connecting ? 'Connecting...' : 'Reconnect'}
+			<Play class="h-3.5 w-3.5" /> {connecting ? 'Connecting...' : protocol === 'native' ? 'Reconnect' : 'Connect'}
 		</Button>
 	{:else}
 		<Button size="sm" variant="destructive" onclick={onDisconnect}>
@@ -111,44 +115,63 @@
 		</Button>
 	{/if}
 
-	<Select value={preset} onchange={(e) => onPreset((e.target as HTMLSelectElement).value)} class="w-auto min-w-28">
-		{#each SCREEN_PRESETS as p}<option value={p.name}>{p.name}</option>{/each}
-	</Select>
-
-	<Select bind:value={selectedDisplay} disabled={layout !== 'single' || displays.length === 0} onchange={onConfig} class="w-auto min-w-36">
-		{#if displays.length === 0}
-			<option value={0}>Primary Display</option>
-		{:else}
-			{#each displays as d, idx (d.id)}<option value={d.id}>{formatDisplayLabel(idx, d)}</option>{/each}
-		{/if}
-	</Select>
-
-	<Button size="sm" variant="ghost" title="Refresh displays" onclick={onRefreshDisplays} disabled={!connected}>
-		<RefreshCw class="h-3.5 w-3.5" />
-	</Button>
-
-	{#if displays.length > 1}
-		<Select bind:value={layout} onchange={onConfig} class="w-auto">
-			{#each LAYOUT_OPTIONS as opt}<option value={opt.value}>{opt.label}</option>{/each}
+	{#if !compact && onProtocolChange}
+		<Select
+			value={protocol}
+			onchange={(e) => onProtocolChange((e.target as HTMLSelectElement).value as 'native' | 'rdp' | 'vnc')}
+			aria-label="Remote protocol"
+			class="w-auto min-w-20"
+		>
+			<option value="native">Native</option>
+			<option value="rdp">RDP</option>
+			<option value="vnc">VNC</option>
 		</Select>
 	{/if}
 
-	{#if !compact}
-		<Select bind:value={fps} onchange={onConfig} class="w-auto">
-			{#each FPS_OPTIONS as f}<option value={f}>{f} FPS</option>{/each}
+	{#if protocol === 'native'}
+		<Select value={preset} onchange={(e) => onPreset((e.target as HTMLSelectElement).value)} class="w-auto min-w-28">
+			{#each SCREEN_PRESETS as p}<option value={p.name}>{p.name}</option>{/each}
 		</Select>
+
+		<Select bind:value={selectedDisplay} disabled={layout !== 'single' || displays.length === 0} onchange={onConfig} class="w-auto min-w-36">
+			{#if displays.length === 0}
+				<option value={0}>Primary Display</option>
+			{:else}
+				{#each displays as d, idx (d.id)}<option value={d.id}>{formatDisplayLabel(idx, d)}</option>{/each}
+			{/if}
+		</Select>
+
+		<Button size="sm" variant="ghost" title="Refresh displays" onclick={onRefreshDisplays} disabled={!connected}>
+			<RefreshCw class="h-3.5 w-3.5" />
+		</Button>
+
+		{#if displays.length > 1}
+			<Select bind:value={layout} onchange={onConfig} class="w-auto">
+				{#each LAYOUT_OPTIONS as opt}<option value={opt.value}>{opt.label}</option>{/each}
+			</Select>
+		{/if}
+
+		{#if !compact}
+			<Select bind:value={fps} onchange={onConfig} class="w-auto">
+				{#each FPS_OPTIONS as f}<option value={f}>{f} FPS</option>{/each}
+			</Select>
+			<Select bind:value={quality} onchange={onConfig} class="w-auto">
+				{#each QUALITY_OPTIONS as q}<option value={q}>{q}%</option>{/each}
+			</Select>
+			<Select bind:value={scale} onchange={onConfig} class="w-auto">
+				{#each SCALE_OPTIONS as sc}<option value={sc.value}>{sc.label}</option>{/each}
+			</Select>
+			<Select bind:value={compression} onchange={onConfig} class="w-auto">
+				<option value="jpeg">JPEG</option>
+				<option value="png">PNG</option>
+				{#if h264Supported}
+					<option value="h264">H.264 (HW)</option>
+				{/if}
+			</Select>
+		{/if}
+	{:else if protocol === 'rdp' && !compact}
 		<Select bind:value={quality} onchange={onConfig} class="w-auto">
 			{#each QUALITY_OPTIONS as q}<option value={q}>{q}%</option>{/each}
-		</Select>
-		<Select bind:value={scale} onchange={onConfig} class="w-auto">
-			{#each SCALE_OPTIONS as sc}<option value={sc.value}>{sc.label}</option>{/each}
-		</Select>
-		<Select bind:value={compression} onchange={onConfig} class="w-auto">
-			<option value="jpeg">JPEG</option>
-			<option value="png">PNG</option>
-			{#if h264Supported}
-				<option value="h264">H.264 (HW)</option>
-			{/if}
 		</Select>
 	{/if}
 
@@ -158,15 +181,17 @@
 	<label class="inline-flex items-center gap-1.5 px-2 h-7 text-xs text-foreground cursor-pointer select-none">
 		<input type="checkbox" bind:checked={controlOn} class="accent-primary" /> Control
 	</label>
-	<label class="inline-flex items-center gap-1.5 px-2 h-7 text-xs text-foreground cursor-pointer select-none">
-		<input type="checkbox" bind:checked={syncClipboard} onchange={onConfig} class="accent-primary" /> Clipboard
-	</label>
+	{#if protocol !== 'vnc'}
+		<label class="inline-flex items-center gap-1.5 px-2 h-7 text-xs text-foreground cursor-pointer select-none">
+			<input type="checkbox" bind:checked={syncClipboard} onchange={onConfig} class="accent-primary" /> Clipboard
+		</label>
 
-	<Button size="sm" variant="secondary" onclick={onPasteClipboard} disabled={!connected} title="Paste local clipboard to remote">
-		<ClipboardPaste class="h-3.5 w-3.5" /> Paste
-	</Button>
+		<Button size="sm" variant="secondary" onclick={onPasteClipboard} disabled={!connected} title="Paste local clipboard to remote">
+			<ClipboardPaste class="h-3.5 w-3.5" /> Paste
+		</Button>
+	{/if}
 
-	{#if showSysAudio}
+	{#if protocol === 'native' && showSysAudio}
 		<Button size="sm" variant={sysAudioOn ? 'default' : 'secondary'} onclick={onToggleSysAudio} disabled={!connected}>
 			{#if sysAudioOn}<Volume2 class="h-3.5 w-3.5" /> Audio On{:else}<VolumeX class="h-3.5 w-3.5" /> Audio{/if}
 		</Button>
@@ -178,7 +203,7 @@
 		</Button>
 		{#if keysMenuOpen}
 			<div class="absolute right-0 mt-1 w-48 rounded border border-border bg-surface shadow-lg z-30 py-1">
-				{#each SHORTCUT_KEYS as item}
+				{#each protocol === 'vnc' ? SHORTCUT_KEYS.filter((k) => k.label === 'Ctrl+Alt+Del') : SHORTCUT_KEYS as item}
 					<button
 						type="button"
 						onclick={() => { keysMenuOpen = false; onShortcut(item); }}

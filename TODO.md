@@ -6,7 +6,7 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 
 - [x] **Hardware video codecs (H.264 / H.265 / AV1 / WebRTC):** Move beyond JPEG/PNG tile streaming for much lower bandwidth and smoother 60 FPS video/WAN remote desktop.
 - [x] **RDP login support:** Allow connecting to remote Windows machines via RDP (including credential/login prompt) through an agent relay or browser client.
-- [ ] **Web RDP support:** Run RDP sessions directly in the browser (`/web/`), matching the desktop in-app IronRDP client (e.g. via IronRDP WASM or a server-side WebSocket gateway).
+- [x] **Web RDP support:** Run RDP sessions directly in the browser (`/web/`), matching the desktop in-app IronRDP client (e.g. via IronRDP WASM or a server-side WebSocket gateway).
 - [x] **VNC support:** Support relaying/viewing VNC sessions (agentless devices and Linux/macOS targets).
 
 ## Power & Discovery

@@ -72,7 +72,7 @@ func Valid(id string) bool {
 
 func ValidSessionKind(kind string) bool {
 	switch kind {
-	case "terminal", "files", "screen", "camera", "audio", "sysmgmt", protocol.PortForwardSession, protocol.VPNRoutesSession:
+	case "terminal", "files", "screen", "rdp", "camera", "audio", "sysmgmt", protocol.PortForwardSession, protocol.VPNRoutesSession:
 		return true
 	default:
 		return false

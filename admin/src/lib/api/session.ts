@@ -2,6 +2,7 @@ import { ApiError, apiUrl, authToken } from './client';
 
 export type SessionKind =
 	| 'screen'
+	| 'rdp'
 	| 'terminal'
 	| 'files'
 	| 'camera'

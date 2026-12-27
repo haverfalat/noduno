@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PreviewControls from './PreviewControls.svelte';
-	import { openSession, type RemoteSession } from '$api/session';
+	import { openSession, openRawPortForwardSocket, type RemoteSession } from '$api/session';
 	import { promptDialog } from '$stores/dialog.svelte';
 	import {
 		parseMediaFrame,
@@ -16,7 +16,11 @@
 	import { untrack } from 'svelte';
 	import Touchpad from './Touchpad.svelte';
 	import ScreenToolbar from './ScreenToolbar.svelte';
+	import Button from '$components/ui/Button.svelte';
+	import Input from '$components/ui/Input.svelte';
 	import { SCREEN_PRESETS, mapBrowserKey } from './screenPresets';
+
+	type ProtocolMode = 'native' | 'rdp' | 'vnc';
 
 	interface DisplayInfo {
 		id: number;
@@ -29,16 +33,30 @@
 	interface Props {
 		deviceId: number;
 		deviceHost?: string;
+		defaultUsername?: string;
+		initialProtocol?: ProtocolMode;
 		compact?: boolean;
 		showSysAudio?: boolean;
 		onSave?: (msg: string) => void;
 	}
 
-	let { deviceId, deviceHost = '', compact = false, showSysAudio = true, onSave }: Props = $props();
+	let {
+		deviceId,
+		deviceHost = '',
+		defaultUsername = '',
+		initialProtocol = 'native',
+		compact = false,
+		showSysAudio = true,
+		onSave
+	}: Props = $props();
 
+	let protocol = $state<ProtocolMode>(untrack(() => initialProtocol));
 	let session: RemoteSession | null = null;
 	let audioSession: RemoteSession | null = null;
 	let audioPlayer: PcmPlayer | null = null;
+	let vncClient: import('@novnc/novnc').default | null = null;
+	let vncWs: WebSocket | null = null;
+
 	let zoom = $state(1);
 	let savedNotice = $state('');
 	let recorder: { stop: () => void } | null = null;
@@ -51,6 +69,7 @@
 	let connected = $state(false);
 	let connecting = $state(false);
 	let status = $state('Connecting to display...');
+	let authError = $state('');
 	let displays = $state<DisplayInfo[]>([]);
 	let selectedDisplay = $state(0);
 	let layout = $state('single');
@@ -69,10 +88,43 @@
 	let lastFpsAt = 0;
 	let liveFps = $state(0);
 
+	let rdpUsername = $state('');
+	let rdpPassword = $state('');
+	let vncPassword = $state('');
+
+	// Minimal credentials for RDP / VNC (no IP/port/domain/external clutter).
+	let rdpUsername = $state('');
+	let rdpPassword = $state('');
+	let vncPassword = $state('');
+
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
+	let vncHostEl = $state<HTMLDivElement | null>(null);
 	let containerEl = $state<HTMLDivElement | null>(null);
 
+	$effect(() => {
+		if (!rdpUsername && defaultUsername) rdpUsername = defaultUsername;
+	});
+
+	$effect(() => {
+		if (vncClient) {
+			vncClient.viewOnly = !controlOn;
+			vncClient.scaleViewport = !actualSize;
+		}
+	});
+
+	function activeCanvas(): HTMLCanvasElement | null {
+		if (protocol === 'vnc') {
+			return vncHostEl?.querySelector('canvas') ?? null;
+		}
+		return canvasEl;
+	}
+
 	function sendConfig() {
+		if (protocol === 'rdp') {
+			session?.send({ kind: 'config', quality: Number(quality) });
+			return;
+		}
+		if (protocol !== 'native') return;
 		session?.send({
 			kind: 'config',
 			media_v2: true,
@@ -91,7 +143,10 @@
 		preset = name;
 		const p = SCREEN_PRESETS.find((x) => x.name === name);
 		if (!p) return;
-		fps = p.fps; quality = p.quality; scale = p.scale; compression = p.compression;
+		fps = p.fps;
+		quality = p.quality;
+		scale = p.scale;
+		compression = p.compression;
 		sendConfig();
 	}
 
@@ -101,10 +156,15 @@
 	}
 
 	export function snapshot(): boolean {
-		if (!canvasEl || !hasFrame) { notify('No screen frame available yet'); return false; }
-		canvasEl.toBlob((blob) => {
+		const target = activeCanvas();
+		if (!target || !hasFrame) {
+			notify('No screen frame available yet');
+			return false;
+		}
+		target.toBlob((blob) => {
 			if (!blob) return;
-			const name = `screen-${deviceHost || deviceId}-${Date.now()}.png`;
+			const prefix = protocol === 'native' ? 'screen' : protocol;
+			const name = `${prefix}-${deviceHost || deviceId}-${Date.now()}.png`;
 			void autoSaveRecording(blob, name, deviceHost || String(deviceId)).then((msg) => {
 				savedNotice = msg;
 				notify(msg);
@@ -116,8 +176,13 @@
 	export function setRecording(on: boolean) {
 		if (on === recording) return;
 		if (on) {
-			if (!canvasEl || !hasFrame) { notify('Wait for video frame before recording'); return; }
-			recorder = createCanvasRecorder(canvasEl, fps, `screen-${deviceHost || deviceId}`, (file, error) => {
+			const target = activeCanvas();
+			if (!target || !hasFrame) {
+				notify('Wait for video frame before recording');
+				return;
+			}
+			const prefix = protocol === 'native' ? 'screen' : protocol;
+			recorder = createCanvasRecorder(target, protocol === 'native' ? fps : 30, `${prefix}-${deviceHost || deviceId}`, (file, error) => {
 				recording = false;
 				recorder = null;
 				if (file) {
@@ -129,7 +194,10 @@
 					notify(error || 'Recording failed');
 				}
 			});
-			if (!recorder) { notify('Video recorder unavailable'); return; }
+			if (!recorder) {
+				notify('Video recorder unavailable');
+				return;
+			}
 			recording = true;
 			notify('Recording screen...');
 		} else {
@@ -140,12 +208,17 @@
 
 	function stopSysAudio() {
 		sysAudioOn = false;
-		audioSession?.close(); audioSession = null;
-		audioPlayer?.close(); audioPlayer = null;
+		audioSession?.close();
+		audioSession = null;
+		audioPlayer?.close();
+		audioPlayer = null;
 	}
 
 	async function toggleSysAudio() {
-		if (sysAudioOn) { stopSysAudio(); return; }
+		if (sysAudioOn) {
+			stopSysAudio();
+			return;
+		}
 		sysAudioOn = true;
 		try {
 			const rate = 24000;
@@ -171,32 +244,41 @@
 		}
 	}
 
-	async function connect() {
+	function bumpFps() {
+		hasFrame = true;
+		frameCount++;
+		const now = performance.now();
+		if (now - lastFpsAt >= 1000) {
+			liveFps = Math.round((frameCount * 1000) / (now - lastFpsAt));
+			frameCount = 0;
+			lastFpsAt = now;
+		}
+	}
+
+	async function connectNative() {
 		if (connecting || session) return;
 		disconnect();
 		const attempt = generation;
 		connecting = true;
+		authError = '';
 		status = 'Connecting to display...';
-		hasFrame = false; frameCount = 0; lastFpsAt = performance.now(); liveFps = 0;
+		hasFrame = false;
+		frameCount = 0;
+		lastFpsAt = performance.now();
+		liveFps = 0;
 		try {
 			const s = await openSession(deviceId, 'screen');
-			if (generation !== attempt) { s.close(); return; }
+			if (generation !== attempt) {
+				s.close();
+				return;
+			}
 			session = s;
 			connected = true;
 			status = `Connected (${deviceHost || `#${deviceId}`})`;
 
 			h264Decoder = new H264CanvasDecoder(
 				() => canvasEl,
-				() => {
-					hasFrame = true;
-					frameCount++;
-					const now = performance.now();
-					if (now - lastFpsAt >= 1000) {
-						liveFps = Math.round((frameCount * 1000) / (now - lastFpsAt));
-						frameCount = 0;
-						lastFpsAt = now;
-					}
-				},
+				bumpFps,
 				() => s.send({ kind: 'keyframe' })
 			);
 
@@ -209,16 +291,10 @@
 				try {
 					const ok = await drawMediaFrame(canvasEl, frame);
 					if (!ok) s.send({ kind: 'keyframe' });
-					else {
-						hasFrame = true;
-						frameCount++;
-						const now = performance.now();
-						if (now - lastFpsAt >= 1000) {
-							liveFps = Math.round((frameCount * 1000) / (now - lastFpsAt));
-							frameCount = 0; lastFpsAt = now;
-						}
-					}
-				} catch { s.send({ kind: 'keyframe' }); }
+					else bumpFps();
+				} catch {
+					s.send({ kind: 'keyframe' });
+				}
 			});
 
 			s.onBinary((buf) => {
@@ -240,8 +316,16 @@
 				} else if (msg.kind === 'frame' && typeof msg.data === 'string' && msg.data.length > 0 && canvasEl) {
 					const ok = await drawMediaFrame(canvasEl, {
 						format: msg.format === 'png' ? 'png' : 'jpeg',
-						width: Number(msg.width) || 0, height: Number(msg.height) || 0, seq: Number(msg.seq) || 0,
-						patch: false, x: 0, y: 0, captureUs: 0, encodeUs: 0, dropped: 0, data: decodeBase64(msg.data)
+						width: Number(msg.width) || 0,
+						height: Number(msg.height) || 0,
+						seq: Number(msg.seq) || 0,
+						patch: false,
+						x: 0,
+						y: 0,
+						captureUs: 0,
+						encodeUs: 0,
+						dropped: 0,
+						data: decodeBase64(msg.data)
 					});
 					if (ok) hasFrame = true;
 					s.send({ kind: 'ack', seq: Number(msg.seq) || 0 });
@@ -252,7 +336,13 @@
 				}
 			});
 
-			s.onClose(() => { if (session === s) { connected = false; session = null; status = 'Disconnected'; } });
+			s.onClose(() => {
+				if (session === s) {
+					connected = false;
+					session = null;
+					status = 'Disconnected';
+				}
+			});
 			sendConfig();
 		} catch (err) {
 			if (generation !== attempt) return;
@@ -263,20 +353,215 @@
 		}
 	}
 
+	async function connectRdp() {
+		if (connecting || session) return;
+		if (!rdpUsername.trim()) {
+			authError = 'Enter a Windows username to sign in.';
+			return;
+		}
+		disconnect();
+		const attempt = generation;
+		connecting = true;
+		authError = '';
+		status = 'Signing in via RDP...';
+		hasFrame = false;
+		frameCount = 0;
+		lastFpsAt = performance.now();
+		liveFps = 0;
+		try {
+			const s = await openSession(deviceId, 'rdp');
+			if (generation !== attempt) {
+				s.close();
+				return;
+			}
+			session = s;
+
+			frameQueue = new FrameQueue(async (frame) => {
+				if (!canvasEl) return;
+				try {
+					const ok = await drawMediaFrame(canvasEl, frame);
+					if (ok) bumpFps();
+				} catch {
+					// ignore single frame glitch
+				}
+			});
+
+			s.onBinary((buf) => {
+				const frame = parseMediaFrame(buf);
+				if (frame) frameQueue?.push(frame);
+			});
+
+			s.onMessage(async (msg) => {
+				if (msg.kind === 'ready') {
+					connected = true;
+					connecting = false;
+					authError = '';
+					status = `RDP connected (${msg.width || 1440}x${msg.height || 900})`;
+					canvasEl?.focus();
+				} else if (msg.kind === 'clipboard' && typeof msg.clipboard === 'string' && syncClipboard) {
+					await navigator.clipboard.writeText(msg.clipboard).catch(() => {});
+				} else if (msg.kind === 'error' && typeof msg.error === 'string') {
+					authError = msg.error;
+					status = msg.error;
+					connected = false;
+					connecting = false;
+					s.close();
+				}
+			});
+
+			s.onClose(() => {
+				if (session === s) {
+					connected = false;
+					connecting = false;
+					session = null;
+					if (!authError) status = 'RDP disconnected';
+				}
+			});
+
+			const rect = containerEl?.getBoundingClientRect();
+			const w = Math.max(800, Math.min(1920, Math.round((rect?.width || 1440) / 8) * 8));
+			const h = Math.max(600, Math.min(1080, Math.round((rect?.height || 900) / 8) * 8));
+			s.send({
+				kind: 'connect',
+				username: rdpUsername.trim(),
+				password: rdpPassword,
+				width: w,
+				height: h,
+				quality: Number(quality) || 78
+			});
+		} catch (err) {
+			if (generation !== attempt) return;
+			const msg = err instanceof Error ? err.message : String(err);
+			authError = msg;
+			status = msg;
+			connected = false;
+			connecting = false;
+		}
+	}
+
+	async function connectVnc() {
+		if (connecting || vncClient || !vncHostEl) return;
+		disconnect();
+		const attempt = generation;
+		connecting = true;
+		authError = '';
+		status = 'Connecting via VNC...';
+		hasFrame = false;
+		try {
+			const [{ default: RFB }, ws] = await Promise.all([
+				import('@novnc/novnc'),
+				openRawPortForwardSocket(deviceId, '127.0.0.1', 5900)
+			]);
+			if (generation !== attempt) {
+				ws.close();
+				return;
+			}
+			vncWs = ws;
+			vncHostEl.innerHTML = '';
+			const client = new RFB(vncHostEl, ws, {
+				credentials: vncPassword ? { password: vncPassword } : undefined
+			});
+			client.viewOnly = !controlOn;
+			client.scaleViewport = !actualSize;
+			client.background = '#000000';
+
+			client.addEventListener('connect', () => {
+				connected = true;
+				connecting = false;
+				hasFrame = true;
+				authError = '';
+				status = 'VNC connected';
+			});
+			client.addEventListener('disconnect', (ev: Event) => {
+				const detail = (ev as CustomEvent<{ clean?: boolean }>).detail;
+				connected = false;
+				connecting = false;
+				hasFrame = false;
+				if (!authError) status = detail?.clean ? 'VNC disconnected' : 'VNC connection lost';
+				vncClient = null;
+				vncWs = null;
+			});
+			client.addEventListener('credentialsrequired', async () => {
+				const pw = await promptDialog('VNC server requires a password:', '', 'VNC Authentication');
+				if (pw !== null) {
+					vncPassword = pw;
+					client.sendCredentials({ password: pw });
+				} else {
+					disconnect();
+				}
+			});
+			client.addEventListener('securityfailure', (ev: Event) => {
+				const detail = (ev as CustomEvent<{ reason?: string }>).detail;
+				authError = detail?.reason || 'VNC authentication failed';
+				status = authError;
+			});
+			vncClient = client;
+		} catch (err) {
+			if (generation !== attempt) return;
+			const msg = err instanceof Error ? err.message : String(err);
+			authError = msg;
+			status = msg;
+			connected = false;
+			connecting = false;
+		}
+	}
+
+	function connect() {
+		if (protocol === 'rdp') void connectRdp();
+		else if (protocol === 'vnc') void connectVnc();
+		else void connectNative();
+	}
+
 	function disconnect() {
 		generation++;
 		connecting = false;
 		if (recording) setRecording(false);
 		stopSysAudio();
-		frameQueue?.close(); frameQueue = null;
-		h264Decoder?.close(); h264Decoder = null;
-		if (session) { session.close(); session = null; }
+		frameQueue?.close();
+		frameQueue = null;
+		h264Decoder?.close();
+		h264Decoder = null;
+		if (session) {
+			session.close();
+			session = null;
+		}
+		try {
+			vncClient?.disconnect();
+		} catch {
+			// ignore
+		}
+		try {
+			vncWs?.close();
+		} catch {
+			// ignore
+		}
+		vncClient = null;
+		vncWs = null;
 		connected = false;
+		hasFrame = false;
+	}
+
+	function switchProtocol(next: ProtocolMode) {
+		if (next === protocol) return;
+		disconnect();
+		protocol = next;
+		authError = '';
+		if (next === 'native') {
+			void connectNative();
+		} else if (next === 'rdp') {
+			status = 'Enter Windows credentials to sign in via RDP.';
+		} else {
+			status = 'Click Connect to start a VNC session.';
+		}
 	}
 
 	async function pasteClipboard() {
 		let text = '';
-		try { text = await navigator.clipboard.readText(); } catch { text = (await promptDialog('Paste text to send to remote clipboard:', '', 'Send Clipboard')) ?? ''; }
+		try {
+			text = await navigator.clipboard.readText();
+		} catch {
+			text = (await promptDialog('Paste text to send to remote clipboard:', '', 'Send Clipboard')) ?? '';
+		}
 		if (!text) return;
 		session?.send({ kind: 'clipboard', clipboard: text });
 		status = `Sent ${text.length} chars to remote clipboard`;
@@ -295,7 +580,7 @@
 	let lastMove = 0;
 
 	function onMouseMove(e: MouseEvent) {
-		if (!connected || !controlOn) return;
+		if (!connected || !controlOn || protocol === 'vnc') return;
 		const now = performance.now();
 		if (now - lastMove < 12) return;
 		lastMove = now;
@@ -303,14 +588,14 @@
 	}
 
 	function onMouseBtn(e: MouseEvent, action: 'down' | 'up') {
-		if (!connected || !controlOn) return;
+		if (!connected || !controlOn || protocol === 'vnc') return;
 		e.preventDefault();
 		if (action === 'down') canvasEl?.focus();
 		session?.send({ kind: 'mouse', display: Number(selectedDisplay), action, ...coords(e), button: btnName(e.button) });
 	}
 
 	function onWheel(e: WheelEvent) {
-		if (!connected || !controlOn) return;
+		if (!connected || !controlOn || protocol === 'vnc') return;
 		e.preventDefault();
 		const dy = e.deltaY !== 0 ? -Math.sign(e.deltaY) * Math.max(1, Math.min(5, Math.abs(e.deltaY) / 100)) : 0;
 		const dx = e.deltaX !== 0 ? Math.sign(e.deltaX) * Math.max(1, Math.min(5, Math.abs(e.deltaX) / 100)) : 0;
@@ -318,80 +603,174 @@
 	}
 
 	function onKeyDown(e: KeyboardEvent) {
-		if (!connected || !controlOn) return;
+		if (!connected || !controlOn || protocol === 'vnc') return;
 		e.preventDefault();
 		const mapped = mapBrowserKey(e);
 		if (mapped) session?.send({ kind: 'key', ...mapped });
 	}
 
+	function handleShortcut(item: { key: string; modifiers?: string[] }) {
+		if (protocol === 'vnc') {
+			vncClient?.sendCtrlAltDel();
+			return;
+		}
+		session?.send({ kind: 'key', action: 'key', key: item.key, modifiers: item.modifiers ?? [] });
+		canvasEl?.focus();
+	}
+
 	$effect(() => {
-		if (deviceId) untrack(() => void connect());
+		if (deviceId) {
+			untrack(() => {
+				if (protocol === 'native') void connectNative();
+			});
+		}
 		return () => disconnect();
 	});
 </script>
 
 <div bind:this={containerEl} class={`rounded-md border border-border bg-surface flex flex-col overflow-hidden ${compact ? 'h-[52dvh]' : 'h-[78dvh]'}`}>
-	<button type="button" class="md:hidden shrink-0 text-left px-3 border-b" aria-expanded={settings} onclick={() => settings = !settings}>{settings ? 'Hide display controls' : 'Display controls'}</button>
-	<div class={settings ? 'overflow-auto max-h-[32dvh] shrink-0 md:contents' : 'hidden md:contents'}>
-	<ScreenToolbar
-		{connected}
-		{connecting}
-		{compact}
-		{showSysAudio}
-		{displays}
-		bind:selectedDisplay
-		bind:layout
-		{preset}
-		bind:fps
-		bind:quality
-		bind:scale
-		bind:compression
-		{h264Supported}
-		bind:actualSize
-		bind:controlOn
-		bind:syncClipboard
-		{sysAudioOn}
-		{recording}
-		{hasFrame}
-		onConnect={connect}
-		onDisconnect={disconnect}
-		onPreset={applyPreset}
-		onConfig={sendConfig}
-		onRefreshDisplays={() => session?.send({ kind: 'displays' })}
-		onPasteClipboard={pasteClipboard}
-		onToggleSysAudio={toggleSysAudio}
-		onShortcut={(item) => { session?.send({ kind: 'key', action: 'key', key: item.key, modifiers: item.modifiers ?? [] }); canvasEl?.focus(); }}
-		onSnapshot={snapshot}
-		onToggleRecord={() => setRecording(!recording)}
-		onFullscreen={() => { if (containerEl) { if (document.fullscreenElement) void document.exitFullscreen(); else if (containerEl.requestFullscreen) void containerEl.requestFullscreen().catch(() => notify('Fullscreen unavailable')); else notify('Fullscreen unavailable'); } }}
-	/>
-
+	<button
+		type="button"
+		class="md:hidden shrink-0 text-left px-3 py-2 text-xs border-b border-border flex items-center justify-between"
+		aria-expanded={settings}
+		onclick={() => (settings = !settings)}
+	>
+		<span>{settings ? 'Hide display controls' : 'Display controls'}</span>
+		<span class="text-muted-foreground uppercase">{protocol}</span>
+	</button>
+	<div class={settings ? 'overflow-auto max-h-[36dvh] shrink-0 md:contents' : 'hidden md:contents'}>
+		<ScreenToolbar
+			{protocol}
+			{connected}
+			{connecting}
+			{compact}
+			{showSysAudio}
+			{displays}
+			bind:selectedDisplay
+			bind:layout
+			{preset}
+			bind:fps
+			bind:quality
+			bind:scale
+			bind:compression
+			{h264Supported}
+			bind:actualSize
+			bind:controlOn
+			bind:syncClipboard
+			{sysAudioOn}
+			{recording}
+			{hasFrame}
+			onProtocolChange={switchProtocol}
+			onConnect={connect}
+			onDisconnect={disconnect}
+			onPreset={applyPreset}
+			onConfig={sendConfig}
+			onRefreshDisplays={() => session?.send({ kind: 'displays' })}
+			onPasteClipboard={pasteClipboard}
+			onToggleSysAudio={toggleSysAudio}
+			onShortcut={handleShortcut}
+			onSnapshot={snapshot}
+			onToggleRecord={() => setRecording(!recording)}
+			onFullscreen={() => {
+				if (containerEl) {
+					if (document.fullscreenElement) void document.exitFullscreen();
+					else if (containerEl.requestFullscreen)
+						void containerEl.requestFullscreen().catch(() => notify('Fullscreen unavailable'));
+					else notify('Fullscreen unavailable');
+				}
+			}}
+		/>
 	</div>
-	<Touchpad canvas={canvasEl} enabled={connected && hasFrame && controlOn} bind:zoom send={(frame) => session?.send({ display: Number(selectedDisplay), ...frame })}>
-	<div data-screen-viewport class="flex-1 min-w-0 min-h-0 overflow-auto bg-black"><div style:width={zoom*100+"%"} style:height={zoom*100+"%"} class={`relative ${actualSize ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'}`}>
-		<canvas
-			bind:this={canvasEl}
-			tabindex="0"
-			onmousemove={onMouseMove}
-			onmousedown={(e) => onMouseBtn(e, 'down')}
-			onmouseup={(e) => onMouseBtn(e, 'up')}
-			onwheel={onWheel}
-			onkeydown={onKeyDown}
-			oncontextmenu={(e) => e.preventDefault()}
-			class={`outline-none ${controlOn ? 'cursor-crosshair' : 'cursor-default'} ${actualSize ? '' : 'max-h-full max-w-full object-contain'}`}
-		></canvas>
-		{#if !hasFrame}
-			<div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-				<span class="text-xs text-muted-foreground bg-black/60 px-3 py-1.5 rounded">{status}</span>
+
+	{#if protocol === 'vnc'}
+		<div class="relative flex-1 min-h-0 bg-black overflow-hidden">
+			<div bind:this={vncHostEl} class="w-full h-full"></div>
+			{#if !connected}
+				<div class="absolute inset-0 flex items-center justify-center bg-black/80 p-4">
+					<form
+						class="w-full max-w-xs rounded-md border border-border bg-surface p-4 space-y-3 text-xs"
+						onsubmit={(e) => {
+							e.preventDefault();
+							void connectVnc();
+						}}
+					>
+						<div class="font-semibold text-sm">VNC Sign In</div>
+						<Input type="password" bind:value={vncPassword} placeholder="VNC password (optional)" autocomplete="off" />
+						{#if authError}
+							<div class="text-destructive">{authError}</div>
+						{/if}
+						<Button type="submit" variant="default" class="w-full" disabled={connecting}>
+							{connecting ? 'Connecting...' : 'Connect'}
+						</Button>
+					</form>
+				</div>
+			{/if}
+		</div>
+	{:else}
+		<Touchpad
+			canvas={canvasEl}
+			enabled={connected && hasFrame && controlOn}
+			bind:zoom
+			send={(frame) => session?.send({ display: Number(selectedDisplay), ...frame })}
+		>
+			<div data-screen-viewport class="flex-1 min-w-0 min-h-0 overflow-auto bg-black">
+				<div
+					style:width={zoom * 100 + '%'}
+					style:height={zoom * 100 + '%'}
+					class={`relative ${actualSize ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'}`}
+				>
+					<canvas
+						bind:this={canvasEl}
+						tabindex="0"
+						onmousemove={onMouseMove}
+						onmousedown={(e) => onMouseBtn(e, 'down')}
+						onmouseup={(e) => onMouseBtn(e, 'up')}
+						onwheel={onWheel}
+						onkeydown={onKeyDown}
+						oncontextmenu={(e) => e.preventDefault()}
+						class={`outline-none ${controlOn ? 'cursor-crosshair' : 'cursor-default'} ${actualSize ? '' : 'max-h-full max-w-full object-contain'}`}
+					></canvas>
+					{#if protocol === 'rdp' && !connected}
+						<div class="absolute inset-0 flex items-center justify-center bg-black/85 p-4 z-10">
+							<form
+								class="w-full max-w-xs rounded-md border border-border bg-surface p-4 space-y-3 text-xs"
+								onsubmit={(e) => {
+									e.preventDefault();
+									void connectRdp();
+								}}
+							>
+								<div class="font-semibold text-sm">RDP Sign In</div>
+								<Input bind:value={rdpUsername} placeholder="Username (or DOMAIN\user)" autocomplete="username" />
+								<Input type="password" bind:value={rdpPassword} placeholder="Password" autocomplete="current-password" />
+								{#if authError}
+									<div class="text-destructive break-words">{authError}</div>
+								{/if}
+								<Button type="submit" variant="default" class="w-full" disabled={connecting}>
+									{connecting ? 'Signing in...' : 'Connect'}
+								</Button>
+							</form>
+						</div>
+					{:else if !hasFrame}
+						<div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+							<span class="text-xs text-muted-foreground bg-black/60 px-3 py-1.5 rounded">{status}</span>
+						</div>
+					{/if}
+				</div>
 			</div>
-		{/if}
-	</div>
+		</Touchpad>
+	{/if}
 
-	</div>
-	</Touchpad>
-	<PreviewControls bind:zoom {savedNotice} />
+	{#if protocol !== 'vnc'}
+		<PreviewControls bind:zoom {savedNotice} />
+	{/if}
 	<div class="shrink-0 h-8 border-t border-border px-3 text-xs text-muted-foreground flex items-center justify-between gap-2 tabular-nums">
 		<span class="truncate">{status}</span>
-		<span class="shrink-0">{#if hasFrame && canvasEl}{canvasEl.width}x{canvasEl.height}, {liveFps} FPS, {compression.toUpperCase()}{/if}</span>
+		<span class="shrink-0">
+			{#if protocol === 'vnc'}
+				VNC
+			{:else if hasFrame && canvasEl}
+				{canvasEl.width}x{canvasEl.height}, {liveFps} FPS, {protocol === 'rdp' ? 'RDP' : compression.toUpperCase()}
+			{/if}
+		</span>
 	</div>
 </div>
