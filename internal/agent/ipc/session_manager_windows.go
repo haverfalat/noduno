@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"noduno/pkg/protocol"
 	"noduno/pkg/transport"
@@ -251,11 +252,32 @@ func AttachToInputDesktop() func() {
 	}
 }
 
+func ensureSoftwareSASPolicy() {
+	k, _, err := registry.CreateKey(
+		registry.LOCAL_MACHINE,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`,
+		registry.QUERY_VALUE|registry.SET_VALUE,
+	)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if v, _, err := k.GetIntegerValue("SoftwareSASGeneration"); err == nil && (v == 1 || v == 3) {
+		return
+	}
+	_ = k.SetDWordValue("SoftwareSASGeneration", 3)
+}
+
 func SendWindowsSAS() error {
 	if err := procSendSAS.Find(); err != nil {
 		return fmt.Errorf("sas.dll SendSAS unavailable: %w", err)
 	}
-	_, _, _ = procSendSAS.Call(0)
+	ensureSoftwareSASPolicy()
+	asUser := uintptr(0)
+	if !IsSession0() {
+		asUser = 1
+	}
+	_, _, _ = procSendSAS.Call(asUser)
 	return nil
 }
 

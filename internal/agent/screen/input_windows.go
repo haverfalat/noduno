@@ -136,7 +136,28 @@ func ScreenScrollDirect(_ int, _, _, dx, dy float64) {
 	}
 }
 
+func isCtrlAltDel(key string, mods []string) bool {
+	if !strings.EqualFold(key, "Delete") && !strings.EqualFold(key, "Del") {
+		return false
+	}
+	hasCtrl, hasAlt := false, false
+	for _, m := range mods {
+		switch strings.ToLower(m) {
+		case "ctrl", "control":
+			hasCtrl = true
+		case "alt", "option":
+			hasAlt = true
+		}
+	}
+	return hasCtrl && hasAlt
+}
+
 func screenKey(action, key, text string, mods []string) {
+	if isCtrlAltDel(key, mods) {
+		// SendSAS(FALSE) must run from the Session 0 SYSTEM service so it works on Winlogon / Windows Server.
+		_ = ipc.SendWindowsSAS()
+		return
+	}
 	if ipc.IsSession0() {
 		_, _ = ipc.Call(ipc.Request{
 			Op:          "input",
