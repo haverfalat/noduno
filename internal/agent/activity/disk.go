@@ -175,8 +175,11 @@ func otherDriveRoots() []string {
 	return out
 }
 
-func allFilesystemRoots() []string {
+func allFilesystemRoots(otherDrives bool) []string {
 	if runtime.GOOS == "windows" {
+		if !otherDrives {
+			return []string{`C:\`}
+		}
 		var out []string
 		for letter := 'A'; letter <= 'Z'; letter++ {
 			p := string(letter) + `:\`
@@ -199,8 +202,13 @@ func allFilesystemRoots() []string {
 			out = append(out, p)
 		}
 	}
-	for _, p := range []string{"/home", "/root", "/opt", "/srv", "/etc", "/mnt", "/media", "/run/media", "/var/www", "/usr/local", "/tmp"} {
+	for _, p := range []string{"/home", "/root", "/opt", "/srv", "/etc", "/tmp", "/var", "/usr"} {
 		add(p)
+	}
+	if otherDrives {
+		for _, p := range otherDriveRoots() {
+			add(p)
+		}
 	}
 	if len(out) == 0 {
 		return []string{"/"}
@@ -228,7 +236,7 @@ func (l *diskLogger) Apply(enabled bool, paths []string, otherDrives, allFiles b
 		target := append([]string(nil), paths...)
 		if len(target) == 0 {
 			if allFiles {
-				target = allFilesystemRoots()
+				target = allFilesystemRoots(otherDrives)
 			} else {
 				target = defaultWatchPaths()
 				if otherDrives {
@@ -320,12 +328,24 @@ func (l *diskLogger) run(stop <-chan struct{}, roots []string, allFiles, otherDr
 	}
 	log.Printf("disk activity watching %d directories across %d root(s) (all=%v otherDrives=%v)", added, len(roots), allFiles, otherDrives)
 
+	selfDir := filepath.Clean(filepath.Dir(spool.DefaultAgentEventPath()))
+	isSelfPath := func(p string) bool {
+		if p == "" || selfDir == "" {
+			return false
+		}
+		c := filepath.Clean(p)
+		return c == selfDir || strings.HasPrefix(c, selfDir+string(filepath.Separator))
+	}
+
 	uname := currentUsername()
 	var pending []protocol.DiskActivityEntry
 	var lastRename *pendingRename
 	lastWrite := map[string]time.Time{}
 
 	emit := func(evType, path1, path2 string, at time.Time) {
+		if isSelfPath(path1) || isSelfPath(path2) {
+			return
+		}
 		if u := currentUsername(); u != "" {
 			uname = u
 		}
