@@ -57,7 +57,7 @@ func (s *Handler) listAudit(c fiber.Ctx) error {
 				return "a.device=?", []any{id}
 			}
 			pat := "%" + t + "%"
-			return "a.device in (select id from devices where name ilike ? or hostname ilike ? or ip ilike ?)", []any{pat, pat, pat}
+			return "a.device in (select id from devices where host ilike ? or lastip ilike ? or team ilike ?)", []any{pat, pat, pat}
 		})
 	}
 	if u := strings.TrimSpace(firstNonEmpty(c.Query("username"), c.Query("user"))); u != "" {
@@ -183,22 +183,25 @@ func (s *Handler) listAudit(c fiber.Ctx) error {
 
 	var events []protocol.AuditEvent
 	q := `select a.id, to_char(a.at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
-		a.username, a.device, a.action, a.session, a.result, a.error,
+		a.username, a.device, coalesce(d.host, '') as device_host,
+		coalesce(d.team, '') as device_group, coalesce(d.lastip, '') as device_ip,
+		a.action, a.session, a.result, a.error,
 		a.category, a.severity, a.request_id, a.trace_id, a.duration_ms,
-		coalesce(a.metadata::text, '{}') as metadata, a.record_hash
-		from audit a where ` + strings.Join(where, " and ") + ` order by ` + orderBy + ` limit ? offset ?`
+		coalesce(a.metadata::text, '{}') as metadata, a.record_hash, coalesce(a.prev_hash, '') as prev_hash
+		from audit a left join devices d on d.id = a.device where ` + strings.Join(where, " and ") + ` order by ` + orderBy + ` limit ? offset ?`
 	if err := s.DB.Raw(q, args...).Scan(&events).Error; err != nil {
 		return err
 	}
 	if c.Query("format") == "csv" {
 		var buf bytes.Buffer
 		w := csv.NewWriter(&buf)
-		_ = w.Write([]string{"ID", "At", "Username", "Device", "Action", "Category", "Severity", "Session", "Result", "Error", "DurationMs", "TraceID", "RequestID", "RecordHash"})
+		_ = w.Write([]string{"ID", "At", "Username", "DeviceID", "DeviceHost", "DeviceGroup", "DeviceIP", "Action", "Category", "Severity", "Session", "Result", "Error", "DurationMs", "TraceID", "RequestID", "Metadata", "RecordHash", "PrevHash"})
 		for _, e := range events {
 			_ = w.Write([]string{
 				strconv.FormatInt(e.ID, 10), e.At, e.Username, strconv.FormatInt(e.Device, 10),
+				e.DeviceHost, e.DeviceGroup, e.DeviceIP,
 				e.Action, e.Category, e.Severity, e.Session, e.Result, e.Error,
-				strconv.FormatInt(e.DurationMs, 10), e.TraceID, e.RequestID, e.RecordHash,
+				strconv.FormatInt(e.DurationMs, 10), e.TraceID, e.RequestID, e.Metadata, e.RecordHash, e.PrevHash,
 			})
 		}
 		w.Flush()

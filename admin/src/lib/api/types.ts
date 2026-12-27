@@ -291,6 +291,9 @@ export interface AuditEvent {
 	at: string;
 	username: string;
 	device: number;
+	device_host?: string;
+	device_group?: string;
+	device_ip?: string;
 	action: string;
 	session?: string;
 	result: string;
@@ -302,6 +305,7 @@ export interface AuditEvent {
 	duration_ms?: number;
 	metadata?: string;
 	record_hash?: string;
+	prev_hash?: string;
 }
 
 export interface ReleaseInfo {

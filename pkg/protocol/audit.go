@@ -1,21 +1,25 @@
 package protocol
 
 type AuditEvent struct {
-	ID         int64  `json:"id"`
-	At         string `json:"at"`
-	Username   string `json:"username"`
-	Device     int64  `json:"device"`
-	Action     string `json:"action"`
-	Session    string `json:"session"`
-	Result     string `json:"result"`
-	Error      string `json:"error,omitempty"`
-	Category   string `json:"category,omitempty"`
-	Severity   string `json:"severity,omitempty"`
-	RequestID  string `json:"request_id,omitempty"`
-	TraceID    string `json:"trace_id,omitempty"`
-	DurationMs int64  `json:"duration_ms,omitempty"`
-	Metadata   string `json:"metadata,omitempty"`
-	RecordHash string `json:"record_hash,omitempty"`
+	ID          int64  `json:"id"`
+	At          string `json:"at"`
+	Username    string `json:"username"`
+	Device      int64  `json:"device"`
+	DeviceHost  string `json:"device_host,omitempty"`
+	DeviceGroup string `json:"device_group,omitempty"`
+	DeviceIP    string `json:"device_ip,omitempty"`
+	Action      string `json:"action"`
+	Session     string `json:"session"`
+	Result      string `json:"result"`
+	Error       string `json:"error,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Severity    string `json:"severity,omitempty"`
+	RequestID   string `json:"request_id,omitempty"`
+	TraceID     string `json:"trace_id,omitempty"`
+	DurationMs  int64  `json:"duration_ms,omitempty"`
+	Metadata    string `json:"metadata,omitempty"`
+	RecordHash  string `json:"record_hash,omitempty"`
+	PrevHash    string `json:"prev_hash,omitempty"`
 }
 
 type ConnectionEvent struct {

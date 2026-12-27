@@ -79,7 +79,7 @@ func buildAuditTokenClause(tok string) (string, []any) {
 			if id, err := strconv.ParseInt(val, 10, 64); err == nil {
 				return "a.device=?", []any{id}
 			}
-			return "a.device in (select id from devices where name ilike ? or hostname ilike ? or ip ilike ?)", []any{pat, pat, pat}
+			return "a.device in (select id from devices where host ilike ? or lastip ilike ? or team ilike ?)", []any{pat, pat, pat}
 		case "action", "act":
 			return "a.action ilike ?", []any{pat}
 		case "result", "res":
