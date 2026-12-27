@@ -69,7 +69,25 @@
 	let broadcastMediaOpen = $state(false);
 	let lockOpen = $state(false);
 	let websitesOpen = $state(false);
-	let thumbs = $state<Record<number, string>>({});
+	const THUMB_STORE_KEY = 'noduno_device_thumbs_v1';
+	function loadCachedThumbs(): Record<number, string> {
+		if (typeof sessionStorage === 'undefined') return {};
+		try {
+			const raw = sessionStorage.getItem(THUMB_STORE_KEY);
+			return raw ? (JSON.parse(raw) as Record<number, string>) : {};
+		} catch {
+			return {};
+		}
+	}
+	function saveCachedThumbs(next: Record<number, string>) {
+		if (typeof sessionStorage === 'undefined') return;
+		try {
+			sessionStorage.setItem(THUMB_STORE_KEY, JSON.stringify(next));
+		} catch {
+			// quota exceeded; ignore
+		}
+	}
+	let thumbs = $state<Record<number, string>>(loadCachedThumbs());
 
 	async function batchPower(label: string, op: string, powerAction = '') {
 		const online = selectedDevices.filter((d) => d.Online);
@@ -107,17 +125,24 @@
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		const poll = async () => {
-			const online = filtered.filter((d) => d.Online);
+			const online = inventory.devices.filter((d) => d.Online && !d.Report?.headless);
 			await Promise.allSettled(
 				online.map(async (d) => {
+					const hasThumb = Boolean(thumbs[d.ID]);
 					try {
 						const resp = await sysMgmtCall<{ demo_frame?: string }>(
 							d.ID,
-							{ op: 'screen.snapshot', snapshot_width: 480, snapshot_quality: 55 },
-							4000
+							{
+								op: 'screen.snapshot',
+								snapshot_width: hasThumb ? 480 : 320,
+								snapshot_quality: hasThumb ? 55 : 42
+							},
+							hasThumb ? 4500 : 2500
 						);
 						if (resp.demo_frame && !stopped) {
-							thumbs = { ...thumbs, [d.ID]: `data:image/jpeg;base64,${resp.demo_frame}` };
+							const next = { ...thumbs, [d.ID]: `data:image/jpeg;base64,${resp.demo_frame}` };
+							thumbs = next;
+							saveCachedThumbs(next);
 						}
 					} catch {
 						// device may not have screen permission
