@@ -18,7 +18,9 @@
 	import ScreenToolbar from './ScreenToolbar.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
-	import { SCREEN_PRESETS, mapBrowserKey } from './screenPresets';
+	import Select from '$components/ui/Select.svelte';
+	import { Camera, Video, SlidersHorizontal } from 'lucide-svelte';
+	import { SCREEN_PRESETS, mapBrowserKey, formatDisplayLabel } from './screenPresets';
 
 	type ProtocolMode = 'native' | 'rdp' | 'vnc';
 
@@ -87,10 +89,6 @@
 	let frameCount = 0;
 	let lastFpsAt = 0;
 	let liveFps = $state(0);
-
-	let rdpUsername = $state('');
-	let rdpPassword = $state('');
-	let vncPassword = $state('');
 
 	// Minimal credentials for RDP / VNC (no IP/port/domain/external clutter).
 	let rdpUsername = $state('');
@@ -629,16 +627,48 @@
 </script>
 
 <div bind:this={containerEl} class={`rounded-md border border-border bg-surface flex flex-col overflow-hidden ${compact ? 'h-[52dvh]' : 'h-[78dvh]'}`}>
-	<button
-		type="button"
-		class="md:hidden shrink-0 text-left px-3 py-2 text-xs border-b border-border flex items-center justify-between"
-		aria-expanded={settings}
-		onclick={() => (settings = !settings)}
-	>
-		<span>{settings ? 'Hide display controls' : 'Display controls'}</span>
-		<span class="text-muted-foreground uppercase">{protocol}</span>
-	</button>
-	<div class={settings ? 'overflow-auto max-h-[36dvh] shrink-0 md:contents' : 'hidden md:contents'}>
+	<div class="md:hidden shrink-0 border-b border-border bg-surface px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+		{#if !compact}
+			<Select
+				value={protocol}
+				onchange={(e) => switchProtocol((e.target as HTMLSelectElement).value as ProtocolMode)}
+				aria-label="Remote protocol"
+				class="w-auto min-w-20 text-xs"
+			>
+				<option value="native">Native</option>
+				<option value="rdp">RDP</option>
+				<option value="vnc">VNC</option>
+			</Select>
+		{/if}
+		{#if protocol === 'native' && displays.length > 1}
+			<Select
+				bind:value={selectedDisplay}
+				onchange={sendConfig}
+				aria-label="Display"
+				class="w-auto min-w-28 text-xs"
+			>
+				{#each displays as d, idx (d.id)}
+					<option value={d.id}>{formatDisplayLabel(idx, d)}</option>
+				{/each}
+			</Select>
+		{/if}
+		<Button size="sm" variant="secondary" onclick={snapshot} disabled={!hasFrame} title="Screenshot">
+			<Camera class="h-3.5 w-3.5" />
+		</Button>
+		<Button size="sm" variant={recording ? 'destructive' : 'secondary'} onclick={() => setRecording(!recording)} disabled={!hasFrame && !recording} title={recording ? 'Stop recording' : 'Record'}>
+			<Video class="h-3.5 w-3.5" />
+		</Button>
+		<Button
+			size="sm"
+			variant={settings ? 'default' : 'outline'}
+			class="ml-auto shrink-0"
+			aria-expanded={settings}
+			onclick={() => (settings = !settings)}
+		>
+			<SlidersHorizontal class="h-3.5 w-3.5" /> {settings ? 'Hide' : 'Controls'}
+		</Button>
+	</div>
+	<div class={settings ? 'overflow-auto max-h-[44dvh] shrink-0 md:contents' : 'hidden md:contents'}>
 		<ScreenToolbar
 			{protocol}
 			{connected}

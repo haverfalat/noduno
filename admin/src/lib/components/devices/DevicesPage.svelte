@@ -33,6 +33,7 @@
 		}
 	}
 
+	let inspectorOpen = $state(false);
 	function loadSelectedIds(): Set<number> {
 		try {
 			const raw = sessionStorage.getItem('noduno.devices.selected');
@@ -290,10 +291,33 @@
 		</div>
 
 		<div class="hidden md:contents"><DeviceInspector device={activeDevice} /></div>
+		{#if inspectorOpen && activeDevice}
+			<div class="fixed inset-0 z-40 bg-black/60 flex justify-end md:hidden">
+				<div class="w-full max-w-sm h-full bg-surface flex flex-col overflow-hidden">
+					<div class="shrink-0 h-11 px-3 border-b border-border flex items-center justify-between">
+						<span class="text-xs font-semibold">{activeDevice.Host}</span>
+						<button type="button" class="p-1 text-muted-foreground hover:text-foreground" onclick={() => (inspectorOpen = false)} aria-label="Close inspector">
+							<X class="h-4 w-4" />
+						</button>
+					</div>
+					<div class="flex-1 min-h-0 overflow-auto">
+						<DeviceInspector device={activeDevice} />
+					</div>
+				</div>
+			</div>
+		{/if}
 	</div>
 
 	{#if selectedIds.size > 0}
-		<div class="md:hidden shrink-0 flex items-center justify-between border-t border-border bg-surface px-3 py-2 text-xs"><button type="button" class="font-medium text-foreground" aria-expanded={actionsOpen} onclick={() => actionsOpen = !actionsOpen}>{selectedIds.size} selected - {actionsOpen ? 'Hide actions' : 'Actions'}</button><button type="button" class="text-muted-foreground" onclick={clearSelection}>Clear</button></div>
+		<div class="md:hidden shrink-0 flex items-center justify-between gap-2 border-t border-border bg-surface px-3 py-2 text-xs">
+			<button type="button" class="font-medium text-foreground" aria-expanded={actionsOpen} onclick={() => actionsOpen = !actionsOpen}>{selectedIds.size} selected - {actionsOpen ? 'Hide actions' : 'Actions'}</button>
+			<div class="flex items-center gap-3">
+				{#if activeDevice}
+					<button type="button" class="font-medium text-primary" onclick={() => (inspectorOpen = true)}>Details</button>
+				{/if}
+				<button type="button" class="text-muted-foreground" onclick={clearSelection}>Clear</button>
+			</div>
+		</div>
 		<div class={`shrink-0 border-t border-border bg-surface px-3 py-2 flex-wrap max-h-[34dvh] overflow-auto items-center gap-1.5 ${actionsOpen ? 'flex' : 'hidden md:flex'}`}>
 			<span class="text-xs font-medium text-foreground mr-1 tabular-nums">{selectedIds.size} selected</span>
 			<Button size="sm" variant="default" onclick={() => (bulkOpen = true)}>Bulk Action</Button>

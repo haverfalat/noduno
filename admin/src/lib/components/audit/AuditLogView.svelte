@@ -324,7 +324,7 @@
 		</div>
 
 		{#if selected}
-			<aside class="w-96 shrink-0 border-l border-border bg-surface p-3.5 overflow-y-auto space-y-3 text-xs select-text">
+			<aside class="fixed inset-0 z-40 md:static md:z-auto w-full md:w-96 shrink-0 md:border-l border-border bg-surface p-3.5 overflow-y-auto space-y-3 text-xs select-text">
 				<div class="flex items-center justify-between gap-2 border-b border-border pb-2.5">
 					<div class="min-w-0">
 						<div class="font-semibold text-foreground">Event #{selected.id}</div>
