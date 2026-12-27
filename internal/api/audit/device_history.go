@@ -73,7 +73,7 @@ func (s *Handler) deviceHistory(c fiber.Ctx) error {
 
 	var hist protocol.DeviceHistory
 	_ = s.DB.Raw(`select id, device, event, to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
-		duration_s, version, ip from connection_events where device=? order by id desc limit 600`, id).Scan(&hist.Connections).Error
+		duration_s, version, ip from connection_events where `+strings.Join(mWhere, " and ")+` order by id desc limit 600`, append(append([]any{}, mArgs[:len(mArgs)-1]...))...).Scan(&hist.Connections).Error
 	_ = s.DB.Raw(`select to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
 		cpu_pct, mem_pct, disk_pct, net_rx_bps, net_tx_bps, battery_pct, temp_c
 		from metrics_history where `+strings.Join(mWhere, " and ")+` order by id desc limit ?`, mArgs...).Scan(&hist.Metrics).Error
@@ -83,7 +83,96 @@ func (s *Handler) deviceHistory(c fiber.Ctx) error {
 	if hist.Metrics == nil {
 		hist.Metrics = []protocol.MetricPoint{}
 	}
+	hist.Summary = summarizeDeviceHistory(hist.Metrics, hist.Connections)
 	return c.JSON(hist)
+}
+
+func summarizeDeviceHistory(metrics []protocol.MetricPoint, conns []protocol.ConnectionEvent) protocol.DeviceHistorySummary {
+	var sum protocol.DeviceHistorySummary
+	sum.SampleCount = len(metrics)
+	sum.BattMin = -1
+	sum.BattMax = -1
+	if len(metrics) > 0 {
+		sum.CPUMin = metrics[0].CPUPct
+		sum.CPUMax = metrics[0].CPUPct
+		sum.MemMin = metrics[0].MemPct
+		sum.MemMax = metrics[0].MemPct
+		sum.DiskMax = metrics[0].DiskPct
+		var cpuTot, memTot, diskTot, rxTot, txTot, tempTot float64
+		var tempCount int
+		for _, m := range metrics {
+			cpuTot += m.CPUPct
+			memTot += m.MemPct
+			diskTot += m.DiskPct
+			rxTot += float64(m.NetRxBps)
+			txTot += float64(m.NetTxBps)
+			if m.CPUPct < sum.CPUMin {
+				sum.CPUMin = m.CPUPct
+			}
+			if m.CPUPct > sum.CPUMax {
+				sum.CPUMax = m.CPUPct
+			}
+			if m.MemPct < sum.MemMin {
+				sum.MemMin = m.MemPct
+			}
+			if m.MemPct > sum.MemMax {
+				sum.MemMax = m.MemPct
+			}
+			if m.DiskPct > sum.DiskMax {
+				sum.DiskMax = m.DiskPct
+			}
+			if m.NetRxBps > sum.NetRxPeak {
+				sum.NetRxPeak = m.NetRxBps
+			}
+			if m.NetTxBps > sum.NetTxPeak {
+				sum.NetTxPeak = m.NetTxBps
+			}
+			if m.TempC > 0 {
+				tempTot += m.TempC
+				tempCount++
+				if m.TempC > sum.TempMax {
+					sum.TempMax = m.TempC
+				}
+			}
+			if m.BatteryPct >= 0 {
+				if sum.BattMin < 0 || m.BatteryPct < sum.BattMin {
+					sum.BattMin = m.BatteryPct
+				}
+				if sum.BattMax < 0 || m.BatteryPct > sum.BattMax {
+					sum.BattMax = m.BatteryPct
+				}
+			}
+		}
+		n := float64(len(metrics))
+		sum.CPUAvg = cpuTot / n
+		sum.MemAvg = memTot / n
+		sum.DiskAvg = diskTot / n
+		sum.NetRxAvg = rxTot / n
+		sum.NetTxAvg = txTot / n
+		if tempCount > 0 {
+			sum.TempAvg = tempTot / float64(tempCount)
+		}
+	}
+	for _, ce := range conns {
+		if ce.Event == "connected" {
+			sum.ConnectCount++
+			if ce.DurationS > 0 {
+				sum.TotalOfflineS += ce.DurationS
+				if ce.DurationS > sum.LongestOfflineS {
+					sum.LongestOfflineS = ce.DurationS
+				}
+			}
+		} else if ce.Event == "disconnected" {
+			sum.DisconnectCount++
+			if ce.DurationS > 0 {
+				sum.TotalOnlineS += ce.DurationS
+				if ce.DurationS > sum.LongestOnlineS {
+					sum.LongestOnlineS = ce.DurationS
+				}
+			}
+		}
+	}
+	return sum
 }
 
 func (s *Handler) revokeDevice(c fiber.Ctx) error {

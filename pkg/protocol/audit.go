@@ -43,9 +43,36 @@ type MetricPoint struct {
 	TempC      float64 `json:"temp_c"`
 }
 
+type DeviceHistorySummary struct {
+	SampleCount     int     `json:"sample_count"`
+	CPUAvg          float64 `json:"cpu_avg"`
+	CPUMax          float64 `json:"cpu_max"`
+	CPUMin          float64 `json:"cpu_min"`
+	MemAvg          float64 `json:"mem_avg"`
+	MemMax          float64 `json:"mem_max"`
+	MemMin          float64 `json:"mem_min"`
+	DiskAvg         float64 `json:"disk_avg"`
+	DiskMax         float64 `json:"disk_max"`
+	NetRxPeak       int64   `json:"net_rx_peak"`
+	NetTxPeak       int64   `json:"net_tx_peak"`
+	NetRxAvg        float64 `json:"net_rx_avg"`
+	NetTxAvg        float64 `json:"net_tx_avg"`
+	TempAvg         float64 `json:"temp_avg"`
+	TempMax         float64 `json:"temp_max"`
+	BattMin         int     `json:"batt_min"`
+	BattMax         int     `json:"batt_max"`
+	ConnectCount    int     `json:"connect_count"`
+	DisconnectCount int     `json:"disconnect_count"`
+	TotalOnlineS    int64   `json:"total_online_s"`
+	TotalOfflineS   int64   `json:"total_offline_s"`
+	LongestOnlineS  int64   `json:"longest_online_s"`
+	LongestOfflineS int64   `json:"longest_offline_s"`
+}
+
 type DeviceHistory struct {
-	Connections []ConnectionEvent `json:"connections"`
-	Metrics     []MetricPoint     `json:"metrics"`
+	Connections []ConnectionEvent    `json:"connections"`
+	Metrics     []MetricPoint        `json:"metrics"`
+	Summary     DeviceHistorySummary `json:"summary"`
 }
 
 type AgentEvent struct {
