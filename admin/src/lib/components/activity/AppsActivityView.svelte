@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { ArrowLeft, History, RefreshCw } from 'lucide-svelte';
+	import { ArrowLeft, History, RefreshCw, Search } from 'lucide-svelte';
 	import { activityApi } from '$api/endpoints';
 	import { inventory } from '$stores/inventory.svelte';
 	import type { ActivityLogGroup, AppActivityEntry } from '$api/types';
 	import Button from '$components/ui/Button.svelte';
+	import Input from '$components/ui/Input.svelte';
 	import TimelineModal from './TimelineModal.svelte';
 	import { formatDuration } from '$utils/format';
 
@@ -17,6 +18,7 @@
 	let entries = $state<AppActivityEntry[]>([]);
 	let sortKey = $state<'started_at' | 'app_name' | 'duration_s' | 'username'>('started_at');
 	let sortDesc = $state(true);
+	let query = $state('');
 	let timelineOpen = $state(false);
 	let timelineAt = $state('');
 
@@ -44,14 +46,25 @@
 		}
 	}
 
-	const sorted = $derived(
-		[...entries].sort((a, b) => {
+	const sorted = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		const filtered = q
+			? entries.filter(
+					(e) =>
+						e.app_name.toLowerCase().includes(q) ||
+						e.window_title.toLowerCase().includes(q) ||
+						(e.username || '').toLowerCase().includes(q) ||
+						e.started_at.toLowerCase().includes(q)
+				)
+			: entries;
+		return [...filtered].sort((a, b) => {
 			const av = a[sortKey];
 			const bv = b[sortKey];
 			const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv));
 			return sortDesc ? -cmp : cmp;
-		})
-	);
+		});
+	});
+	const totalDuration = $derived(sorted.reduce((acc, e) => acc + (e.duration_s || 0), 0));
 </script>
 
 <div class="space-y-3">
@@ -88,6 +101,15 @@
 			</table>
 		</div>
 	{:else}
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="relative w-64">
+				<Search class="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+				<Input bind:value={query} placeholder="Search app, title, user, or time..." class="h-7 pl-8 text-xs" />
+			</div>
+			<div class="text-xs text-muted-foreground tabular-nums">
+				{sorted.length} records · total {formatDuration(totalDuration)}
+			</div>
+		</div>
 		<div class="rounded-md border border-border bg-surface overflow-hidden">
 			<table class="w-full text-xs">
 				<thead class="bg-surface-alt text-muted-foreground border-b border-border">

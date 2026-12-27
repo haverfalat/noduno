@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { ArrowLeft, History, RefreshCw } from 'lucide-svelte';
+	import { ArrowLeft, History, RefreshCw, Search } from 'lucide-svelte';
 	import { activityApi } from '$api/endpoints';
 	import { inventory } from '$stores/inventory.svelte';
 	import type { ActivityLogGroup, DiskActivityEntry } from '$api/types';
 	import Button from '$components/ui/Button.svelte';
 	import Badge from '$components/ui/Badge.svelte';
+	import Input from '$components/ui/Input.svelte';
+	import Select from '$components/ui/Select.svelte';
 	import TimelineModal from './TimelineModal.svelte';
 
 	interface Props {
@@ -17,6 +19,8 @@
 	let entries = $state<DiskActivityEntry[]>([]);
 	let sortKey = $state<'event_time' | 'event_type' | 'username' | 'path1'>('event_time');
 	let sortDesc = $state(true);
+	let query = $state('');
+	let typeFilter = $state('');
 	let timelineOpen = $state(false);
 	let timelineAt = $state('');
 
@@ -44,12 +48,23 @@
 		}
 	}
 
-	const sorted = $derived(
-		[...entries].sort((a, b) => {
+	const sorted = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		const filtered = entries.filter((e) => {
+			if (typeFilter && e.event_type !== typeFilter) return false;
+			if (!q) return true;
+			return (
+				e.path1.toLowerCase().includes(q) ||
+				(e.path2 || '').toLowerCase().includes(q) ||
+				(e.username || '').toLowerCase().includes(q) ||
+				e.event_time.toLowerCase().includes(q)
+			);
+		});
+		return [...filtered].sort((a, b) => {
 			const cmp = String(a[sortKey]).localeCompare(String(b[sortKey]));
 			return sortDesc ? -cmp : cmp;
-		})
-	);
+		});
+	});
 </script>
 
 <div class="space-y-3">
@@ -86,6 +101,23 @@
 			</table>
 		</div>
 	{:else}
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<div class="flex items-center gap-2">
+				<div class="relative w-64">
+					<Search class="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+					<Input bind:value={query} placeholder="Search path, user, or time..." class="h-7 pl-8 text-xs" />
+				</div>
+				<Select bind:value={typeFilter} class="h-7 w-32 text-xs">
+					<option value="">All types</option>
+					<option value="created">created</option>
+					<option value="modified">modified</option>
+					<option value="moved">moved</option>
+					<option value="renamed">renamed</option>
+					<option value="deleted">deleted</option>
+				</Select>
+			</div>
+			<div class="text-xs text-muted-foreground tabular-nums">{sorted.length} events</div>
+		</div>
 		<div class="rounded-md border border-border bg-surface overflow-hidden">
 			<table class="w-full text-xs">
 				<thead class="bg-surface-alt text-muted-foreground border-b border-border">

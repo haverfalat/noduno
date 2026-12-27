@@ -27,7 +27,14 @@ func splitAuditTerms(raw string) []string {
 
 func parseAuditTime(raw string, endOfDay bool) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05", "2006-01-02T15:04:05"} {
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05",
+		"2006-01-02T15:04",
+		"2006-01-02 15:04",
+	} {
 		if t, err := time.Parse(layout, raw); err == nil {
 			return t.UTC(), true
 		}

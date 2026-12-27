@@ -2,6 +2,8 @@ package audit
 
 import (
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -23,12 +25,58 @@ func (s *Handler) deviceHistory(c fiber.Ctx) error {
 	if !allowed {
 		return fiber.ErrForbidden
 	}
+	limit := 500
+	if q := strings.TrimSpace(c.Query("limit")); q != "" {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 && n <= 3000 {
+			limit = n
+		}
+	}
+
+	mWhere := []string{"device=?"}
+	mArgs := []any{id}
+	fromRaw := strings.TrimSpace(c.Query("from"))
+	toRaw := strings.TrimSpace(c.Query("to"))
+	rangeRaw := strings.ToLower(strings.TrimSpace(c.Query("range")))
+	if fromRaw != "" {
+		if ts, ok := parseAuditTime(fromRaw, false); ok {
+			mWhere = append(mWhere, "at >= ?")
+			mArgs = append(mArgs, ts)
+		}
+	} else if rangeRaw != "" && rangeRaw != "all" {
+		var dur time.Duration
+		switch rangeRaw {
+		case "15m":
+			dur = 15 * time.Minute
+		case "1h":
+			dur = time.Hour
+		case "6h":
+			dur = 6 * time.Hour
+		case "24h":
+			dur = 24 * time.Hour
+		case "7d":
+			dur = 7 * 24 * time.Hour
+		case "30d":
+			dur = 30 * 24 * time.Hour
+		}
+		if dur > 0 {
+			mWhere = append(mWhere, "at >= ?")
+			mArgs = append(mArgs, time.Now().UTC().Add(-dur))
+		}
+	}
+	if toRaw != "" {
+		if ts, ok := parseAuditTime(toRaw, true); ok {
+			mWhere = append(mWhere, "at <= ?")
+			mArgs = append(mArgs, ts)
+		}
+	}
+	mArgs = append(mArgs, limit)
+
 	var hist protocol.DeviceHistory
 	_ = s.DB.Raw(`select id, device, event, to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
 		duration_s, version, ip from connection_events where device=? order by id desc limit 600`, id).Scan(&hist.Connections).Error
-	_ = s.DB.Raw(`select to_char(at at time zone 'UTC', 'HH24:MI:SS') as at,
+	_ = s.DB.Raw(`select to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as at,
 		cpu_pct, mem_pct, disk_pct, net_rx_bps, net_tx_bps, battery_pct, temp_c
-		from metrics_history where device=? order by id desc limit 120`, id).Scan(&hist.Metrics).Error
+		from metrics_history where `+strings.Join(mWhere, " and ")+` order by id desc limit ?`, mArgs...).Scan(&hist.Metrics).Error
 	if hist.Connections == nil {
 		hist.Connections = []protocol.ConnectionEvent{}
 	}

@@ -34,6 +34,28 @@
 	let fromDate = $state('');
 	let toDate = $state('');
 	let limit = $state(200);
+	let actionPrefix = $state('');
+
+	const eventChips = [
+		{ id: '', label: 'All Events' },
+		{ id: 'network.', label: 'Network' },
+		{ id: 'hardware.', label: 'Hardware' },
+		{ id: 'system.', label: 'System' },
+		{ id: 'session.', label: 'Sessions' },
+		{ id: 'app.,browser.', label: 'Apps & Tabs' },
+		{ id: 'process.', label: 'Processes' },
+		{ id: 'network.port.', label: 'Ports' },
+		{ id: 'software.', label: 'Software' },
+		{ id: 'security.', label: 'Security' },
+		{ id: 'clipboard.', label: 'Clipboard' }
+	];
+
+	function selectChip(id: string) {
+		actionPrefix = id;
+		if (id) category = 'device_activity';
+		else if (category === 'device_activity') category = '';
+		void load();
+	}
 
 	const deviceMap = $derived(new Map(inventory.devices.map((d) => [d.ID, d])));
 
@@ -108,6 +130,7 @@
 			q,
 			device: deviceId !== undefined ? String(deviceId) : device,
 			username,
+			action: actionPrefix || undefined,
 			category,
 			severity,
 			errors_only: errorsOnly,
@@ -137,6 +160,7 @@
 		sort = '';
 		fromDate = '';
 		toDate = '';
+		actionPrefix = '';
 		limit = 200;
 		void load();
 	}
@@ -244,11 +268,11 @@
 		<div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
 			<label class="inline-flex items-center gap-1.5">
 				<span>From</span>
-				<Input bind:value={fromDate} type="date" class="h-7 w-36 text-xs" />
+				<Input bind:value={fromDate} type="datetime-local" class="h-7 w-44 text-xs" />
 			</label>
 			<label class="inline-flex items-center gap-1.5">
 				<span>To</span>
-				<Input bind:value={toDate} type="date" class="h-7 w-36 text-xs" />
+				<Input bind:value={toDate} type="datetime-local" class="h-7 w-44 text-xs" />
 			</label>
 			<label class="inline-flex items-center gap-1.5">
 				<input type="checkbox" bind:checked={errorsOnly} onchange={() => void load()} />
@@ -264,6 +288,17 @@
 				</Select>
 			</label>
 			{#if embedded}<span class="ml-auto tabular-nums">{events.length} events</span>{/if}
+		</div>
+		<div class="flex flex-wrap items-center gap-1">
+			{#each eventChips as chip}
+				<button
+					type="button"
+					onclick={() => selectChip(chip.id)}
+					class={`px-2 py-0.5 rounded text-[11px] border transition-colors ${actionPrefix === chip.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-muted-foreground border-border hover:text-foreground'}`}
+				>
+					{chip.label}
+				</button>
+			{/each}
 		</div>
 	</form>
 
