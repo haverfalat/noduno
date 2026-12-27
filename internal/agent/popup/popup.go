@@ -54,7 +54,11 @@ func ShowDirect(req protocol.PopupRequest) (protocol.PopupResult, error) {
 		zenity.Context(ctx),
 		zenity.Title(req.Title),
 		zenity.OKLabel(req.Buttons[0]),
+		zenity.Modal(),
 	}
+	doneFG := make(chan struct{})
+	defer close(doneFG)
+	go bringPopupToForeground(doneFG)
 	if len(req.Buttons) > 1 {
 		opts = append(opts, zenity.CancelLabel(req.Buttons[1]))
 	}
