@@ -367,7 +367,7 @@
 	/>
 
 	</div>
-	<Touchpad canvas={canvasEl} enabled={connected && hasFrame && controlOn} send={(frame) => session?.send({ display: Number(selectedDisplay), ...frame })}>
+	<Touchpad canvas={canvasEl} enabled={connected && hasFrame && controlOn} bind:zoom send={(frame) => session?.send({ display: Number(selectedDisplay), ...frame })}>
 	<div data-screen-viewport class="flex-1 min-w-0 min-h-0 overflow-auto bg-black"><div style:width={zoom*100+"%"} style:height={zoom*100+"%"} class={`relative ${actualSize ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'}`}>
 		<canvas
 			bind:this={canvasEl}
