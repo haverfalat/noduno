@@ -102,6 +102,27 @@
 	}: Props = $props();
 
 	let keysMenuOpen = $state(false);
+	let keysBtnWrap = $state<HTMLDivElement | null>(null);
+	let keysMenuPos = $state({ left: 8, top: 48 });
+
+	function toggleKeysMenu() {
+		if (keysMenuOpen) {
+			keysMenuOpen = false;
+			return;
+		}
+		const rect = keysBtnWrap?.getBoundingClientRect();
+		if (rect) {
+			const menuW = 196;
+			const menuH = 230;
+			const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.left));
+			const top =
+				rect.bottom + 6 + menuH <= window.innerHeight
+					? rect.bottom + 6
+					: Math.max(8, rect.top - menuH - 6);
+			keysMenuPos = { left, top };
+		}
+		keysMenuOpen = true;
+	}
 </script>
 
 <div class="shrink-0 border-b border-border px-2.5 py-2 flex flex-wrap items-center gap-1.5">
@@ -197,12 +218,22 @@
 		</Button>
 	{/if}
 
-	<div class="relative">
-		<Button size="sm" variant="secondary" onclick={() => (keysMenuOpen = !keysMenuOpen)} disabled={!connected}>
+	<div bind:this={keysBtnWrap} class="relative">
+		<Button size="sm" variant="secondary" onclick={toggleKeysMenu} disabled={!connected}>
 			<Keyboard class="h-3.5 w-3.5" /> Keys
 		</Button>
 		{#if keysMenuOpen}
-			<div class="absolute right-0 mt-1 w-48 rounded border border-border bg-surface shadow-lg z-30 py-1">
+			<button
+				type="button"
+				class="fixed inset-0 z-[9998] cursor-default bg-transparent"
+				aria-label="Close keys menu"
+				onclick={() => (keysMenuOpen = false)}
+			></button>
+			<div
+				class="fixed z-[9999] w-48 rounded-md border border-border bg-surface shadow-xl py-1"
+				style:left={`${keysMenuPos.left}px`}
+				style:top={`${keysMenuPos.top}px`}
+			>
 				{#each protocol === 'vnc' ? SHORTCUT_KEYS.filter((k) => k.label === 'Ctrl+Alt+Del') : SHORTCUT_KEYS as item}
 					<button
 						type="button"
