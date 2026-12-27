@@ -194,6 +194,12 @@ func Run(cfg BuildConfig) {
 		return
 	}
 	if *worker {
+		if os.Getenv("GOGC") == "" {
+			debug.SetGCPercent(50)
+		}
+		if os.Getenv("GOMEMLIMIT") == "" {
+			debug.SetMemoryLimit(64 << 20)
+		}
 		go cleanupStaleTempFiles()
 		go lock.ResetOnStartup()
 		var config deployment.Config

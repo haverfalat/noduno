@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -43,14 +44,18 @@ func sessionLoop(c client.Client) {
 				}
 				switch ticket.Kind {
 				case "files":
+					defer debug.FreeOSMemory()
 					nativeFiles(stream)
 				case "terminal":
 					nativeTerminal(stream)
 				case "screen":
+					defer debug.FreeOSMemory()
 					nativeScreen(stream)
 				case "rdp":
+					defer debug.FreeOSMemory()
 					rdp.Serve(stream)
 				case "camera":
+					defer debug.FreeOSMemory()
 					nativeCamera(stream)
 				case "audio":
 					nativeAudioStream(stream)

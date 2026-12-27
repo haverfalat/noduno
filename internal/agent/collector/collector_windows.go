@@ -7,6 +7,7 @@ import (
 	"noduno/internal/agent/ipc"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -21,18 +22,36 @@ var (
 	pIsWindowVisible       = colU32.NewProc("IsWindowVisible")
 	pEnumWindows           = colU32.NewProc("EnumWindows")
 	pQueryFullProcImageW   = colK32.NewProc("QueryFullProcessImageNameW")
+
+	winActiveMu       sync.Mutex
+	winActiveApp      string
+	winActiveTitle    string
+	winActiveCachedAt time.Time
 )
 
 func GetActiveWindowTitle() (appName, title string) {
+	winActiveMu.Lock()
+	if time.Since(winActiveCachedAt) < 1500*time.Millisecond {
+		a, t := winActiveApp, winActiveTitle
+		winActiveMu.Unlock()
+		return a, t
+	}
+	winActiveMu.Unlock()
 
 	resp, err := ipc.Call(ipc.Request{Op: "window.active"}, 2*time.Second)
 	if err == nil && resp.OK && resp.Output != "" {
 		if parts := strings.SplitN(resp.Output, "\x00", 2); len(parts) == 2 {
-			return parts[0], parts[1]
+			appName, title = parts[0], parts[1]
+		} else {
+			appName, title = "", resp.Output
 		}
-		return "", resp.Output
+	} else {
+		appName, title = ReadLocalForegroundWindow()
 	}
-	return ReadLocalForegroundWindow()
+	winActiveMu.Lock()
+	winActiveApp, winActiveTitle, winActiveCachedAt = appName, title, time.Now()
+	winActiveMu.Unlock()
+	return appName, title
 }
 
 func SnapshotOpenWindows() map[string]string {

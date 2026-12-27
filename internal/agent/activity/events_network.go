@@ -173,8 +173,43 @@ func (m *networkMonitor) checkPublicIP(emit eventEmitFn) {
 	m.lastPubIP = ip
 }
 
-func (m *networkMonitor) tickPorts(emit eventEmitFn) {
-	cur := snapshotListeningPorts()
+func (m *networkMonitor) lookupProc(pid int32) (string, string) {
+	if pid <= 0 {
+		return "", ""
+	}
+	if cp, ok := m.procCache[pid]; ok {
+		return cp.name, cp.exe
+	}
+	if p, err := process.NewProcess(pid); err == nil {
+		name, _ := p.Name()
+		exe, _ := p.Exe()
+		m.procCache[pid] = cachedProc{name: name, exe: exe}
+		return name, exe
+	}
+	return "", ""
+}
+
+func (m *networkMonitor) tickConnections(emit eventEmitFn, logPorts, logOutbound bool) {
+	if !logPorts && !logOutbound {
+		return
+	}
+	conns, err := gnet.Connections("inet")
+	if err != nil {
+		return
+	}
+	if len(m.procCache) > 1024 {
+		clear(m.procCache)
+	}
+	if logPorts {
+		m.diffPorts(conns, emit)
+	}
+	if logOutbound {
+		m.diffOutbound(conns, emit)
+	}
+}
+
+func (m *networkMonitor) diffPorts(conns []gnet.ConnectionStat, emit eventEmitFn) {
+	cur := extractListeningPorts(conns, m.lookupProc)
 	emitted := 0
 	for k, p := range cur {
 		if _, existed := m.lastPorts[k]; !existed && emitted < 12 {
@@ -199,13 +234,8 @@ func (m *networkMonitor) tickPorts(emit eventEmitFn) {
 	m.lastPorts = cur
 }
 
-func (m *networkMonitor) tickOutbound(emit eventEmitFn) {
-	conns, err := gnet.Connections("tcp")
-	if err != nil {
-		return
-	}
+func (m *networkMonitor) diffOutbound(conns []gnet.ConnectionStat, emit eventEmitFn) {
 	now := time.Now()
-	// Prune old dedup entries (>10m)
 	if len(m.seenOutbound) > 512 {
 		cutoff := now.Add(-10 * time.Minute)
 		for k, t := range m.seenOutbound {
@@ -214,27 +244,15 @@ func (m *networkMonitor) tickOutbound(emit eventEmitFn) {
 			}
 		}
 	}
-	if len(m.procCache) > 1024 {
-		clear(m.procCache)
-	}
 	emitted := 0
 	for _, c := range conns {
-		if c.Status != "ESTABLISHED" || c.Raddr.IP == "" || c.Raddr.Port == 0 || c.Pid == m.selfPID {
+		if c.Type == 2 || c.Status != "ESTABLISHED" || c.Raddr.IP == "" || c.Raddr.Port == 0 || c.Pid == m.selfPID {
 			continue
 		}
 		if c.Raddr.IP == "127.0.0.1" || c.Raddr.IP == "::1" || c.Raddr.IP == "0.0.0.0" {
 			continue
 		}
-		procName, exePath := "", ""
-		if c.Pid > 0 {
-			if cp, ok := m.procCache[c.Pid]; ok {
-				procName, exePath = cp.name, cp.exe
-			} else if p, err := process.NewProcess(c.Pid); err == nil {
-				procName, _ = p.Name()
-				exePath, _ = p.Exe()
-				m.procCache[c.Pid] = cachedProc{name: procName, exe: exePath}
-			}
-		}
+		procName, exePath := m.lookupProc(c.Pid)
 		key := fmt.Sprintf("%s|%s|%d", procName, c.Raddr.IP, c.Raddr.Port)
 		if prev, ok := m.seenOutbound[key]; ok && now.Sub(prev) < 10*time.Minute {
 			continue
@@ -474,11 +492,30 @@ func snapshotDNSServers() string {
 }
 
 func snapshotListeningPorts() map[string]portSnap {
-	out := map[string]portSnap{}
 	conns, err := gnet.Connections("inet")
 	if err != nil {
-		return out
+		return map[string]portSnap{}
 	}
+	cache := map[int32]cachedProc{}
+	return extractListeningPorts(conns, func(pid int32) (string, string) {
+		if pid <= 0 {
+			return "", ""
+		}
+		if cp, ok := cache[pid]; ok {
+			return cp.name, cp.exe
+		}
+		if p, err := process.NewProcess(pid); err == nil {
+			n, _ := p.Name()
+			e, _ := p.Exe()
+			cache[pid] = cachedProc{name: n, exe: e}
+			return n, e
+		}
+		return "", ""
+	})
+}
+
+func extractListeningPorts(conns []gnet.ConnectionStat, lookup func(int32) (string, string)) map[string]portSnap {
+	out := map[string]portSnap{}
 	for _, c := range conns {
 		if c.Status != "LISTEN" && c.Status != "" {
 			continue
@@ -494,13 +531,7 @@ func snapshotListeningPorts() map[string]portSnap {
 		if _, exists := out[key]; exists {
 			continue
 		}
-		procName, exePath := "", ""
-		if c.Pid > 0 {
-			if p, err := process.NewProcess(c.Pid); err == nil {
-				procName, _ = p.Name()
-				exePath, _ = p.Exe()
-			}
-		}
+		procName, exePath := lookup(c.Pid)
 		out[key] = portSnap{
 			proto: proto,
 			addr:  c.Laddr.IP,

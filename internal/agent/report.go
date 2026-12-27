@@ -185,7 +185,7 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 		go watchAudio(c, arm, ready)
 		arm <- struct{}{}
 	}
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	usage := make(chan protocol.Report, 1)
 	go func() {
@@ -201,9 +201,10 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 	var lastRunningWrite time.Time
 	var lastHealthWrite time.Time
 	var lastSessionPoll time.Time
+	var lastAudioPoll time.Time
 	send := true
 	for {
-		if healthPath != "" && time.Since(lastRunningWrite) >= 5*time.Second {
+		if healthPath != "" && time.Since(lastRunningWrite) >= 10*time.Second {
 			_ = os.WriteFile(healthPath+".running", []byte("alive"), 0600)
 			lastRunningWrite = time.Now()
 		}
@@ -213,7 +214,7 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 			if err == client.Unauthorized || (once && err != nil) {
 				log.Fatal(err)
 			}
-			if err == nil && healthPath != "" && presenceHealthy.Load() && time.Since(lastHealthWrite) >= 5*time.Second {
+			if err == nil && healthPath != "" && presenceHealthy.Load() && time.Since(lastHealthWrite) >= 10*time.Second {
 				_ = os.WriteFile(healthPath, []byte("healthy"), 0600)
 				lastHealthWrite = time.Now()
 			}
@@ -222,10 +223,10 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 				return
 			}
 			send = false
-			nextReport = time.Now().Add(5 * time.Second)
+			nextReport = time.Now().Add(10 * time.Second)
 			if err != nil {
 				log.Print(err)
-				nextReport = time.Now().Add(time.Second)
+				nextReport = time.Now().Add(2 * time.Second)
 			} else if enabled && len(settings) > 0 {
 				message := ""
 				for _, setting := range settings {
@@ -234,6 +235,7 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 					}
 				}
 				r.Audio = audioState(enabled)
+				lastAudioPoll = time.Now()
 				if message != "" {
 					r.Audio.Message = message
 				}
@@ -268,7 +270,7 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 			}
 			send = true
 		case now := <-tick.C:
-			if now.Sub(lastSessionPoll) >= 3*time.Second {
+			if now.Sub(lastSessionPoll) >= 10*time.Second {
 				lastSessionPoll = now
 				sessions, helper := collectSessionReport()
 				if !reflect.DeepEqual(sessions, r.UserSessions) || !reflect.DeepEqual(helper, r.SessionHelper) {
@@ -284,10 +286,13 @@ func reportLoop(c client.Client, r protocol.Report, once bool) {
 					send = true
 				}
 			}
-			audio := audioState(enabled)
-			if !reflect.DeepEqual(audio, r.Audio) {
-				r.Audio = audio
-				send = true
+			if enabled && now.Sub(lastAudioPoll) >= 10*time.Second {
+				lastAudioPoll = now
+				audio := audioState(enabled)
+				if !reflect.DeepEqual(audio, r.Audio) {
+					r.Audio = audio
+					send = true
+				}
 			}
 			if now.After(nextReport) {
 				send = true

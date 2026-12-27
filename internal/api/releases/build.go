@@ -90,8 +90,8 @@ func buildAgent(server, secret, version, goos, goarch string) (string, error) {
 		ext = ".exe"
 	}
 	out := filepath.Join(os.TempDir(), "noduno-agent-"+protocol.NewID()+ext)
-	ld := fmt.Sprintf("-X noduno/pkg/buildinfo.Version=%s", version)
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ld, "-o", out, "./cmd/agent")
+	ld := fmt.Sprintf("-s -w -buildid= -X noduno/pkg/buildinfo.Version=%s", version)
+	cmd := exec.Command("go", "build", "-trimpath", "-gcflags=all=-l", "-ldflags", ld, "-o", out, "./cmd/agent")
 	if cmd.Dir = os.Getenv("NODUNO_SOURCE"); cmd.Dir == "" {
 		cmd.Dir = "."
 	}

@@ -22,6 +22,11 @@ var (
 	linuxKdotool      string
 	linuxXdotool      string
 	linuxWmctrl       string
+
+	linuxWinMu       sync.Mutex
+	linuxWinApp      string
+	linuxWinTitle    string
+	linuxWinCachedAt time.Time
 )
 
 func initLinuxWinTools() {
@@ -35,6 +40,22 @@ func initLinuxWinTools() {
 }
 
 func GetActiveWindowTitle() (appName, title string) {
+	linuxWinMu.Lock()
+	if time.Since(linuxWinCachedAt) < 1500*time.Millisecond {
+		a, t := linuxWinApp, linuxWinTitle
+		linuxWinMu.Unlock()
+		return a, t
+	}
+	linuxWinMu.Unlock()
+
+	appName, title = queryLinuxActiveWindow()
+	linuxWinMu.Lock()
+	linuxWinApp, linuxWinTitle, linuxWinCachedAt = appName, title, time.Now()
+	linuxWinMu.Unlock()
+	return appName, title
+}
+
+func queryLinuxActiveWindow() (appName, title string) {
 	initLinuxWinTools()
 
 	// Hyprland

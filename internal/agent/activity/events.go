@@ -157,11 +157,8 @@ func (e *eventMonitor) run() {
 
 		case <-medTick.C:
 			fl := e.currentFlags()
-			if fl.ports {
-				netMon.tickPorts(e.emit)
-			}
-			if fl.outbound {
-				netMon.tickOutbound(e.emit)
+			if fl.ports || fl.outbound {
+				netMon.tickConnections(e.emit, fl.ports, fl.outbound)
 			}
 			if fl.hardware {
 				hwMon.tickFast(e.emit)

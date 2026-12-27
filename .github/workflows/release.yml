@@ -188,12 +188,12 @@ jobs:
           set -eu
           mkdir -p dist
           if [ "$BUILD_API" = "true" ]; then
-            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/api-linux-amd64 ./cmd/api
-            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -buildid=" -o dist/api-linux-amd64 ./cmd/api
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -buildid=" -o dist/api-linux-arm64 ./cmd/api
           fi
           if [ "$BUILD_AGENT" = "true" ]; then
-            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-linux-amd64 ./cmd/agent
-            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -gcflags="all=-l" -ldflags "-s -w -buildid= -X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-linux-amd64 ./cmd/agent
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -gcflags="all=-l" -ldflags "-s -w -buildid= -X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -395,7 +395,7 @@ jobs:
           set -eu
           mkdir -p dist
           if [ "$BUILD_AGENT" = "true" ]; then
-            CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
+            CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -gcflags="all=-l" -ldflags "-s -w -buildid= -X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
           fi
           if [ "$BUILD_ADMIN" = "true" ]; then
             (cd admin && bun install --frozen-lockfile --ignore-scripts && bunx tauri build --no-bundle --config '{"build":{"beforeBuildCommand":""}}')
