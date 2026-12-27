@@ -17,12 +17,16 @@
 		canvas,
 		enabled,
 		zoom = $bindable(1),
+		panX = $bindable(0),
+		panY = $bindable(0),
 		send,
 		children
 	}: {
 		canvas: HTMLCanvasElement | null;
 		enabled: boolean;
 		zoom?: number;
+		panX?: number;
+		panY?: number;
 		send: (frame: Record<string, unknown>) => void;
 		children: Snippet;
 	} = $props();
@@ -61,55 +65,63 @@
 	let twoMidY = 0;
 	let twoMode: 'none' | 'scroll' | 'pinch' = 'none';
 	let pinchBaseZoom = 1;
+	let pinchBasePanX = 0;
+	let pinchBasePanY = 0;
 	let scrollAccX = 0;
 	let scrollAccY = 0;
 	let clickTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function measureCanvas() {
+		if (!canvas || !surface) return;
+		const rect = canvas.getBoundingClientRect();
+		const area = surface.getBoundingClientRect();
+		left = rect.left - area.left;
+		top = rect.top - area.top;
+		width = rect.width;
+		height = rect.height;
+	}
 
 	$effect(() => {
 		const el = canvas;
 		const surf = surface;
 		if (!el || !surf) return;
-		const measure = () => {
-			const rect = el.getBoundingClientRect();
-			const area = surf.getBoundingClientRect();
-			left = rect.left - area.left;
-			top = rect.top - area.top;
-			width = rect.width;
-			height = rect.height;
-		};
-		const observer = new ResizeObserver(measure);
+		measureCanvas();
+		const observer = new ResizeObserver(measureCanvas);
 		observer.observe(el);
 		observer.observe(surf);
-		const viewport = el.closest<HTMLElement>('[data-screen-viewport]');
-		viewport?.addEventListener('scroll', measure);
-		return () => {
-			observer.disconnect();
-			viewport?.removeEventListener('scroll', measure);
-		};
+		return () => observer.disconnect();
+	});
+
+	$effect(() => {
+		void zoom;
+		void panX;
+		void panY;
+		if (zoom <= MIN_ZOOM && (panX !== 0 || panY !== 0)) {
+			panX = 0;
+			panY = 0;
+		}
+		requestAnimationFrame(measureCanvas);
 	});
 
 	function clampZoom(v: number) {
-		return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(v * 100) / 100));
+		return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(v * 1000) / 1000));
 	}
 
-	function setZoomAround(nextZoom: number, clientX?: number, clientY?: number) {
-		const target = clampZoom(nextZoom);
+	function clampPan(nx: number, ny: number, z: number) {
 		const viewport = canvas?.closest<HTMLElement>('[data-screen-viewport]');
-		if (!viewport || target === zoom) {
-			zoom = target;
-			return;
-		}
-		const rect = viewport.getBoundingClientRect();
-		const focalX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
-		const focalY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
-		const ratio = target / zoom;
-		const nextScrollLeft = (viewport.scrollLeft + focalX) * ratio - focalX;
-		const nextScrollTop = (viewport.scrollTop + focalY) * ratio - focalY;
-		zoom = target;
-		requestAnimationFrame(() => {
-			viewport.scrollLeft = Math.max(0, nextScrollLeft);
-			viewport.scrollTop = Math.max(0, nextScrollTop);
-		});
+		if (!viewport || z <= MIN_ZOOM) return { x: 0, y: 0 };
+		const vw = viewport.clientWidth;
+		const vh = viewport.clientHeight;
+		return {
+			x: Math.max(vw - vw * z, Math.min(0, nx)),
+			y: Math.max(vh - vh * z, Math.min(0, ny))
+		};
+	}
+
+	function resetZoom() {
+		zoom = 1;
+		panX = 0;
+		panY = 0;
 	}
 
 	function mouse(action: string, button = 'left') {
@@ -183,6 +195,8 @@
 		twoMidY = twoStartMidY;
 		twoMode = 'none';
 		pinchBaseZoom = zoom;
+		pinchBasePanX = panX;
+		pinchBasePanY = panY;
 		scrollAccX = 0;
 		scrollAccY = 0;
 	}
@@ -234,10 +248,17 @@
 			if (twoMode === 'pinch') {
 				const viewport = canvas?.closest<HTMLElement>('[data-screen-viewport]');
 				if (viewport) {
-					viewport.scrollLeft -= mdx;
-					viewport.scrollTop -= mdy;
+					const vRect = viewport.getBoundingClientRect();
+					const nextZ = clampZoom(pinchBaseZoom * (curDist / twoStartDist));
+					const contentX = (twoStartMidX - vRect.left - pinchBasePanX) / pinchBaseZoom;
+					const contentY = (twoStartMidY - vRect.top - pinchBasePanY) / pinchBaseZoom;
+					const rawPanX = curMidX - vRect.left - contentX * nextZ;
+					const rawPanY = curMidY - vRect.top - contentY * nextZ;
+					const clamped = clampPan(rawPanX, rawPanY, nextZ);
+					zoom = nextZ;
+					panX = clamped.x;
+					panY = clamped.y;
 				}
-				setZoomAround(pinchBaseZoom * (curDist / twoStartDist), curMidX, curMidY);
 			} else if (twoMode === 'scroll') {
 				scrollAccX += mdx;
 				scrollAccY += mdy;
@@ -274,15 +295,18 @@
 		x = Math.max(0, Math.min(1, x + dx / Math.max(1, width)));
 		y = Math.max(0, Math.min(1, y + dy / Math.max(1, height)));
 		const viewport = canvas?.closest<HTMLElement>('[data-screen-viewport]');
-		if (viewport && canvas) {
+		if (viewport && canvas && zoom > MIN_ZOOM) {
 			const rect = canvas.getBoundingClientRect();
 			const view = viewport.getBoundingClientRect();
 			const px = rect.left + x * rect.width;
 			const py = rect.top + y * rect.height;
-			viewport.scrollBy(
-				px - Math.max(view.left + 12, Math.min(view.right - 12, px)),
-				py - Math.max(view.top + 12, Math.min(view.bottom - 12, py))
-			);
+			const overX = px - Math.max(view.left + 16, Math.min(view.right - 16, px));
+			const overY = py - Math.max(view.top + 16, Math.min(view.bottom - 16, py));
+			if (overX !== 0 || overY !== 0) {
+				const clamped = clampPan(panX - overX, panY - overY, zoom);
+				panX = clamped.x;
+				panY = clamped.y;
+			}
 		}
 		mouse('move');
 	}
@@ -479,7 +503,7 @@
 		{#if drag}
 			<span class="text-[11px] font-medium text-primary">Dragging</span>
 		{:else if zoom > MIN_ZOOM}
-			<button type="button" class="text-xs text-muted-foreground tabular-nums" onclick={() => setZoomAround(1)}>
+			<button type="button" class="text-xs text-muted-foreground tabular-nums" onclick={resetZoom}>
 				{Math.round(zoom * 100)}% (reset)
 			</button>
 		{/if}

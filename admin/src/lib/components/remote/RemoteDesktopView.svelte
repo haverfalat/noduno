@@ -60,6 +60,8 @@
 	let vncWs: WebSocket | null = null;
 
 	let zoom = $state(1);
+	let panX = $state(0);
+	let panY = $state(0);
 	let savedNotice = $state('');
 	let recorder: { stop: () => void } | null = null;
 	let frameQueue: FrameQueue | null = null;
@@ -741,13 +743,15 @@
 			canvas={canvasEl}
 			enabled={connected && hasFrame && controlOn}
 			bind:zoom
+			bind:panX
+			bind:panY
 			send={(frame) => session?.send({ display: Number(selectedDisplay), ...frame })}
 		>
-			<div data-screen-viewport class="flex-1 min-w-0 min-h-0 overflow-auto bg-black">
+			<div data-screen-viewport class="flex-1 min-w-0 min-h-0 overflow-hidden bg-black relative">
 				<div
-					style:width={zoom * 100 + '%'}
-					style:height={zoom * 100 + '%'}
-					class={`relative ${actualSize ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'}`}
+					style:transform={`translate3d(${panX}px, ${panY}px, 0) scale(${zoom})`}
+					style:transform-origin="0 0"
+					class={`w-full h-full will-change-transform relative ${actualSize ? 'overflow-auto' : 'flex items-center justify-center overflow-hidden'}`}
 				>
 					<canvas
 						bind:this={canvasEl}
