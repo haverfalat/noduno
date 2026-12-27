@@ -37,7 +37,7 @@ function createMediaRecorderFallback(
 	prefix: string,
 	finished: (capture: Capture | null, error?: string) => void
 ): { stop: () => void } | null {
-	if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) return null;
+	if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') return null;
 	let done = false;
 	const finishOnce = (capture: Capture | null, error?: string) => {
 		if (done) return;
@@ -45,12 +45,15 @@ function createMediaRecorderFallback(
 		finished(capture, error);
 	};
 
-	const stream = canvas.captureStream(Math.max(5, Math.min(fps || 10, 15)));
+	const targetFps = Math.max(15, Math.min(Math.round(fps || 30), 30));
+	const stream = canvas.captureStream(targetFps);
 	const mime =
 		['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
 			MediaRecorder.isTypeSupported(m)
 		) ?? '';
-	const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+	const opts: MediaRecorderOptions = { videoBitsPerSecond: 6_000_000 };
+	if (mime) opts.mimeType = mime;
+	const rec = new MediaRecorder(stream, opts);
 	const chunks: Blob[] = [];
 	rec.ondataavailable = (e) => {
 		if (e.data.size > 0) chunks.push(e.data);
@@ -69,7 +72,8 @@ function createMediaRecorderFallback(
 		const ext = outMime.includes('webm') ? 'webm' : 'mp4';
 		finishOnce({ blob: new Blob(chunks, { type: outMime }), name: `${prefix}-${Date.now()}.${ext}` });
 	};
-	rec.start(250);
+	// Start without short timeslices to avoid fragmented-MP4 stutter in players.
+	rec.start();
 	return {
 		stop: () => {
 			const guard = setTimeout(() => {
@@ -119,11 +123,13 @@ function createMp4Recorder(
 	};
 
 	const { width, height } = fitEvenDimensions(canvas.width, canvas.height);
-	const targetFps = Math.max(5, Math.min(Math.round(fps || 15), 24));
+	const targetFps = Math.max(15, Math.min(Math.round(fps || 30), 30));
+	const frameDurMs = 1000 / targetFps;
+	const frameDurUs = Math.round(1_000_000 / targetFps);
 	const scratch = document.createElement('canvas');
 	scratch.width = width;
 	scratch.height = height;
-	const sctx = scratch.getContext('2d');
+	const sctx = scratch.getContext('2d', { alpha: false });
 	if (!sctx) return null;
 
 	const target = new ArrayBufferTarget();
@@ -139,10 +145,11 @@ function createMp4Recorder(
 	let stopped = false;
 	let frameIdx = 0;
 	let chunksWritten = 0;
+	let startMs = 0;
+	let lastGrabMs = 0;
 	let lastTsUs = -1;
-	const startUs = performance.now() * 1000;
+	let rafId = 0;
 	let fallbackRec: { stop: () => void } | null = null;
-	let timer: ReturnType<typeof setInterval> | null = null;
 
 	const encoder = new VideoEncoder({
 		output: (chunk, meta) => {
@@ -158,9 +165,9 @@ function createMp4Recorder(
 			failed = true;
 			failReason = err instanceof Error ? err.message : String(err);
 			if (!stopped && chunksWritten === 0 && !fallbackRec) {
-				if (timer) {
-					clearInterval(timer);
-					timer = null;
+				if (rafId) {
+					cancelAnimationFrame(rafId);
+					rafId = 0;
 				}
 				fallbackRec = createMediaRecorderFallback(canvas, targetFps, prefix, finishOnce);
 			}
@@ -175,9 +182,10 @@ function createMp4Recorder(
 				codec,
 				width,
 				height,
-				bitrate: 2_500_000,
+				bitrate: 6_000_000,
 				framerate: targetFps,
-				hardwareAcceleration: 'prefer-software',
+				latencyMode: 'realtime',
+				hardwareAcceleration: 'no-preference',
 				avc: { format: 'avc' }
 			});
 			configured = true;
@@ -195,15 +203,20 @@ function createMp4Recorder(
 		return null;
 	}
 
-	const grab = () => {
-		if (stopped || failed || encoder.state !== 'configured') return;
-		if (encoder.encodeQueueSize > 4) return;
+	const grab = (nowMs: number) => {
+		if (stopped || failed) return;
+		rafId = requestAnimationFrame(grab);
+		if (encoder.state !== 'configured') return;
+		if (lastGrabMs > 0 && nowMs - lastGrabMs < frameDurMs * 0.85) return;
+		if (encoder.encodeQueueSize > 6) return;
+		if (startMs === 0) startMs = nowMs;
+		lastGrabMs = nowMs;
 		try {
 			sctx.drawImage(canvas, 0, 0, width, height);
-			let ts = Math.max(frameIdx * Math.round(1_000_000 / targetFps), Math.round(performance.now() * 1000 - startUs));
-			if (ts <= lastTsUs) ts = lastTsUs + 1000;
+			let ts = Math.round((nowMs - startMs) * 1000);
+			if (ts <= lastTsUs) ts = lastTsUs + frameDurUs;
 			lastTsUs = ts;
-			const vf = new VideoFrame(scratch, { timestamp: ts });
+			const vf = new VideoFrame(scratch, { timestamp: ts, duration: frameDurUs });
 			encoder.encode(vf, { keyFrame: frameIdx % (targetFps * 2) === 0 });
 			vf.close();
 			frameIdx++;
@@ -212,16 +225,15 @@ function createMp4Recorder(
 		}
 	};
 
-	grab();
-	timer = setInterval(grab, Math.round(1000 / targetFps));
+	rafId = requestAnimationFrame(grab);
 
 	return {
 		stop: () => {
 			if (stopped) return;
 			stopped = true;
-			if (timer) {
-				clearInterval(timer);
-				timer = null;
+			if (rafId) {
+				cancelAnimationFrame(rafId);
+				rafId = 0;
 			}
 			if (fallbackRec) {
 				fallbackRec.stop();
@@ -270,15 +282,8 @@ export function createCanvasRecorder(
 ): { stop: () => void } | null {
 	if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
 
-	// Prefer native MediaRecorder when it supports MP4 directly (fast, never hangs WebCodecs flush),
-	// otherwise use WebCodecs + mp4-muxer with software H.264 + flush timeout, falling back to MediaRecorder WebM.
-	if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
-		if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1') || MediaRecorder.isTypeSupported('video/mp4')) {
-			const nativeMp4 = createMediaRecorderFallback(canvas, fps, prefix, finished);
-			if (nativeMp4) return nativeMp4;
-		}
-	}
-
+	// Prefer WebCodecs + mp4-muxer (clean non-fragmented MP4 with exact frame durations & rAF pacing),
+	// falling back to continuous MediaRecorder when WebCodecs isn't available.
 	const mp4 = createMp4Recorder(canvas, fps, prefix, finished);
 	if (mp4) return mp4;
 
