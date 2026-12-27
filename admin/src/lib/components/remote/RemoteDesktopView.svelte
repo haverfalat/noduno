@@ -102,10 +102,6 @@
 	let containerEl = $state<HTMLDivElement | null>(null);
 
 	$effect(() => {
-		if (!rdpUsername && defaultUsername) rdpUsername = defaultUsername;
-	});
-
-	$effect(() => {
 		if (vncClient) {
 			vncClient.viewOnly = !controlOn;
 			vncClient.scaleViewport = !actualSize;
@@ -774,7 +770,7 @@
 								}}
 							>
 								<div class="font-semibold text-sm">RDP Sign In</div>
-								<Input bind:value={rdpUsername} placeholder="Username (or DOMAIN\user)" autocomplete="username" />
+								<Input bind:value={rdpUsername} placeholder="Username" autocomplete="username" />
 								<Input type="password" bind:value={rdpPassword} placeholder="Password" autocomplete="current-password" />
 								{#if authError}
 									<div class="text-destructive break-words">{authError}</div>
