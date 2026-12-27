@@ -120,9 +120,9 @@ func (e *eventMonitor) run() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
 
-	fastTick := time.NewTicker(1 * time.Second)
+	fastTick := time.NewTicker(2 * time.Second)
 	defer fastTick.Stop()
-	medTick := time.NewTicker(5 * time.Second)
+	medTick := time.NewTicker(10 * time.Second)
 	defer medTick.Stop()
 	slowTick := time.NewTicker(30 * time.Second)
 	defer slowTick.Stop()
@@ -157,9 +157,6 @@ func (e *eventMonitor) run() {
 
 		case <-medTick.C:
 			fl := e.currentFlags()
-			if fl.network {
-				netMon.tickNetwork(e.emit)
-			}
 			if fl.ports {
 				netMon.tickPorts(e.emit)
 			}
@@ -181,6 +178,9 @@ func (e *eventMonitor) run() {
 
 		case <-slowTick.C:
 			fl := e.currentFlags()
+			if fl.network {
+				netMon.tickNetwork(e.emit)
+			}
 			if fl.system {
 				sysMon.tickSlow(e.emit)
 			}

@@ -5,11 +5,27 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"noduno/internal/agent/sysmgmt"
 	"noduno/pkg/core/events"
 )
+
+var (
+	hwExtraToolsOnce sync.Once
+	hwBluetoothctl   string
+	hwLpstat         string
+	hwSmartctl       string
+)
+
+func initHwExtraTools() {
+	hwExtraToolsOnce.Do(func() {
+		hwBluetoothctl, _ = exec.LookPath("bluetoothctl")
+		hwLpstat, _ = exec.LookPath("lpstat")
+		hwSmartctl, _ = exec.LookPath("smartctl")
+	})
+}
 
 type hardwareExtraMonitor struct {
 	lastBT       map[string]string
@@ -84,8 +100,9 @@ func snapshotBluetooth() map[string]string {
 	defer cancel()
 	switch runtime.GOOS {
 	case "linux":
-		if _, err := exec.LookPath("bluetoothctl"); err == nil {
-			b, err := exec.CommandContext(ctx, "bluetoothctl", "devices", "Connected").Output()
+		initHwExtraTools()
+		if hwBluetoothctl != "" {
+			b, err := exec.CommandContext(ctx, hwBluetoothctl, "devices", "Connected").Output()
 			if err == nil {
 				for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 					fields := strings.Fields(line)
@@ -147,10 +164,11 @@ func snapshotPrinters() map[string]bool {
 			}
 		}
 	case "linux", "darwin":
-		if _, err := exec.LookPath("lpstat"); err == nil {
+		initHwExtraTools()
+		if hwLpstat != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if b, err := exec.CommandContext(ctx, "lpstat", "-p").Output(); err == nil {
+			if b, err := exec.CommandContext(ctx, hwLpstat, "-p").Output(); err == nil {
 				for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 					fields := strings.Fields(line)
 					if len(fields) >= 2 && fields[0] == "printer" {
@@ -166,10 +184,11 @@ func snapshotPrinters() map[string]bool {
 func snapshotPrintJobs() map[string]string {
 	out := map[string]string{}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		if _, err := exec.LookPath("lpstat"); err == nil {
+		initHwExtraTools()
+		if hwLpstat != "" {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if b, err := exec.CommandContext(ctx, "lpstat", "-W", "not-completed", "-o").Output(); err == nil {
+			if b, err := exec.CommandContext(ctx, hwLpstat, "-W", "not-completed", "-o").Output(); err == nil {
 				for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 					fields := strings.Fields(line)
 					if len(fields) >= 2 {
@@ -205,15 +224,16 @@ func checkSmartHealth() map[string]string {
 			}
 		}
 	case "linux", "darwin":
-		if _, err := exec.LookPath("smartctl"); err == nil {
-			if scan, err := exec.CommandContext(ctx, "smartctl", "--scan-open").Output(); err == nil {
+		initHwExtraTools()
+		if hwSmartctl != "" {
+			if scan, err := exec.CommandContext(ctx, hwSmartctl, "--scan-open").Output(); err == nil {
 				for _, line := range strings.Split(string(scan), "\n") {
 					fields := strings.Fields(line)
 					if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
 						continue
 					}
 					dev := fields[0]
-					if h, err := exec.CommandContext(ctx, "smartctl", "-H", dev).Output(); err == nil {
+					if h, err := exec.CommandContext(ctx, hwSmartctl, "-H", dev).Output(); err == nil {
 						low := strings.ToLower(string(h))
 						if strings.Contains(low, "failed") || strings.Contains(low, "bad") {
 							warnings[dev] = "SMART health check FAILED"

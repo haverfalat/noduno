@@ -14,11 +14,13 @@ import (
 
 var (
 	colU32                 = syscall.NewLazyDLL("user32.dll")
+	colK32                 = syscall.NewLazyDLL("kernel32.dll")
 	pGetForegroundWindow   = colU32.NewProc("GetForegroundWindow")
 	pGetWindowTextW        = colU32.NewProc("GetWindowTextW")
 	pGetWindowThreadProcID = colU32.NewProc("GetWindowThreadProcessId")
 	pIsWindowVisible       = colU32.NewProc("IsWindowVisible")
 	pEnumWindows           = colU32.NewProc("EnumWindows")
+	pQueryFullProcImageW   = colK32.NewProc("QueryFullProcessImageNameW")
 )
 
 func GetActiveWindowTitle() (appName, title string) {
@@ -104,9 +106,7 @@ func processNameByPID(pid uint32) string {
 	defer syscall.CloseHandle(h)
 	var exe [260]uint16
 	size := uint32(len(exe))
-	k32 := syscall.NewLazyDLL("kernel32.dll")
-	pQuery := k32.NewProc("QueryFullProcessImageNameW")
-	r, _, _ := pQuery.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&exe[0])), uintptr(unsafe.Pointer(&size)))
+	r, _, _ := pQueryFullProcImageW.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&exe[0])), uintptr(unsafe.Pointer(&size)))
 	if r == 0 || size == 0 {
 		return fmt.Sprintf("pid:%d", pid)
 	}

@@ -3,12 +3,32 @@
 package collector
 
 import (
+	"context"
 	"os/exec"
 	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	macWinMu       sync.Mutex
+	macWinApp      string
+	macWinTitle    string
+	macWinCachedAt time.Time
 )
 
 func GetActiveWindowTitle() (appName, title string) {
-	out, err := exec.Command("osascript", "-e", `tell application "System Events"
+	macWinMu.Lock()
+	if time.Since(macWinCachedAt) < 2*time.Second {
+		a, t := macWinApp, macWinTitle
+		macWinMu.Unlock()
+		return a, t
+	}
+	macWinMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "osascript", "-e", `tell application "System Events"
 set fp to first application process whose frontmost is true
 set aname to name of fp
 set wtitle to ""
@@ -22,13 +42,20 @@ end tell`).Output()
 	}
 	parts := strings.SplitN(strings.TrimSpace(string(out)), "|||", 2)
 	if len(parts) == 2 {
-		return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		appName, title = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	} else {
+		appName, title = strings.TrimSpace(string(out)), ""
 	}
-	return strings.TrimSpace(string(out)), ""
+	macWinMu.Lock()
+	macWinApp, macWinTitle, macWinCachedAt = appName, title, time.Now()
+	macWinMu.Unlock()
+	return appName, title
 }
 
 func SnapshotOpenWindows() map[string]string {
-	out, err := exec.Command("osascript", "-e", `tell application "System Events"
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "osascript", "-e", `tell application "System Events"
 set res to ""
 repeat with p in (every application process whose visible is true)
   set pname to name of p

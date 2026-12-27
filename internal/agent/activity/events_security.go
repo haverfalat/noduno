@@ -9,11 +9,25 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"noduno/internal/agent/sysmgmt"
 	"noduno/pkg/core/events"
 )
+
+var (
+	fwToolsOnce sync.Once
+	fwUfw       string
+	fwCmd       string
+)
+
+func initFwTools() {
+	fwToolsOnce.Do(func() {
+		fwUfw, _ = exec.LookPath("ufw")
+		fwCmd, _ = exec.LookPath("firewall-cmd")
+	})
+}
 
 type securityMonitor struct {
 	lastServices map[string]string
@@ -291,16 +305,17 @@ func snapshotFirewallState() string {
 		}
 		return strings.Join(states, "; ")
 	case "linux":
-		if _, err := exec.LookPath("ufw"); err == nil {
-			if out, err := exec.CommandContext(ctx, "ufw", "status").Output(); err == nil {
+		initFwTools()
+		if fwUfw != "" {
+			if out, err := exec.CommandContext(ctx, fwUfw, "status").Output(); err == nil {
 				first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 				if first != "" {
 					return first
 				}
 			}
 		}
-		if _, err := exec.LookPath("firewall-cmd"); err == nil {
-			if out, err := exec.CommandContext(ctx, "firewall-cmd", "--state").Output(); err == nil {
+		if fwCmd != "" {
+			if out, err := exec.CommandContext(ctx, fwCmd, "--state").Output(); err == nil {
 				return "firewalld: " + strings.TrimSpace(string(out))
 			}
 		}

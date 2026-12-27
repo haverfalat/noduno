@@ -81,8 +81,8 @@ func isMachineAccount(name string) bool {
 }
 
 func (l *appLogger) run(stop <-chan struct{}) {
-	pollTick := time.NewTicker(500 * time.Millisecond)
-	flushTick := time.NewTicker(4 * time.Second)
+	pollTick := time.NewTicker(2 * time.Second)
+	flushTick := time.NewTicker(5 * time.Second)
 	defer pollTick.Stop()
 	defer flushTick.Stop()
 

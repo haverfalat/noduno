@@ -46,7 +46,7 @@ type appMonitor struct {
 func newAppMonitor() *appMonitor {
 	return &appMonitor{
 		lastWindows: collector.SnapshotOpenWindows(),
-		lastProcs:   snapshotProcesses(),
+		lastProcs:   snapshotProcesses(nil),
 	}
 }
 
@@ -132,7 +132,7 @@ func (m *appMonitor) tickWindows(emit eventEmitFn) {
 }
 
 func (m *appMonitor) tickProcesses(emit eventEmitFn) {
-	cur := snapshotProcesses()
+	cur := snapshotProcesses(m.lastProcs)
 	now := time.Now()
 	emitted := 0
 	for pid, p := range cur {
@@ -196,15 +196,20 @@ func (m *appMonitor) tickSoftware(emit eventEmitFn) {
 	m.lastSoftware = cur
 }
 
-func snapshotProcesses() map[int32]procSnap {
-	out := map[int32]procSnap{}
+func snapshotProcesses(prev map[int32]procSnap) map[int32]procSnap {
+	out := make(map[int32]procSnap, len(prev))
 	procs, err := process.Processes()
 	if err != nil {
 		return out
 	}
-	names := map[int32]string{}
+	names := make(map[int32]string, len(procs))
 	now := time.Now()
 	for _, p := range procs {
+		if existing, ok := prev[p.Pid]; ok {
+			names[p.Pid] = existing.name
+			out[p.Pid] = existing
+			continue
+		}
 		n, err := p.Name()
 		if err != nil || n == "" {
 			continue
@@ -231,9 +236,11 @@ func snapshotProcesses() map[int32]procSnap {
 		}
 	}
 	for pid, s := range out {
-		if pn, ok := names[s.ppid]; ok {
-			s.parentName = pn
-			out[pid] = s
+		if s.parentName == "" {
+			if pn, ok := names[s.ppid]; ok {
+				s.parentName = pn
+				out[pid] = s
+			}
 		}
 	}
 	return out

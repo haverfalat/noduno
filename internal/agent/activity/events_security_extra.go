@@ -7,10 +7,23 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"noduno/pkg/core/events"
 )
+
+var (
+	journalctlOnce sync.Once
+	journalctlPath string
+)
+
+func getJournalctl() string {
+	journalctlOnce.Do(func() {
+		journalctlPath, _ = exec.LookPath("journalctl")
+	})
+	return journalctlPath
+}
 
 type securityExtraMonitor struct {
 	seenLogLines map[string]time.Time
@@ -47,9 +60,9 @@ func (m *securityExtraMonitor) tickAuthAndCrashes(emit eventEmitFn, logSecurity,
 
 	switch runtime.GOOS {
 	case "linux":
-		if _, err := exec.LookPath("journalctl"); err == nil {
+		if jc := getJournalctl(); jc != "" {
 			if logSecurity {
-				out, err := exec.CommandContext(ctx, "journalctl", "--since", "35 seconds ago", "--no-pager", "-n", "40", "-o", "short-iso").Output()
+				out, err := exec.CommandContext(ctx, jc, "--since", "35 seconds ago", "--no-pager", "-n", "40", "-o", "short-iso").Output()
 				if err == nil {
 					for _, line := range strings.Split(string(out), "\n") {
 						line = strings.TrimSpace(line)
@@ -70,7 +83,7 @@ func (m *securityExtraMonitor) tickAuthAndCrashes(emit eventEmitFn, logSecurity,
 				}
 			}
 			if logSystem {
-				out, err := exec.CommandContext(ctx, "journalctl", "-k", "--since", "35 seconds ago", "--no-pager", "-n", "30", "-o", "short-iso").Output()
+				out, err := exec.CommandContext(ctx, jc, "-k", "--since", "35 seconds ago", "--no-pager", "-n", "30", "-o", "short-iso").Output()
 				if err == nil {
 					for _, line := range strings.Split(string(out), "\n") {
 						line = strings.TrimSpace(line)

@@ -7,15 +7,32 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"noduno/internal/agent/ipc"
 )
 
+var (
+	idleToolsOnce   sync.Once
+	linuxXprintidle string
+	linuxGdbus      string
+	linuxLoginctl   string
+)
+
+func initIdleTools() {
+	idleToolsOnce.Do(func() {
+		linuxXprintidle, _ = exec.LookPath("xprintidle")
+		linuxGdbus, _ = exec.LookPath("gdbus")
+		linuxLoginctl, _ = exec.LookPath("loginctl")
+	})
+}
+
 func idleDuration() time.Duration {
-	if _, err := exec.LookPath("xprintidle"); err == nil {
+	initIdleTools()
+	if linuxXprintidle != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := ipc.LinuxUserCommand(ctx, "xprintidle").Output()
+		out, err := ipc.LinuxUserCommand(ctx, linuxXprintidle).Output()
 		cancel()
 		if err == nil {
 			if ms, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err == nil && ms >= 0 {
@@ -24,10 +41,10 @@ func idleDuration() time.Duration {
 		}
 	}
 
-	if _, err := exec.LookPath("gdbus"); err == nil {
+	if linuxGdbus != "" {
 		// GNOME / Mutter Wayland
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := ipc.LinuxUserCommand(ctx, "gdbus", "call", "--session",
+		out, err := ipc.LinuxUserCommand(ctx, linuxGdbus, "call", "--session",
 			"--dest", "org.gnome.Mutter.IdleMonitor",
 			"--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
 			"--method", "org.gnome.Mutter.IdleMonitor.GetIdletime").Output()
@@ -40,7 +57,7 @@ func idleDuration() time.Duration {
 
 		// KDE / freedesktop ScreenSaver
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
-		out2, err2 := ipc.LinuxUserCommand(ctx2, "gdbus", "call", "--session",
+		out2, err2 := ipc.LinuxUserCommand(ctx2, linuxGdbus, "call", "--session",
 			"--dest", "org.freedesktop.ScreenSaver",
 			"--object-path", "/org/freedesktop/ScreenSaver",
 			"--method", "org.freedesktop.ScreenSaver.GetSessionIdleTime").Output()
@@ -53,18 +70,20 @@ func idleDuration() time.Duration {
 	}
 
 	// Universal systemd-logind fallback (Hyprland, Sway, TTY, etc.)
-	if sess, ok := ipc.ActiveLinuxGUISession(); ok && sess.ID != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := exec.CommandContext(ctx, "loginctl", "show-session", sess.ID,
-			"-p", "IdleHint", "-p", "IdleSinceHint", "--value").Output()
-		cancel()
-		if err == nil {
-			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-			if len(lines) >= 2 && strings.EqualFold(strings.TrimSpace(lines[0]), "yes") {
-				if usec, err := strconv.ParseInt(strings.TrimSpace(lines[1]), 10, 64); err == nil && usec > 0 {
-					since := time.UnixMicro(usec)
-					if d := time.Since(since); d > 0 {
-						return d
+	if linuxLoginctl != "" {
+		if sess, ok := ipc.ActiveLinuxGUISession(); ok && sess.ID != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			out, err := exec.CommandContext(ctx, linuxLoginctl, "show-session", sess.ID,
+				"-p", "IdleHint", "-p", "IdleSinceHint", "--value").Output()
+			cancel()
+			if err == nil {
+				lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+				if len(lines) >= 2 && strings.EqualFold(strings.TrimSpace(lines[0]), "yes") {
+					if usec, err := strconv.ParseInt(strings.TrimSpace(lines[1]), 10, 64); err == nil && usec > 0 {
+						since := time.UnixMicro(usec)
+						if d := time.Since(since); d > 0 {
+							return d
+						}
 					}
 				}
 			}

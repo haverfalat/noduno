@@ -26,7 +26,7 @@ func StartActivityMonitor(c client.Client) {
 		prevDisplays := snapshotDisplayNames()
 		lastTick := time.Now()
 
-		tick := time.NewTicker(5 * time.Second)
+		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()
 
 		for range tick.C {

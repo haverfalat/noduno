@@ -151,7 +151,9 @@ func RunDarwinOverlay() {
 	runtime.LockOSThread()
 	parentPID := os.Getppid()
 	go func() {
-		for range time.NewTicker(1 * time.Second).C {
+		t := time.NewTicker(1 * time.Second)
+		defer t.Stop()
+		for range t.C {
 			if os.Getppid() != parentPID || os.Getppid() <= 1 {
 				os.Exit(0)
 			}

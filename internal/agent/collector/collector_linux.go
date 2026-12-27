@@ -9,16 +9,38 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"noduno/internal/agent/ipc"
 )
 
+var (
+	linuxWinToolsOnce sync.Once
+	linuxHyprctl      string
+	linuxSwaymsg      string
+	linuxKdotool      string
+	linuxXdotool      string
+	linuxWmctrl       string
+)
+
+func initLinuxWinTools() {
+	linuxWinToolsOnce.Do(func() {
+		linuxHyprctl, _ = exec.LookPath("hyprctl")
+		linuxSwaymsg, _ = exec.LookPath("swaymsg")
+		linuxKdotool, _ = exec.LookPath("kdotool")
+		linuxXdotool, _ = exec.LookPath("xdotool")
+		linuxWmctrl, _ = exec.LookPath("wmctrl")
+	})
+}
+
 func GetActiveWindowTitle() (appName, title string) {
+	initLinuxWinTools()
+
 	// Hyprland
-	if _, err := exec.LookPath("hyprctl"); err == nil {
+	if linuxHyprctl != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := ipc.LinuxUserCommand(ctx, "hyprctl", "activewindow", "-j").Output()
+		out, err := ipc.LinuxUserCommand(ctx, linuxHyprctl, "activewindow", "-j").Output()
 		cancel()
 		if err == nil && len(out) > 0 {
 			var w struct {
@@ -32,9 +54,9 @@ func GetActiveWindowTitle() (appName, title string) {
 	}
 
 	// Sway
-	if _, err := exec.LookPath("swaymsg"); err == nil {
+	if linuxSwaymsg != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := ipc.LinuxUserCommand(ctx, "swaymsg", "-t", "get_tree").Output()
+		out, err := ipc.LinuxUserCommand(ctx, linuxSwaymsg, "-t", "get_tree").Output()
 		cancel()
 		if err == nil && len(out) > 0 {
 			if app, ttl := parseSwayFocused(out); app != "" || ttl != "" {
@@ -44,16 +66,16 @@ func GetActiveWindowTitle() (appName, title string) {
 	}
 
 	// KDE Plasma / KWin Wayland
-	if _, err := exec.LookPath("kdotool"); err == nil {
+	if linuxKdotool != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		widOut, err := ipc.LinuxUserCommand(ctx, "kdotool", "getactivewindow").Output()
+		widOut, err := ipc.LinuxUserCommand(ctx, linuxKdotool, "getactivewindow").Output()
 		cancel()
 		if err == nil {
 			wid := strings.TrimSpace(string(widOut))
 			if wid != "" {
 				ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
-				clsOut, _ := ipc.LinuxUserCommand(ctx2, "kdotool", "getwindowclassname", wid).Output()
-				ttlOut, _ := ipc.LinuxUserCommand(ctx2, "kdotool", "getwindowname", wid).Output()
+				clsOut, _ := ipc.LinuxUserCommand(ctx2, linuxKdotool, "getwindowclassname", wid).Output()
+				ttlOut, _ := ipc.LinuxUserCommand(ctx2, linuxKdotool, "getwindowname", wid).Output()
 				cancel2()
 				cls := strings.TrimSpace(string(clsOut))
 				ttl := strings.TrimSpace(string(ttlOut))
@@ -65,16 +87,16 @@ func GetActiveWindowTitle() (appName, title string) {
 	}
 
 	// X11 (xdotool) with real process name via /proc/<pid>/comm
-	if _, err := exec.LookPath("xdotool"); err == nil {
+	if linuxXdotool != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		widOut, err := ipc.LinuxUserCommand(ctx, "xdotool", "getactivewindow").Output()
+		widOut, err := ipc.LinuxUserCommand(ctx, linuxXdotool, "getactivewindow").Output()
 		cancel()
 		if err == nil {
 			wid := strings.TrimSpace(string(widOut))
 			if wid != "" {
 				ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
-				ttlOut, _ := ipc.LinuxUserCommand(ctx2, "xdotool", "getwindowname", wid).Output()
-				pidOut, _ := ipc.LinuxUserCommand(ctx2, "xdotool", "getwindowpid", wid).Output()
+				ttlOut, _ := ipc.LinuxUserCommand(ctx2, linuxXdotool, "getwindowname", wid).Output()
+				pidOut, _ := ipc.LinuxUserCommand(ctx2, linuxXdotool, "getwindowpid", wid).Output()
 				cancel2()
 				ttl := strings.TrimSpace(string(ttlOut))
 				app := ""
@@ -137,9 +159,10 @@ func parseSwayFocused(raw []byte) (string, string) {
 }
 
 func SnapshotOpenWindows() map[string]string {
-	if _, err := exec.LookPath("wmctrl"); err == nil {
+	initLinuxWinTools()
+	if linuxWmctrl != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := ipc.LinuxUserCommand(ctx, "wmctrl", "-l").Output()
+		out, err := ipc.LinuxUserCommand(ctx, linuxWmctrl, "-l").Output()
 		cancel()
 		if err == nil {
 			res := map[string]string{}

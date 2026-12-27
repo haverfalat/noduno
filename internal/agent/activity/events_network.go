@@ -44,7 +44,13 @@ type networkMonitor struct {
 	lastPubCheckAt time.Time
 	lastPorts      map[string]portSnap
 	seenOutbound   map[string]time.Time
+	procCache      map[int32]cachedProc
 	selfPID        int32
+}
+
+type cachedProc struct {
+	name string
+	exe  string
 }
 
 func newNetworkMonitor() *networkMonitor {
@@ -58,6 +64,7 @@ func newNetworkMonitor() *networkMonitor {
 		lastProxy:    snapshotSystemProxy(),
 		lastPorts:    snapshotListeningPorts(),
 		seenOutbound: map[string]time.Time{},
+		procCache:    map[int32]cachedProc{},
 		selfPID:      int32(os.Getpid()),
 	}
 }
@@ -207,6 +214,9 @@ func (m *networkMonitor) tickOutbound(emit eventEmitFn) {
 			}
 		}
 	}
+	if len(m.procCache) > 1024 {
+		clear(m.procCache)
+	}
 	emitted := 0
 	for _, c := range conns {
 		if c.Status != "ESTABLISHED" || c.Raddr.IP == "" || c.Raddr.Port == 0 || c.Pid == m.selfPID {
@@ -217,9 +227,12 @@ func (m *networkMonitor) tickOutbound(emit eventEmitFn) {
 		}
 		procName, exePath := "", ""
 		if c.Pid > 0 {
-			if p, err := process.NewProcess(c.Pid); err == nil {
+			if cp, ok := m.procCache[c.Pid]; ok {
+				procName, exePath = cp.name, cp.exe
+			} else if p, err := process.NewProcess(c.Pid); err == nil {
 				procName, _ = p.Name()
 				exePath, _ = p.Exe()
+				m.procCache[c.Pid] = cachedProc{name: procName, exe: exePath}
 			}
 		}
 		key := fmt.Sprintf("%s|%s|%d", procName, c.Raddr.IP, c.Raddr.Port)

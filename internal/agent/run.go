@@ -204,10 +204,13 @@ func Run(cfg BuildConfig) {
 			cfgServer = config.Server
 		}
 		healthPath = *health
+		leasePath := filepath.Join(filepath.Dir(*configPath), "supervisor.lease")
 		go func() {
-			for range time.NewTicker(5 * time.Second).C {
-				stat, err := os.Stat(filepath.Join(filepath.Dir(*configPath), "supervisor.lease"))
-				identity, _ := os.ReadFile(filepath.Join(filepath.Dir(*configPath), "supervisor.lease"))
+			t := time.NewTicker(5 * time.Second)
+			defer t.Stop()
+			for range t.C {
+				stat, err := os.Stat(leasePath)
+				identity, _ := os.ReadFile(leasePath)
 				if err != nil || string(identity) != *lease || time.Since(stat.ModTime()) > 15*time.Second {
 					log.Fatal("Supervisor lease expired")
 				}
