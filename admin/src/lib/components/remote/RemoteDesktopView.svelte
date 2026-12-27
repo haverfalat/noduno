@@ -1,6 +1,6 @@
 <script lang="ts">
 	import PreviewControls from './PreviewControls.svelte';
-	import { openSession, openRawPortForwardSocket, type RemoteSession } from '$api/session';
+	import { openSession, openRawPortForwardSocket, type PortForwardChannel, type RemoteSession } from '$api/session';
 	import { promptDialog } from '$stores/dialog.svelte';
 	import {
 		parseMediaFrame,
@@ -59,7 +59,7 @@
 	let audioSession: RemoteSession | null = null;
 	let audioPlayer: PcmPlayer | null = null;
 	let vncClient: import('@novnc/novnc').default | null = null;
-	let vncWs: WebSocket | null = null;
+	let vncWs: PortForwardChannel | null = null;
 
 	let zoom = $state(1);
 	let panX = $state(0);
@@ -499,7 +499,7 @@
 			}
 			vncWs = ws;
 			vncHostEl.innerHTML = '';
-			const client = new RFB(vncHostEl, ws, {
+			const client = new RFB(vncHostEl, ws as unknown as WebSocket, {
 				credentials: vncPassword ? { password: vncPassword } : undefined
 			});
 			client.viewOnly = !controlOn;

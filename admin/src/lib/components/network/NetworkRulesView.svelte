@@ -34,6 +34,7 @@
 		active_conns: number;
 		bytes_in: number;
 		bytes_out: number;
+		last_error?: string;
 	}
 
 	interface Props {
@@ -131,7 +132,7 @@
 				cidr: r.cidr,
 				localPort: Number(vpnSocksPort) || 0
 			});
-			status = `SOCKS5 proxy active on socks5://127.0.0.1:${info.local_port} for ${info.target}`;
+			status = `Subnet ${info.target} active (auto-routed via system PAC + HTTP/SOCKS5 on 127.0.0.1:${info.local_port})`;
 			await refreshTunnels();
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
@@ -205,6 +206,9 @@
 							{#if t}
 								<span class="text-success font-medium">127.0.0.1:{t.local_port}</span>
 								<span class="text-muted-foreground ml-2 tabular-nums">({t.active_conns} conn, {formatBytes(t.bytes_in + t.bytes_out)})</span>
+								{#if t.last_error}
+									<div class="text-[11px] text-destructive mt-0.5">{t.last_error}</div>
+								{/if}
 							{:else}
 								<span class="text-muted-foreground">Stopped</span>
 							{/if}
@@ -232,9 +236,9 @@
 
 	<div class="rounded-md border border-border bg-surface p-4 space-y-3">
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h2 class="text-sm font-semibold">CIDR Subnet Proxy (SOCKS5)</h2>
+			<h2 class="text-sm font-semibold">CIDR Subnet Access</h2>
 			{#if desktop}
-				<span class="text-[11px] text-muted-foreground">Starts a local SOCKS5 proxy scoped strictly to the CIDR subnet.</span>
+				<span class="text-[11px] text-muted-foreground">Auto-routes the CIDR subnet via system PAC (and serves HTTP/SOCKS5 on localhost).</span>
 			{/if}
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
@@ -263,8 +267,11 @@
 						<td class="px-2.5 py-1.5 font-mono">{r.cidr}</td>
 						<td class="px-2.5 py-1.5">
 							{#if t}
-								<span class="text-success font-medium font-mono">socks5://127.0.0.1:{t.local_port}</span>
+								<span class="text-success font-medium font-mono">127.0.0.1:{t.local_port}</span>
 								<span class="text-muted-foreground ml-2 tabular-nums">({t.active_conns} conn, {formatBytes(t.bytes_in + t.bytes_out)})</span>
+								{#if t.last_error}
+									<div class="text-[11px] text-destructive mt-0.5">{t.last_error}</div>
+								{/if}
 							{:else}
 								<span class="text-muted-foreground">Stopped</span>
 							{/if}

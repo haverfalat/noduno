@@ -1,7 +1,10 @@
 mod embedded_cfg;
+mod pac;
 mod screen_cap;
 mod shortcut;
 mod tunnel;
+mod tunnel_proxy;
+mod tunnel_ws;
 mod updater;
 
 use std::fs;
@@ -130,6 +133,11 @@ pub fn run() {
             updater::app_platform_info,
             updater::apply_admin_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Noduno Admin");
+        .build(tauri::generate_context!())
+        .expect("error while building Noduno Admin")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                tunnel::stop_all_tunnels();
+            }
+        });
 }
