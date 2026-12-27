@@ -5,6 +5,40 @@ export function isTauriDesktop(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+interface TauriInternals {
+	invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+	transformCallback?: (cb: (payload: unknown) => void, once?: boolean) => number;
+}
+
+export function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+	const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+	if (!internals?.invoke) {
+		return Promise.reject(new Error('Desktop app required'));
+	}
+	return internals.invoke<T>(cmd, args);
+}
+
+export async function listenTauriEvent<T>(eventName: string, handler: (payload: T) => void): Promise<() => void> {
+	const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+	if (!internals?.invoke || !internals?.transformCallback) {
+		return () => {};
+	}
+	const callbackId = internals.transformCallback((ev) => {
+		const wrapped = ev as { payload?: T };
+		if (wrapped && 'payload' in wrapped && wrapped.payload !== undefined) {
+			handler(wrapped.payload);
+		}
+	});
+	const eventId = await internals.invoke<number>('plugin:event|listen', {
+		event: eventName,
+		target: { kind: 'Any' },
+		handler: callbackId
+	});
+	return () => {
+		void internals.invoke?.('plugin:event|unlisten', { event: eventName, eventId }).catch(() => {});
+	};
+}
+
 export async function openDeviceWindow(deviceId: number, host: string, tab?: string, newWindow = false) {
 	const qs = tab ? `?tab=${encodeURIComponent(tab)}` : '';
 	const path = `${base}/devices/${deviceId}${qs}`;

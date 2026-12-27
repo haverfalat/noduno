@@ -1,5 +1,6 @@
 mod embedded_cfg;
 mod rdp;
+mod rdp_embedded;
 mod screen_cap;
 mod shortcut;
 mod tunnel;
@@ -129,6 +130,9 @@ pub fn run() {
             tunnel::stop_tunnel,
             tunnel::list_tunnels,
             rdp::launch_rdp,
+            rdp_embedded::start_embedded_rdp,
+            rdp_embedded::rdp_send_input,
+            rdp_embedded::stop_embedded_rdp,
             updater::app_platform_info,
             updater::apply_admin_update
         ])
