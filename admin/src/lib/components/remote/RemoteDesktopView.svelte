@@ -95,6 +95,7 @@
 	// Minimal credentials for RDP / VNC (no IP/port/domain/external clutter).
 	let rdpUsername = $state('');
 	let rdpPassword = $state('');
+	let vncPort = $state(5900);
 	let vncPassword = $state('');
 
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
@@ -444,9 +445,10 @@
 		status = 'Connecting via VNC...';
 		hasFrame = false;
 		try {
+			const port = Math.max(1, Math.min(65535, Number(vncPort) || 5900));
 			const [{ default: RFB }, ws] = await Promise.all([
 				import('@novnc/novnc'),
-				openRawPortForwardSocket(deviceId, '127.0.0.1', 5900)
+				openRawPortForwardSocket(deviceId, '127.0.0.1', port)
 			]);
 			if (generation !== attempt) {
 				ws.close();
@@ -723,6 +725,7 @@
 						}}
 					>
 						<div class="font-semibold text-sm">VNC Sign In</div>
+						<Input type="number" bind:value={vncPort} min={1} max={65535} placeholder="Port (5900)" aria-label="VNC port" />
 						<Input type="password" bind:value={vncPassword} placeholder="VNC password (optional)" autocomplete="off" />
 						{#if authError}
 							<div class="text-destructive">{authError}</div>
