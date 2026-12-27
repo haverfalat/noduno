@@ -20,6 +20,15 @@ on:
         description: 'Explicit version override (e.g. 1.2.0)'
         required: false
         default: ''
+      force_all:
+        description: 'Rebuild all targets even if unchanged since last tag'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -30,6 +39,12 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
+      prev_tag: ${{ steps.changes.outputs.prev_tag }}
+      build_api: ${{ steps.changes.outputs.build_api }}
+      build_agent: ${{ steps.changes.outputs.build_agent }}
+      build_android: ${{ steps.changes.outputs.build_android }}
+      build_web: ${{ steps.changes.outputs.build_web }}
+      build_admin: ${{ steps.changes.outputs.build_admin }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,9 +91,67 @@ jobs:
             git tag "$TAG"
             git push origin "$TAG"
           fi
+      - name: Detect changed components since previous tag
+        id: changes
+        env:
+          CUR_TAG: ${{ steps.ver.outputs.tag }}
+          FORCE_ALL: ${{ github.event.inputs.force_all == true }}
+        run: |
+          set -eu
+          PREV_TAG="$(git tag -l 'v*' --sort=-v:refname | grep -Fxv "$CUR_TAG" | head -n 1 || true)"
+          echo "prev_tag=${PREV_TAG}" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE_ALL" = "true" ] || [ -z "$PREV_TAG" ] || ! git rev-parse "$PREV_TAG" >/dev/null 2>&1; then
+            echo "Rebuilding all components (prev_tag=${PREV_TAG:-none}, force_all=$FORCE_ALL)"
+            for k in build_api build_agent build_android build_web build_admin; do
+              echo "${k}=true" >> "$GITHUB_OUTPUT"
+            done
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "${PREV_TAG}..${CUR_TAG}" || true)"
+          echo "Changed files between ${PREV_TAG} and ${CUR_TAG}:"
+          echo "$CHANGED"
+
+          build_api=false
+          build_agent=false
+          build_android=false
+          build_web=false
+          build_admin=false
+
+          if echo "$CHANGED" | grep -qE '^(cmd/api/|internal/api/|pkg/|go\.mod|go\.sum)'; then
+            build_api=true
+          fi
+          if echo "$CHANGED" | grep -qE '^(cmd/agent/|internal/agent/|pkg/|go\.mod|go\.sum)'; then
+            build_agent=true
+          fi
+          if echo "$CHANGED" | grep -qE '^android-agent/'; then
+            build_android=true
+          fi
+          if echo "$CHANGED" | grep -qE '^admin/(src/|static/|scripts/|package\.json|bun\.lock|vite\.config|svelte\.config|tsconfig)'; then
+            build_web=true
+            build_admin=true
+          fi
+          if echo "$CHANGED" | grep -qE '^admin/src-tauri/'; then
+            build_admin=true
+          fi
+          if echo "$CHANGED" | grep -qE '^\.github/workflows/release\.yml'; then
+            build_api=true
+            build_agent=true
+            build_android=true
+            build_web=true
+            build_admin=true
+          fi
+
+          echo "build_api=${build_api}" >> "$GITHUB_OUTPUT"
+          echo "build_agent=${build_agent}" >> "$GITHUB_OUTPUT"
+          echo "build_android=${build_android}" >> "$GITHUB_OUTPUT"
+          echo "build_web=${build_web}" >> "$GITHUB_OUTPUT"
+          echo "build_admin=${build_admin}" >> "$GITHUB_OUTPUT"
 
   test:
     needs: prepare
+    if: needs.prepare.outputs.build_api == 'true' || needs.prepare.outputs.build_agent == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,6 +167,7 @@ jobs:
 
   build-pure-go:
     needs: prepare
+    if: needs.prepare.outputs.build_api == 'true' || needs.prepare.outputs.build_agent == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,16 +178,22 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Build pure-Go API and Agent binaries
+      - name: Build changed pure-Go API and Agent binaries
         env:
           VER: ${{ needs.prepare.outputs.version }}
+          BUILD_API: ${{ needs.prepare.outputs.build_api }}
+          BUILD_AGENT: ${{ needs.prepare.outputs.build_agent }}
         run: |
           set -eu
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/api-linux-amd64 ./cmd/api
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-linux-amd64 ./cmd/agent
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
+          if [ "$BUILD_API" = "true" ]; then
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/api-linux-amd64 ./cmd/api
+            CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/api-linux-arm64 ./cmd/api
+          fi
+          if [ "$BUILD_AGENT" = "true" ]; then
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-linux-amd64 ./cmd/agent
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-windows-amd64.exe ./cmd/agent
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: dist-pure-go
@@ -121,12 +201,18 @@ jobs:
 
   build-web:
     needs: prepare
+    if: needs.prepare.outputs.build_web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('admin/bun.lock', 'admin/package.json') }}
+          restore-keys: bun-${{ runner.os }}-
       - name: Build SvelteKit /web bundle
         working-directory: admin
         run: |
@@ -143,12 +229,18 @@ jobs:
 
   build-admin-linux:
     needs: prepare
+    if: needs.prepare.outputs.build_admin == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('admin/bun.lock', 'admin/package.json') }}
+          restore-keys: bun-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
@@ -174,12 +266,18 @@ jobs:
 
   build-admin-windows:
     needs: prepare
+    if: needs.prepare.outputs.build_admin == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
       - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('admin/bun.lock', 'admin/package.json') }}
+          restore-keys: bun-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
@@ -204,6 +302,7 @@ jobs:
 
   build-android:
     needs: prepare
+    if: needs.prepare.outputs.build_android == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -236,30 +335,47 @@ jobs:
 
   build-macos:
     needs: prepare
+    if: needs.prepare.outputs.build_agent == 'true' || needs.prepare.outputs.build_admin == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
       - uses: actions/setup-go@v5
+        if: needs.prepare.outputs.build_agent == 'true'
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
       - uses: oven-sh/setup-bun@v2
+        if: needs.prepare.outputs.build_admin == 'true'
+      - uses: actions/cache@v4
+        if: needs.prepare.outputs.build_admin == 'true'
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('admin/bun.lock', 'admin/package.json') }}
+          restore-keys: bun-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
+        if: needs.prepare.outputs.build_admin == 'true'
       - uses: swatinem/rust-cache@v2
+        if: needs.prepare.outputs.build_admin == 'true'
         with:
           workspaces: admin/src-tauri
-      - name: Build macOS Agent and Tauri Admin
+      - name: Build changed macOS artifacts
         env:
           VER: ${{ needs.prepare.outputs.version }}
+          BUILD_AGENT: ${{ needs.prepare.outputs.build_agent }}
+          BUILD_ADMIN: ${{ needs.prepare.outputs.build_admin }}
         run: |
           set -eu
           mkdir -p dist
-          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
-          (cd admin && bun install --frozen-lockfile && bunx tauri build --no-bundle)
-          cp admin/src-tauri/target/release/noduno-admin dist/admin-darwin-arm64
+          if [ "$BUILD_AGENT" = "true" ]; then
+            CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
+          fi
+          if [ "$BUILD_ADMIN" = "true" ]; then
+            (cd admin && bun install --frozen-lockfile && bunx tauri build --no-bundle)
+            cp admin/src-tauri/target/release/noduno-admin dist/admin-darwin-arm64
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: dist-macos
@@ -267,6 +383,16 @@ jobs:
 
   publish:
     needs: [prepare, test, build-pure-go, build-web, build-admin-linux, build-admin-windows, build-android, build-macos]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      (needs.build-pure-go.result == 'success' || needs.build-pure-go.result == 'skipped') &&
+      (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
+      (needs.build-admin-linux.result == 'success' || needs.build-admin-linux.result == 'skipped') &&
+      (needs.build-admin-windows.result == 'success' || needs.build-admin-windows.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -275,13 +401,45 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Assemble release directory and noduno-manifest.json
+      - name: Reuse unchanged artifacts from previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+        run: |
+          set -eu
+          mkdir -p release
+          if [ -d artifacts ]; then
+            find artifacts -type f -exec cp {} release/ \;
+          fi
+          if [ -n "$PREV_TAG" ]; then
+            mkdir -p prev-release
+            if gh release download "$PREV_TAG" -D prev-release --clobber; then
+              for f in \
+                api-linux-amd64 \
+                api-linux-arm64 \
+                agent-linux-amd64 \
+                agent-windows-amd64.exe \
+                agent-darwin-arm64 \
+                noduno-agent-android.apk \
+                admin-linux-amd64 \
+                admin-windows-amd64.exe \
+                noduno-admin-setup-windows-amd64.exe \
+                admin-darwin-arm64 \
+                web-admin.tar.gz; do
+                if [ ! -f "release/$f" ] && [ -f "prev-release/$f" ]; then
+                  echo "Reusing unchanged asset $f from $PREV_TAG"
+                  cp "prev-release/$f" "release/$f"
+                fi
+              done
+            else
+              echo "Could not download previous release $PREV_TAG; publishing newly built assets only"
+            fi
+          fi
+      - name: Assemble noduno-manifest.json
         env:
           VER: ${{ needs.prepare.outputs.version }}
         run: |
           set -eu
-          mkdir -p release
-          cp artifacts/*/* release/
           python3 - "$VER" <<'PY'
           import hashlib, json, os, sys
           ver = sys.argv[1]
