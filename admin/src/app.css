@@ -124,12 +124,34 @@ table,
 	padding-bottom: 1px;
 	line-height: 1.45;
 }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+	html, body {
+		height: 100vh;
+		overflow: hidden;
+		background-color: var(--background);
+	}
+}
 @media (max-width: 59.999rem) {
-	html { font-size: 16px; }
-	body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+	html { font-size: 16px; background-color: var(--surface); }
+	body {
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+		background-color: var(--background);
+	}
+	/* Solid top safe-area bar prevents iOS WebKit frosted blur bleed over headers */
+	body::before {
+		content: '';
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: env(safe-area-inset-top);
+		background-color: var(--surface);
+		z-index: 50;
+		pointer-events: none;
+	}
 	.h-screen { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 	.w-screen { width: 100%; }
-	.mobile-menu { display: flex; align-items: center; gap: .6rem; padding: 0 .8rem; min-height: 44px; border-bottom: 1px solid var(--border); background: var(--surface); }
+	.mobile-menu { display: flex; align-items: center; gap: .6rem; padding: 0 .8rem; min-height: 44px; border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
 	.mobile-nav { display: none; }
 	.mobile-nav.open { display: block; position: absolute; inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left); z-index: 41; }
 	.nav-scrim { position: fixed; inset: 0; z-index: 40; background: #0008; }

@@ -4,7 +4,12 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
 		<link rel="icon" type="image/png" href="%sveltekit.assets%/icon.png" />
-		<meta name="theme-color" content="#161d29" />
+		<meta name="theme-color" content="#161d29" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+		<meta name="apple-mobile-web-app-title" content="Noduno" />
 		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/touch-icon.png" />
 		<title>Noduno Admin</title>
@@ -13,6 +18,9 @@
 				if (localStorage.getItem('noduno.admin.theme') === 'light') {
 					document.documentElement.classList.remove('dark');
 					document.documentElement.style.background = '#f6f8fb';
+					document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', '#f6f8fb'));
+					const sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+					if (sb) sb.setAttribute('content', 'default');
 				}
 			} catch {}
 		</script>
