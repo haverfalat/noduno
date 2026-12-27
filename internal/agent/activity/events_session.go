@@ -32,6 +32,7 @@ type sessionMonitor struct {
 	lastRemote   map[string]remoteConnSnap
 	isIdle       bool
 	idleStart    time.Time
+	clipInit     bool
 	lastClipHash string
 	lastClipAt   time.Time
 }
@@ -86,12 +87,24 @@ func (m *sessionMonitor) tickSessions(emit eventEmitFn) {
 }
 
 func (m *sessionMonitor) tickClipboard(emit eventEmitFn) {
-	if screen.IsHeadless() || time.Since(m.lastClipAt) < 2*time.Second {
+	if screen.IsHeadless() || time.Since(m.lastClipAt) < 1500*time.Millisecond {
 		return
 	}
 	m.lastClipAt = time.Now()
 	text, err := screen.ReadClipboardText()
-	if err != nil || strings.TrimSpace(text) == "" {
+	if err != nil {
+		return
+	}
+	trimmed := strings.TrimSpace(text)
+	if !m.clipInit {
+		m.clipInit = true
+		if trimmed != "" {
+			sum := sha256.Sum256([]byte(text))
+			m.lastClipHash = hex.EncodeToString(sum[:8])
+		}
+		return
+	}
+	if trimmed == "" {
 		return
 	}
 	sum := sha256.Sum256([]byte(text))
@@ -99,18 +112,18 @@ func (m *sessionMonitor) tickClipboard(emit eventEmitFn) {
 	if hash == m.lastClipHash {
 		return
 	}
-	first := m.lastClipHash == ""
 	m.lastClipHash = hash
-	if first {
-		return
-	}
 	app, title := collector.GetActiveWindowTitle()
-	preview := strings.ReplaceAll(strings.TrimSpace(text), "\r\n", " ")
+	preview := strings.ReplaceAll(trimmed, "\r\n", " ")
 	preview = strings.ReplaceAll(preview, "\n", " ")
 	if len(preview) > 200 {
 		preview = preview[:200] + "..."
 	}
-	emit("clipboard.copied", fmt.Sprintf("%s (%d chars)", app, len(text)), events.SevInfo, map[string]any{
+	label := app
+	if label == "" {
+		label = "clipboard"
+	}
+	emit("clipboard.copied", fmt.Sprintf("%s (%d chars)", label, len(text)), events.SevInfo, map[string]any{
 		"app":          app,
 		"window_title": title,
 		"username":     currentUsername(),

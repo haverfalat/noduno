@@ -168,6 +168,7 @@ export interface AgentConfig {
 	log_app_events?: boolean;
 	log_security_events?: boolean;
 	log_port_events?: boolean;
+	log_outbound_events?: boolean;
 	log_process_events?: boolean;
 	log_software_events?: boolean;
 	log_clipboard_events?: boolean;
@@ -201,6 +202,7 @@ export interface AgentConfigOverride {
 	log_app_events?: boolean;
 	log_security_events?: boolean;
 	log_port_events?: boolean;
+	log_outbound_events?: boolean;
 	log_process_events?: boolean;
 	log_software_events?: boolean;
 	log_clipboard_events?: boolean;

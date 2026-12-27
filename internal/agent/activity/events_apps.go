@@ -22,7 +22,10 @@ type procSnap struct {
 	parentName string
 	name       string
 	exe        string
+	cmdline    string
+	cwd        string
 	user       string
+	elevated   bool
 	startedAt  time.Time
 }
 
@@ -30,6 +33,7 @@ type appMonitor struct {
 	curApp        string
 	curTitle      string
 	curExe        string
+	curCmdline    string
 	curPID        int32
 	curStart      time.Time
 	curBrowserTab string
@@ -62,17 +66,19 @@ func (m *appMonitor) tickFocus(now time.Time, emit eventEmitFn) {
 				"app":          m.curApp,
 				"window_title": m.curTitle,
 				"exe_path":     m.curExe,
+				"cmdline":      m.curCmdline,
 				"pid":          m.curPID,
 				"duration_sec": dur,
 				"username":     uname,
 			})
 		}
-		pid, exe := resolveProcessExe(app)
-		m.curApp, m.curTitle, m.curExe, m.curPID, m.curStart = app, title, exe, pid, now
+		pid, exe, cmdline := resolveProcessInfo(app)
+		m.curApp, m.curTitle, m.curExe, m.curCmdline, m.curPID, m.curStart = app, title, exe, cmdline, pid, now
 		emit("app.focus", app, events.SevInfo, map[string]any{
 			"app":          app,
 			"window_title": title,
 			"exe_path":     exe,
+			"cmdline":      cmdline,
 			"pid":          pid,
 			"username":     uname,
 		})
@@ -134,7 +140,8 @@ func (m *appMonitor) tickProcesses(emit eventEmitFn) {
 			emitted++
 			emit("process.launched", p.name, events.SevInfo, map[string]any{
 				"pid": pid, "ppid": p.ppid, "parent": p.parentName,
-				"name": p.name, "exe_path": p.exe, "username": p.user,
+				"name": p.name, "exe_path": p.exe, "cmdline": p.cmdline,
+				"cwd": p.cwd, "username": p.user, "elevated": p.elevated,
 			})
 		} else if existed {
 			p.startedAt = m.lastProcs[pid].startedAt
@@ -205,13 +212,21 @@ func snapshotProcesses() map[int32]procSnap {
 		names[p.Pid] = n
 		ppid, _ := p.Ppid()
 		exe, _ := p.Exe()
+		cmdline, _ := p.Cmdline()
+		if len(cmdline) > 512 {
+			cmdline = cmdline[:512] + "..."
+		}
+		cwd, _ := p.Cwd()
 		usr, _ := p.Username()
 		out[p.Pid] = procSnap{
 			pid:       p.Pid,
 			ppid:      ppid,
 			name:      n,
 			exe:       exe,
+			cmdline:   cmdline,
+			cwd:       cwd,
 			user:      usr,
+			elevated:  isElevatedUser(usr),
 			startedAt: now,
 		}
 	}
@@ -289,14 +304,19 @@ func snapshotInstalledSoftware() map[string]string {
 	return out
 }
 
-func resolveProcessExe(appName string) (int32, string) {
+func isElevatedUser(u string) bool {
+	low := strings.ToLower(strings.TrimSpace(u))
+	return low == "root" || low == "nt authority\\system" || strings.HasSuffix(low, "\\system") || strings.HasSuffix(low, "\\administrator")
+}
+
+func resolveProcessInfo(appName string) (int32, string, string) {
 	want := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(appName), ".exe"))
 	if want == "" {
-		return 0, ""
+		return 0, "", ""
 	}
 	procs, err := process.Processes()
 	if err != nil {
-		return 0, ""
+		return 0, "", ""
 	}
 	for _, p := range procs {
 		n, err := p.Name()
@@ -305,10 +325,14 @@ func resolveProcessExe(appName string) (int32, string) {
 		}
 		if strings.ToLower(strings.TrimSuffix(n, ".exe")) == want {
 			exe, _ := p.Exe()
-			return p.Pid, exe
+			cmd, _ := p.Cmdline()
+			if len(cmd) > 512 {
+				cmd = cmd[:512] + "..."
+			}
+			return p.Pid, exe, cmd
 		}
 	}
-	return 0, ""
+	return 0, "", ""
 }
 
 func parseBrowserTab(app, title string) (string, string) {

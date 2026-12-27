@@ -15,6 +15,7 @@ import (
 
 	gnet "github.com/shirou/gopsutil/v4/net"
 	"github.com/shirou/gopsutil/v4/process"
+	"noduno/internal/agent/sysmgmt"
 	"noduno/pkg/core/events"
 )
 
@@ -37,19 +38,27 @@ type networkMonitor struct {
 	lastIfaces     map[string]ifaceSnap
 	lastVPNs       map[string]bool
 	lastDNS        string
+	lastGateway    string
+	lastProxy      string
 	lastPubIP      string
 	lastPubCheckAt time.Time
 	lastPorts      map[string]portSnap
+	seenOutbound   map[string]time.Time
+	selfPID        int32
 }
 
 func newNetworkMonitor() *networkMonitor {
 	ifaces := snapshotIfaces()
 	return &networkMonitor{
-		lastSSID:   currentWifiSSID(),
-		lastIfaces: ifaces,
-		lastVPNs:   extractVPNIfaces(ifaces),
-		lastDNS:    snapshotDNSServers(),
-		lastPorts:  snapshotListeningPorts(),
+		lastSSID:     currentWifiSSID(),
+		lastIfaces:   ifaces,
+		lastVPNs:     extractVPNIfaces(ifaces),
+		lastDNS:      snapshotDNSServers(),
+		lastGateway:  snapshotDefaultGateway(),
+		lastProxy:    snapshotSystemProxy(),
+		lastPorts:    snapshotListeningPorts(),
+		seenOutbound: map[string]time.Time{},
+		selfPID:      int32(os.Getpid()),
 	}
 }
 
@@ -102,6 +111,25 @@ func (m *networkMonitor) tickNetwork(emit eventEmitFn) {
 	}
 	if curDNS != "" {
 		m.lastDNS = curDNS
+	}
+
+	curGW := snapshotDefaultGateway()
+	if curGW != "" && m.lastGateway != "" && curGW != m.lastGateway {
+		changed = true
+		emit("network.gateway.changed", m.lastGateway+" -> "+curGW, events.SevInfo, map[string]any{
+			"old_gateway": m.lastGateway, "new_gateway": curGW,
+		})
+	}
+	if curGW != "" {
+		m.lastGateway = curGW
+	}
+
+	curProxy := snapshotSystemProxy()
+	if curProxy != m.lastProxy {
+		emit("network.proxy.changed", curProxy, events.SevWarn, map[string]any{
+			"old_proxy": m.lastProxy, "new_proxy": curProxy,
+		})
+		m.lastProxy = curProxy
 	}
 
 	if changed && time.Since(m.lastPubCheckAt) > 30*time.Second {
@@ -162,6 +190,144 @@ func (m *networkMonitor) tickPorts(emit eventEmitFn) {
 		}
 	}
 	m.lastPorts = cur
+}
+
+func (m *networkMonitor) tickOutbound(emit eventEmitFn) {
+	conns, err := gnet.Connections("tcp")
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	// Prune old dedup entries (>10m)
+	if len(m.seenOutbound) > 512 {
+		cutoff := now.Add(-10 * time.Minute)
+		for k, t := range m.seenOutbound {
+			if t.Before(cutoff) {
+				delete(m.seenOutbound, k)
+			}
+		}
+	}
+	emitted := 0
+	for _, c := range conns {
+		if c.Status != "ESTABLISHED" || c.Raddr.IP == "" || c.Raddr.Port == 0 || c.Pid == m.selfPID {
+			continue
+		}
+		if c.Raddr.IP == "127.0.0.1" || c.Raddr.IP == "::1" || c.Raddr.IP == "0.0.0.0" {
+			continue
+		}
+		procName, exePath := "", ""
+		if c.Pid > 0 {
+			if p, err := process.NewProcess(c.Pid); err == nil {
+				procName, _ = p.Name()
+				exePath, _ = p.Exe()
+			}
+		}
+		key := fmt.Sprintf("%s|%s|%d", procName, c.Raddr.IP, c.Raddr.Port)
+		if prev, ok := m.seenOutbound[key]; ok && now.Sub(prev) < 10*time.Minute {
+			continue
+		}
+		m.seenOutbound[key] = now
+		if emitted < 12 {
+			emitted++
+			detail := fmt.Sprintf("%s -> %s:%d", procName, c.Raddr.IP, c.Raddr.Port)
+			emit("network.outbound.connected", detail, events.SevInfo, map[string]any{
+				"process": procName, "exe_path": exePath, "pid": c.Pid,
+				"remote_ip": c.Raddr.IP, "remote_port": c.Raddr.Port, "local_port": c.Laddr.Port,
+			})
+		}
+	}
+}
+
+func snapshotDefaultGateway() string {
+	switch runtime.GOOS {
+	case "linux":
+		b, err := os.ReadFile("/proc/net/route")
+		if err != nil {
+			return ""
+		}
+		for _, line := range strings.Split(string(b), "\n")[1:] {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[1] == "00000000" {
+				var g uint32
+				if _, err := fmt.Sscanf(fields[2], "%x", &g); err == nil {
+					ip := net.IPv4(byte(g), byte(g>>8), byte(g>>16), byte(g>>24))
+					return fields[0] + " " + ip.String()
+				}
+			}
+		}
+	case "darwin":
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "route", "-n", "get", "default").Output(); err == nil {
+			var gw, ifc string
+			for _, line := range strings.Split(string(out), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "gateway:") {
+					gw = strings.TrimSpace(strings.TrimPrefix(line, "gateway:"))
+				} else if strings.HasPrefix(line, "interface:") {
+					ifc = strings.TrimSpace(strings.TrimPrefix(line, "interface:"))
+				}
+			}
+			if gw != "" {
+				return strings.TrimSpace(ifc + " " + gw)
+			}
+		}
+	case "windows":
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "route", "print", "0.0.0.0").Output(); err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) >= 4 && fields[0] == "0.0.0.0" && fields[1] == "0.0.0.0" && net.ParseIP(fields[2]) != nil {
+					return fields[2]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func snapshotSystemProxy() string {
+	switch runtime.GOOS {
+	case "windows":
+		if k, err := sysmgmt.ListRegistryKey(`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`); err == nil && k != nil {
+			var enabled, server string
+			for _, v := range k.Values {
+				if strings.EqualFold(v.Name, "ProxyEnable") {
+					enabled = strings.TrimSpace(v.Data)
+				} else if strings.EqualFold(v.Name, "ProxyServer") {
+					server = strings.TrimSpace(v.Data)
+				}
+			}
+			if enabled == "1" && server != "" {
+				return server
+			}
+		}
+	case "darwin":
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "scutil", "--proxy").Output(); err == nil {
+			var parts []string
+			for _, line := range strings.Split(string(out), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.Contains(line, "HTTPProxy :") || strings.Contains(line, "HTTPSProxy :") || strings.Contains(line, "SOCKSProxy :") {
+					parts = append(parts, line)
+				}
+			}
+			sort.Strings(parts)
+			return strings.Join(parts, "; ")
+		}
+	case "linux":
+		var parts []string
+		for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+			if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+				parts = append(parts, k+"="+v)
+			}
+		}
+		sort.Strings(parts)
+		return strings.Join(parts, "; ")
+	}
+	return ""
 }
 
 func snapshotIfaces() map[string]ifaceSnap {

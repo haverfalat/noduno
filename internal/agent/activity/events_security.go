@@ -152,12 +152,14 @@ func snapshotCriticalFiles() map[string]string {
 		}
 		paths = append(paths, `C:\ProgramData\ssh\administrators_authorized_keys`, `C:\ProgramData\ssh\sshd_config`)
 	case "linux":
-		paths = append(paths, "/etc/hosts", "/etc/ssh/sshd_config", "/etc/sudoers", "/root/.ssh/authorized_keys")
+		paths = append(paths, "/etc/hosts", "/etc/ssh/sshd_config", "/etc/sudoers", "/root/.ssh/authorized_keys",
+			"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
 		if matches, _ := filepath.Glob("/home/*/.ssh/authorized_keys"); len(matches) > 0 {
 			paths = append(paths, matches...)
 		}
 	case "darwin":
-		paths = append(paths, "/etc/hosts", "/etc/ssh/sshd_config", "/etc/sudoers")
+		paths = append(paths, "/etc/hosts", "/etc/ssh/sshd_config", "/etc/sudoers",
+			"/Library/Keychains/System.keychain")
 		if matches, _ := filepath.Glob("/Users/*/.ssh/authorized_keys"); len(matches) > 0 {
 			paths = append(paths, matches...)
 		}
@@ -215,6 +217,7 @@ func snapshotStartupItems() map[string]string {
 		for _, root := range []string{
 			`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`,
 			`HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run`,
+			`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`,
 		} {
 			if k, err := sysmgmt.ListRegistryKey(root); err == nil && k != nil {
 				for _, v := range k.Values {
@@ -222,10 +225,25 @@ func snapshotStartupItems() map[string]string {
 				}
 			}
 		}
+		if k, err := sysmgmt.ListRegistryKey(`HKLM\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates`); err == nil && k != nil {
+			for _, sub := range k.Subkeys {
+				out["root_ca:"+sub] = "trusted"
+			}
+		}
+		if matches, _ := filepath.Glob(`C:\Windows\System32\Tasks\*`); len(matches) > 0 {
+			for _, m := range matches {
+				if st, err := os.Stat(m); err == nil && !st.IsDir() {
+					out["task:"+filepath.Base(m)] = st.ModTime().UTC().Format(time.RFC3339)
+				}
+			}
+		}
 	case "linux":
 		for _, pat := range []string{
+			"/etc/crontab",
 			"/etc/cron.d/*",
+			"/var/spool/cron/crontabs/*",
 			"/etc/systemd/system/*.timer",
+			"/etc/systemd/system/*.service",
 			"/etc/xdg/autostart/*.desktop",
 			"/home/*/.config/autostart/*.desktop",
 		} {

@@ -38,7 +38,7 @@
 	let fromTime = $state('');
 	let toTime = $state('');
 	let sampleFilter = $state('');
-	let hoverIndex = $state<number | null>(null);
+	let hoverTime = $state<number | null>(null);
 	const device = $derived(inventory.devices.find((d) => d.ID === deviceId) ?? null);
 
 	async function load() {
@@ -159,9 +159,9 @@
 		{/if}
 
 		<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-			<MetricChart title="CPU Usage" points={cpuPoints} color="#3b82f6" maxY={100} bind:hoverIndex />
-			<MetricChart title="Memory Usage" points={memPoints} color="#a855f7" maxY={100} bind:hoverIndex />
-			<MetricChart title="Disk Usage" points={diskPoints} color="#f59e0b" maxY={100} bind:hoverIndex />
+			<MetricChart title="CPU Usage" points={cpuPoints} color="#3b82f6" maxY={100} bind:hoverTime />
+			<MetricChart title="Memory Usage" points={memPoints} color="#a855f7" maxY={100} bind:hoverTime />
+			<MetricChart title="Disk Usage" points={diskPoints} color="#f59e0b" maxY={100} bind:hoverTime />
 			<MetricChart
 				title="Network Throughput"
 				points={netPoints}
@@ -170,7 +170,7 @@
 				label1="RX"
 				label2="TX"
 				formatValue={formatRate}
-				bind:hoverIndex
+				bind:hoverTime
 			/>
 			{#if hasTemp}
 				<MetricChart
@@ -178,7 +178,7 @@
 					points={tempPoints}
 					color="#ef4444"
 					formatValue={(v) => `${v.toFixed(1)}°C`}
-					bind:hoverIndex
+					bind:hoverTime
 				/>
 			{/if}
 			{#if hasBattery}
@@ -188,7 +188,7 @@
 					color="#22c55e"
 					maxY={100}
 					formatValue={(v) => `${v.toFixed(0)}%`}
-					bind:hoverIndex
+					bind:hoverTime
 				/>
 			{/if}
 		</div>

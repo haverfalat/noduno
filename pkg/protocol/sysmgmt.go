@@ -108,6 +108,7 @@ type AgentConfig struct {
 	LogAppEvents          *bool    `json:"log_app_events,omitempty"`
 	LogSecurityEvents     *bool    `json:"log_security_events,omitempty"`
 	LogPortEvents         *bool    `json:"log_port_events,omitempty"`
+	LogOutboundEvents     *bool    `json:"log_outbound_events,omitempty"`
 	LogProcessEvents      *bool    `json:"log_process_events,omitempty"`
 	LogSoftwareEvents     *bool    `json:"log_software_events,omitempty"`
 	LogClipboardEvents    *bool    `json:"log_clipboard_events,omitempty"`
@@ -141,6 +142,7 @@ type AgentConfigOverride struct {
 	LogAppEvents          *bool    `json:"log_app_events,omitempty"`
 	LogSecurityEvents     *bool    `json:"log_security_events,omitempty"`
 	LogPortEvents         *bool    `json:"log_port_events,omitempty"`
+	LogOutboundEvents     *bool    `json:"log_outbound_events,omitempty"`
 	LogProcessEvents      *bool    `json:"log_process_events,omitempty"`
 	LogSoftwareEvents     *bool    `json:"log_software_events,omitempty"`
 	LogClipboardEvents    *bool    `json:"log_clipboard_events,omitempty"`

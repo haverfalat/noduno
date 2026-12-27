@@ -11,8 +11,10 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"noduno/internal/agent/diag"
 	"noduno/internal/agent/spool"
 	"noduno/pkg/client"
+	"noduno/pkg/core/events"
 	"noduno/pkg/protocol"
 )
 
@@ -357,6 +359,38 @@ func (l *diskLogger) run(stop <-chan struct{}, roots []string, allFiles, otherDr
 			Path2:     path2,
 			LogDate:   at.UTC().Format("2006-01-02"),
 		})
+
+		// Enrich newly created/moved files on removable drives or executables with size + SHA-256.
+		if evType == "created" || evType == "moved" {
+			targetPath := path1
+			if path2 != "" {
+				targetPath = path2
+			}
+			if isRemovablePath(targetPath) {
+				size, hash := fileSizeAndHash(targetPath)
+				diag.PublishOrSpoolEvents(l.client, []protocol.AgentEvent{{
+					Action:   "hardware.usb.file_transfer",
+					Detail:   filepath.Base(targetPath),
+					Category: events.CatDeviceActivity,
+					Severity: events.SevInfo,
+					Metadata: map[string]any{
+						"path": targetPath, "size_bytes": size, "sha256_short": hash, "username": uname, "op": evType,
+					},
+				}})
+			}
+			if evType == "created" && isExecutablePath(targetPath) {
+				size, hash := fileSizeAndHash(targetPath)
+				diag.PublishOrSpoolEvents(l.client, []protocol.AgentEvent{{
+					Action:   "security.executable.created",
+					Detail:   filepath.Base(targetPath),
+					Category: events.CatDeviceActivity,
+					Severity: events.SevWarn,
+					Metadata: map[string]any{
+						"path": targetPath, "size_bytes": size, "sha256_short": hash, "username": uname,
+					},
+				}})
+			}
+		}
 	}
 
 	flush := func() {

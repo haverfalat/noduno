@@ -59,6 +59,7 @@ func DefaultAgentConfig() protocol.AgentConfig {
 		LogAppEvents:          boolPtr(true),
 		LogSecurityEvents:     boolPtr(true),
 		LogPortEvents:         boolPtr(true),
+		LogOutboundEvents:     boolPtr(true),
 		LogProcessEvents:      boolPtr(true),
 		LogSoftwareEvents:     boolPtr(true),
 		LogClipboardEvents:    boolPtr(false),
@@ -113,6 +114,9 @@ func NormalizeAgentConfig(c protocol.AgentConfig) protocol.AgentConfig {
 	}
 	if c.LogPortEvents == nil {
 		c.LogPortEvents = boolPtr(true)
+	}
+	if c.LogOutboundEvents == nil {
+		c.LogOutboundEvents = boolPtr(true)
 	}
 	if c.LogProcessEvents == nil {
 		c.LogProcessEvents = boolPtr(true)
@@ -213,6 +217,9 @@ func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) 
 	}
 	if ov.LogPortEvents != nil {
 		eff.LogPortEvents = boolPtr(*ov.LogPortEvents)
+	}
+	if ov.LogOutboundEvents != nil {
+		eff.LogOutboundEvents = boolPtr(*ov.LogOutboundEvents)
 	}
 	if ov.LogProcessEvents != nil {
 		eff.LogProcessEvents = boolPtr(*ov.LogProcessEvents)

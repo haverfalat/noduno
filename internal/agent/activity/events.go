@@ -22,6 +22,7 @@ type eventFlags struct {
 	app       bool
 	security  bool
 	ports     bool
+	outbound  bool
 	processes bool
 	software  bool
 	clipboard bool
@@ -54,6 +55,7 @@ func (e *eventMonitor) Apply(cfg protocol.AgentConfig) {
 		app:       configuration.BoolOrDefault(cfg.LogAppEvents, true),
 		security:  configuration.BoolOrDefault(cfg.LogSecurityEvents, true),
 		ports:     configuration.BoolOrDefault(cfg.LogPortEvents, true),
+		outbound:  configuration.BoolOrDefault(cfg.LogOutboundEvents, true),
 		processes: configuration.BoolOrDefault(cfg.LogProcessEvents, true),
 		software:  configuration.BoolOrDefault(cfg.LogSoftwareEvents, true),
 		clipboard: configuration.BoolOrDefault(cfg.LogClipboardEvents, false),
@@ -108,9 +110,11 @@ func (e *eventMonitor) run() {
 	checkHardwareBaseline(e.emit, initFlags.hardware, initFlags.system)
 	netMon := newNetworkMonitor()
 	hwMon := newHardwareMonitor()
+	hwExtra := newHardwareExtraMonitor()
 	sessMon := newSessionMonitor()
 	appMon := newAppMonitor()
 	secMon := newSecurityMonitor()
+	secExtra := newSecurityExtraMonitor()
 
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -159,6 +163,9 @@ func (e *eventMonitor) run() {
 			if fl.ports {
 				netMon.tickPorts(e.emit)
 			}
+			if fl.outbound {
+				netMon.tickOutbound(e.emit)
+			}
 			if fl.hardware {
 				hwMon.tickFast(e.emit)
 			}
@@ -179,15 +186,22 @@ func (e *eventMonitor) run() {
 			}
 			if fl.hardware {
 				hwMon.tickSlow(e.emit)
+				hwExtra.tickSlow(e.emit)
 			}
 			if fl.security {
 				secMon.tickSecurity(e.emit)
+			}
+			if fl.security || fl.system {
+				secExtra.tickAuthAndCrashes(e.emit, fl.security, fl.system)
 			}
 
 		case <-verySlowTick.C:
 			fl := e.currentFlags()
 			if fl.hardware || fl.system {
 				checkHardwareBaseline(e.emit, fl.hardware, fl.system)
+			}
+			if fl.hardware {
+				hwExtra.tickVerySlow(e.emit)
 			}
 			if fl.software {
 				appMon.tickSoftware(e.emit)

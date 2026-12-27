@@ -27,6 +27,7 @@ export interface AgentConfigForm {
 	log_app_events: boolean;
 	log_security_events: boolean;
 	log_port_events: boolean;
+	log_outbound_events: boolean;
 	log_process_events: boolean;
 	log_software_events: boolean;
 	log_clipboard_events: boolean;
@@ -63,6 +64,7 @@ export function normalizeAgentConfig(src?: Partial<AgentConfig> | null): AgentCo
 		log_app_events: src?.log_app_events ?? true,
 		log_security_events: src?.log_security_events ?? true,
 		log_port_events: src?.log_port_events ?? true,
+		log_outbound_events: src?.log_outbound_events ?? true,
 		log_process_events: src?.log_process_events ?? true,
 		log_software_events: src?.log_software_events ?? true,
 		log_clipboard_events: src?.log_clipboard_events ?? false
