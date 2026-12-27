@@ -58,6 +58,10 @@ func DefaultAgentConfig() protocol.AgentConfig {
 		LogSessionEvents:      boolPtr(true),
 		LogAppEvents:          boolPtr(true),
 		LogSecurityEvents:     boolPtr(true),
+		LogPortEvents:         boolPtr(true),
+		LogProcessEvents:      boolPtr(true),
+		LogSoftwareEvents:     boolPtr(true),
+		LogClipboardEvents:    boolPtr(false),
 	}
 }
 
@@ -106,6 +110,18 @@ func NormalizeAgentConfig(c protocol.AgentConfig) protocol.AgentConfig {
 	}
 	if c.LogSecurityEvents == nil {
 		c.LogSecurityEvents = boolPtr(true)
+	}
+	if c.LogPortEvents == nil {
+		c.LogPortEvents = boolPtr(true)
+	}
+	if c.LogProcessEvents == nil {
+		c.LogProcessEvents = boolPtr(true)
+	}
+	if c.LogSoftwareEvents == nil {
+		c.LogSoftwareEvents = boolPtr(true)
+	}
+	if c.LogClipboardEvents == nil {
+		c.LogClipboardEvents = boolPtr(false)
 	}
 	c.AllowAudio = BoolOrDefault(c.AllowAudioListen, true) || BoolOrDefault(c.AllowAudioTalk, true)
 	return c
@@ -194,6 +210,18 @@ func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) 
 	}
 	if ov.LogSecurityEvents != nil {
 		eff.LogSecurityEvents = boolPtr(*ov.LogSecurityEvents)
+	}
+	if ov.LogPortEvents != nil {
+		eff.LogPortEvents = boolPtr(*ov.LogPortEvents)
+	}
+	if ov.LogProcessEvents != nil {
+		eff.LogProcessEvents = boolPtr(*ov.LogProcessEvents)
+	}
+	if ov.LogSoftwareEvents != nil {
+		eff.LogSoftwareEvents = boolPtr(*ov.LogSoftwareEvents)
+	}
+	if ov.LogClipboardEvents != nil {
+		eff.LogClipboardEvents = boolPtr(*ov.LogClipboardEvents)
 	}
 	return eff
 }

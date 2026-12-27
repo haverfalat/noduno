@@ -1,0 +1,335 @@
+package activity
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	gnet "github.com/shirou/gopsutil/v4/net"
+	"github.com/shirou/gopsutil/v4/process"
+	"noduno/pkg/core/events"
+)
+
+type ifaceSnap struct {
+	up    bool
+	addrs string
+}
+
+type portSnap struct {
+	proto string
+	addr  string
+	port  uint32
+	pid   int32
+	proc  string
+	exe   string
+}
+
+type networkMonitor struct {
+	lastSSID       string
+	lastIfaces     map[string]ifaceSnap
+	lastVPNs       map[string]bool
+	lastDNS        string
+	lastPubIP      string
+	lastPubCheckAt time.Time
+	lastPorts      map[string]portSnap
+}
+
+func newNetworkMonitor() *networkMonitor {
+	ifaces := snapshotIfaces()
+	return &networkMonitor{
+		lastSSID:   currentWifiSSID(),
+		lastIfaces: ifaces,
+		lastVPNs:   extractVPNIfaces(ifaces),
+		lastDNS:    snapshotDNSServers(),
+		lastPorts:  snapshotListeningPorts(),
+	}
+}
+
+func (m *networkMonitor) tickNetwork(emit eventEmitFn) {
+	changed := false
+
+	ssid := currentWifiSSID()
+	if ssid != m.lastSSID {
+		changed = true
+		switch {
+		case m.lastSSID == "" && ssid != "":
+			emit("network.wifi.connected", ssid, events.SevInfo, map[string]any{"ssid": ssid})
+		case m.lastSSID != "" && ssid == "":
+			emit("network.wifi.disconnected", m.lastSSID, events.SevInfo, map[string]any{"old_ssid": m.lastSSID})
+		default:
+			emit("network.wifi.switched", m.lastSSID+" -> "+ssid, events.SevInfo, map[string]any{"old_ssid": m.lastSSID, "new_ssid": ssid})
+		}
+		m.lastSSID = ssid
+	}
+
+	curIfaces := snapshotIfaces()
+	if diffIfaces(m.lastIfaces, curIfaces, emit) {
+		changed = true
+	}
+	m.lastIfaces = curIfaces
+
+	curVPNs := extractVPNIfaces(curIfaces)
+	for name := range curVPNs {
+		if !m.lastVPNs[name] {
+			changed = true
+			emit("network.vpn.connected", name, events.SevInfo, map[string]any{
+				"interface": name, "addrs": curIfaces[name].addrs,
+			})
+		}
+	}
+	for name := range m.lastVPNs {
+		if !curVPNs[name] {
+			changed = true
+			emit("network.vpn.disconnected", name, events.SevInfo, map[string]any{"interface": name})
+		}
+	}
+	m.lastVPNs = curVPNs
+
+	curDNS := snapshotDNSServers()
+	if curDNS != "" && m.lastDNS != "" && curDNS != m.lastDNS {
+		changed = true
+		emit("network.dns.changed", curDNS, events.SevInfo, map[string]any{
+			"old_dns": m.lastDNS, "new_dns": curDNS,
+		})
+	}
+	if curDNS != "" {
+		m.lastDNS = curDNS
+	}
+
+	if changed && time.Since(m.lastPubCheckAt) > 30*time.Second {
+		m.lastPubCheckAt = time.Now()
+		go m.checkPublicIP(emit)
+	}
+}
+
+func (m *networkMonitor) checkPublicIP(emit eventEmitFn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.ipify.org", nil)
+	if err != nil {
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+	if err != nil {
+		return
+	}
+	ip := strings.TrimSpace(string(body))
+	if net.ParseIP(ip) == nil {
+		return
+	}
+	if m.lastPubIP != "" && ip != m.lastPubIP {
+		emit("network.public_ip.changed", m.lastPubIP+" -> "+ip, events.SevInfo, map[string]any{
+			"old_ip": m.lastPubIP, "new_ip": ip,
+		})
+	}
+	m.lastPubIP = ip
+}
+
+func (m *networkMonitor) tickPorts(emit eventEmitFn) {
+	cur := snapshotListeningPorts()
+	emitted := 0
+	for k, p := range cur {
+		if _, existed := m.lastPorts[k]; !existed && emitted < 12 {
+			emitted++
+			detail := fmt.Sprintf("%s %s:%d (%s)", p.proto, p.addr, p.port, p.proc)
+			emit("network.port.opened", detail, events.SevInfo, map[string]any{
+				"proto": p.proto, "addr": p.addr, "port": p.port,
+				"pid": p.pid, "process": p.proc, "exe_path": p.exe,
+			})
+		}
+	}
+	for k, p := range m.lastPorts {
+		if _, exists := cur[k]; !exists && emitted < 12 {
+			emitted++
+			detail := fmt.Sprintf("%s %s:%d (%s)", p.proto, p.addr, p.port, p.proc)
+			emit("network.port.closed", detail, events.SevInfo, map[string]any{
+				"proto": p.proto, "addr": p.addr, "port": p.port,
+				"pid": p.pid, "process": p.proc, "exe_path": p.exe,
+			})
+		}
+	}
+	m.lastPorts = cur
+}
+
+func snapshotIfaces() map[string]ifaceSnap {
+	out := map[string]ifaceSnap{}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return out
+	}
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		var list []string
+		for _, a := range addrs {
+			list = append(list, a.String())
+		}
+		sort.Strings(list)
+		out[ifc.Name] = ifaceSnap{
+			up:    ifc.Flags&net.FlagUp != 0,
+			addrs: strings.Join(list, ", "),
+		}
+	}
+	return out
+}
+
+func diffIfaces(prev, cur map[string]ifaceSnap, emit eventEmitFn) bool {
+	changed := false
+	for name, c := range cur {
+		p, existed := prev[name]
+		if !existed {
+			changed = true
+			emit("network.interface.added", name, events.SevInfo, map[string]any{"interface": name, "up": c.up, "addrs": c.addrs})
+			continue
+		}
+		if c.up != p.up {
+			changed = true
+			act := "network.interface.down"
+			if c.up {
+				act = "network.interface.up"
+			}
+			emit(act, name, events.SevInfo, map[string]any{"interface": name, "addrs": c.addrs})
+		} else if c.addrs != p.addrs {
+			changed = true
+			emit("network.ip.changed", name+": "+c.addrs, events.SevInfo, map[string]any{
+				"interface": name, "old_addrs": p.addrs, "new_addrs": c.addrs,
+			})
+		}
+	}
+	for name := range prev {
+		if _, exists := cur[name]; !exists {
+			changed = true
+			emit("network.interface.removed", name, events.SevInfo, map[string]any{"interface": name})
+		}
+	}
+	return changed
+}
+
+func extractVPNIfaces(ifaces map[string]ifaceSnap) map[string]bool {
+	out := map[string]bool{}
+	for name, snap := range ifaces {
+		if !snap.up {
+			continue
+		}
+		low := strings.ToLower(name)
+		for _, pfx := range []string{"tun", "tap", "wg", "utun", "ppp", "tailscale", "zt", "nordlynx", "proton", "cscotun", "wireguard", "openvpn"} {
+			if strings.HasPrefix(low, pfx) || strings.Contains(low, "vpn") || strings.Contains(low, "wintun") {
+				out[name] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+func snapshotDNSServers() string {
+	switch runtime.GOOS {
+	case "linux":
+		b, err := os.ReadFile("/etc/resolv.conf")
+		if err != nil {
+			return ""
+		}
+		var servers []string
+		for _, line := range strings.Split(string(b), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[0] == "nameserver" {
+				servers = append(servers, fields[1])
+			}
+		}
+		sort.Strings(servers)
+		return strings.Join(servers, ", ")
+	case "darwin":
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "scutil", "--dns").Output()
+		if err != nil {
+			return ""
+		}
+		seen := map[string]bool{}
+		var servers []string
+		for _, line := range strings.Split(string(out), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && strings.HasPrefix(fields[0], "nameserver[") && !seen[fields[2]] {
+				seen[fields[2]] = true
+				servers = append(servers, fields[2])
+			}
+		}
+		sort.Strings(servers)
+		return strings.Join(servers, ", ")
+	case "windows":
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "netsh", "interface", "ip", "show", "dnsservers").Output()
+		if err != nil {
+			return ""
+		}
+		seen := map[string]bool{}
+		var servers []string
+		for _, line := range strings.Split(string(out), "\n") {
+			for _, f := range strings.Fields(line) {
+				if net.ParseIP(f) != nil && !seen[f] {
+					seen[f] = true
+					servers = append(servers, f)
+				}
+			}
+		}
+		sort.Strings(servers)
+		return strings.Join(servers, ", ")
+	}
+	return ""
+}
+
+func snapshotListeningPorts() map[string]portSnap {
+	out := map[string]portSnap{}
+	conns, err := gnet.Connections("inet")
+	if err != nil {
+		return out
+	}
+	for _, c := range conns {
+		if c.Status != "LISTEN" && c.Status != "" {
+			continue
+		}
+		if c.Laddr.Port == 0 {
+			continue
+		}
+		proto := "tcp"
+		if c.Type == 2 {
+			proto = "udp"
+		}
+		key := fmt.Sprintf("%s:%s:%d", proto, c.Laddr.IP, c.Laddr.Port)
+		if _, exists := out[key]; exists {
+			continue
+		}
+		procName, exePath := "", ""
+		if c.Pid > 0 {
+			if p, err := process.NewProcess(c.Pid); err == nil {
+				procName, _ = p.Name()
+				exePath, _ = p.Exe()
+			}
+		}
+		out[key] = portSnap{
+			proto: proto,
+			addr:  c.Laddr.IP,
+			port:  c.Laddr.Port,
+			pid:   c.Pid,
+			proc:  procName,
+			exe:   exePath,
+		}
+	}
+	return out
+}

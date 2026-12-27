@@ -20,6 +20,10 @@
 		value.log_session_events = on;
 		value.log_app_events = on;
 		value.log_security_events = on;
+		value.log_port_events = on;
+		value.log_process_events = on;
+		value.log_software_events = on;
+		value.log_clipboard_events = on;
 	}
 </script>
 
@@ -100,12 +104,16 @@
 			</div>
 		</div>
 		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-			<Switch bind:checked={value.log_network_events} label="Network (Wi-Fi SSID, Ethernet, IP changes)" {disabled} />
-			<Switch bind:checked={value.log_hardware_events} label="Hardware (USB, displays, volumes, AC power)" {disabled} />
-			<Switch bind:checked={value.log_system_events} label="System (boot, shutdown, sleep/wake)" {disabled} />
-			<Switch bind:checked={value.log_session_events} label="Sessions (user login/logout, lock/unlock)" {disabled} />
-			<Switch bind:checked={value.log_app_events} label="Apps & Browser Tabs (focus, launch path, tabs)" {disabled} />
-			<Switch bind:checked={value.log_security_events} label="Services & Software (service state changes)" {disabled} />
+			<Switch bind:checked={value.log_network_events} label="Network (Wi-Fi SSID, Ethernet, VPN, gateway, DNS, IP)" {disabled} />
+			<Switch bind:checked={value.log_hardware_events} label="Hardware (USB, displays, volumes, disk low, battery, audio, cameras)" {disabled} />
+			<Switch bind:checked={value.log_system_events} label="System (boot, shutdown, sleep/wake, clock/TZ, CPU/RAM spikes, thermals)" {disabled} />
+			<Switch bind:checked={value.log_session_events} label="Sessions (login/logout, lock/unlock, idle/active, SSH/RDP inbound)" {disabled} />
+			<Switch bind:checked={value.log_app_events} label="Apps & Browser Tabs (focus/defocus, launch path, tabs, windows)" {disabled} />
+			<Switch bind:checked={value.log_security_events} label="Security (services, local users, startup items, hosts, SSH keys, auth fails)" {disabled} />
+			<Switch bind:checked={value.log_port_events} label="Listening Ports (TCP/UDP ports opened & closed with process)" {disabled} />
+			<Switch bind:checked={value.log_process_events} label="Processes (process launch & exit with exe path, parent, duration)" {disabled} />
+			<Switch bind:checked={value.log_software_events} label="Installed Software (apps & packages installed or removed)" {disabled} />
+			<Switch bind:checked={value.log_clipboard_events} label="Clipboard (text copy activity with source app; sensitive)" {disabled} />
 		</div>
 	</div>
 </div>
