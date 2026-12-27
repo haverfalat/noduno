@@ -269,6 +269,9 @@ func (l *diskLogger) run(stop <-chan struct{}, roots []string, allFiles, otherDr
 	lastWrite := map[string]time.Time{}
 
 	emit := func(evType, path1, path2 string, at time.Time) {
+		if u := currentUsername(); u != "" {
+			uname = u
+		}
 		pending = append(pending, protocol.DiskActivityEntry{
 			EventTime: at.UTC().Format(time.RFC3339),
 			EventType: evType,

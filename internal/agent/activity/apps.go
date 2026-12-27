@@ -2,10 +2,12 @@ package activity
 
 import (
 	"os/user"
+	"strings"
 	"sync"
 	"time"
 
 	"noduno/internal/agent/collector"
+	"noduno/internal/agent/ipc"
 	"noduno/internal/agent/screen"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
@@ -43,10 +45,39 @@ func (l *appLogger) Apply(enabled bool, minUsageSec int) {
 }
 
 func currentUsername() string {
+	// Prefer the active interactive user session over the SYSTEM/computer account (e.g. WORKGROUP\PC$).
+	sessions, helper := ipc.CollectSessionReport()
+	if helper != nil && helper.Username != "" && !isMachineAccount(helper.Username) {
+		return helper.Username
+	}
+	for _, s := range sessions {
+		if s.Active && s.Username != "" {
+			u := s.Username
+			if s.Domain != "" && !strings.Contains(u, `\`) {
+				u = s.Domain + `\` + u
+			}
+			if !isMachineAccount(u) {
+				return u
+			}
+		}
+	}
+	for _, s := range sessions {
+		if s.Username != "" && !isMachineAccount(s.Username) {
+			if s.Domain != "" && !strings.Contains(s.Username, `\`) {
+				return s.Domain + `\` + s.Username
+			}
+			return s.Username
+		}
+	}
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		return u.Username
 	}
 	return ""
+}
+
+func isMachineAccount(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	return strings.HasSuffix(trimmed, "$") || strings.EqualFold(trimmed, `NT AUTHORITY\SYSTEM`)
 }
 
 func (l *appLogger) run(stop <-chan struct{}) {
@@ -63,6 +94,9 @@ func (l *appLogger) run(stop <-chan struct{}) {
 	recordSession := func(end time.Time) {
 		if curApp == "" && curTitle == "" {
 			return
+		}
+		if u := currentUsername(); u != "" {
+			uname = u
 		}
 		dur := int64(end.Sub(curStart).Seconds())
 		l.mu.Lock()
