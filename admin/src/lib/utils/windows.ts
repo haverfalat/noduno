@@ -5,6 +5,14 @@ export function isTauriDesktop(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export function isMobileTouchDevice(): boolean {
+	if (typeof window === 'undefined' || isTauriDesktop()) return false;
+	return (
+		window.matchMedia('(pointer: coarse)').matches ||
+		(window.matchMedia('(hover: none)').matches && (navigator.maxTouchPoints ?? 0) > 0)
+	);
+}
+
 interface TauriInternals {
 	invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 	transformCallback?: (cb: (payload: unknown) => void, once?: boolean) => number;
@@ -43,7 +51,7 @@ export async function openDeviceWindow(deviceId: number, host: string, tab?: str
 	const qs = tab ? `?tab=${encodeURIComponent(tab)}` : '';
 	const path = `${base}/devices/${deviceId}${qs}`;
 
-	if (window.matchMedia('(max-width: 59.999rem), (pointer: coarse)').matches) {
+	if (isMobileTouchDevice()) {
 		await goto(path);
 		return;
 	}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
 	import { Keyboard, MousePointer2 } from 'lucide-svelte';
+	import { isMobileTouchDevice } from '$utils/windows';
 
 	const MIN_ZOOM = 1;
 	const MAX_ZOOM = 4;
@@ -26,8 +27,9 @@
 		children: Snippet;
 	} = $props();
 
-	let surface: HTMLDivElement;
+	let surface = $state<HTMLDivElement>();
 	let input = $state<HTMLInputElement>();
+	let touchActive = $state(isMobileTouchDevice());
 	let keyboard = $state(false);
 	let drag = $state(false);
 	let composing = false;
@@ -65,10 +67,11 @@
 
 	$effect(() => {
 		const el = canvas;
-		if (!el || !surface) return;
+		const surf = surface;
+		if (!el || !surf) return;
 		const measure = () => {
 			const rect = el.getBoundingClientRect();
-			const area = surface.getBoundingClientRect();
+			const area = surf.getBoundingClientRect();
 			left = rect.left - area.left;
 			top = rect.top - area.top;
 			width = rect.width;
@@ -76,7 +79,7 @@
 		};
 		const observer = new ResizeObserver(measure);
 		observer.observe(el);
-		observer.observe(surface);
+		observer.observe(surf);
 		const viewport = el.closest<HTMLElement>('[data-screen-viewport]');
 		viewport?.addEventListener('scroll', measure);
 		return () => {
@@ -424,47 +427,50 @@
 
 <div class="relative flex min-h-0 flex-1 overflow-hidden">
 	{@render children()}
-	<div
-		bind:this={surface}
-		class={['pad absolute inset-0 touch-none select-none', { enabled }]}
-		role="application"
-		aria-label="Remote trackpad. Slide to move, tap to click, double-tap and slide to drag, two-finger tap to right click, two-finger slide to scroll, pinch to zoom."
-		onpointerdown={start}
-		onpointermove={move}
-		onpointerup={finish}
-		onpointercancel={finish}
-		onlostpointercapture={finish}
-		oncontextmenu={(e) => e.preventDefault()}
-	>
-		{#if enabled}
-			<span
-				class="absolute pointer-events-none text-white drop-shadow-md"
-				style:left={left + x * width + 'px'}
-				style:top={top + y * height + 'px'}
-				style:transform="translate(-3px, -2px)"
-			>
-				<MousePointer2 size={20} fill="black" />
-			</span>
-		{/if}
-	</div>
-	<input
-		bind:this={input}
-		type="text"
-		aria-label="Direct keyboard input for remote device"
-		class="sr-only"
-		autocomplete="off"
-		autocorrect="off"
-		autocapitalize="off"
-		spellcheck={false}
-		oninput={onInput}
-		oncompositionstart={onCompositionStart}
-		oncompositionend={onCompositionEnd}
-		onkeydown={onKeyDown}
-		onblur={onInputBlur}
-	/>
+	{#if touchActive}
+		<div
+			bind:this={surface}
+			class={['pad absolute inset-0 touch-none select-none', { enabled }]}
+			role="application"
+			aria-label="Remote trackpad. Slide to move, tap to click, double-tap and slide to drag, two-finger tap to right click, two-finger slide to scroll, pinch to zoom."
+			onpointerdown={start}
+			onpointermove={move}
+			onpointerup={finish}
+			onpointercancel={finish}
+			onlostpointercapture={finish}
+			oncontextmenu={(e) => e.preventDefault()}
+		>
+			{#if enabled}
+				<span
+					class="absolute pointer-events-none text-white drop-shadow-md"
+					style:left={left + x * width + 'px'}
+					style:top={top + y * height + 'px'}
+					style:transform="translate(-3px, -2px)"
+				>
+					<MousePointer2 size={20} fill="black" />
+				</span>
+			{/if}
+		</div>
+		<input
+			bind:this={input}
+			type="text"
+			aria-label="Direct keyboard input for remote device"
+			class="sr-only"
+			autocomplete="off"
+			autocorrect="off"
+			autocapitalize="off"
+			spellcheck={false}
+			oninput={onInput}
+			oncompositionstart={onCompositionStart}
+			oncompositionend={onCompositionEnd}
+			onkeydown={onKeyDown}
+			onblur={onInputBlur}
+		/>
+	{/if}
 </div>
 
-<div class="touch-tools border-t border-border bg-surface px-2">
+{#if touchActive}
+	<div class="touch-tools border-t border-border bg-surface px-2">
 	<div class="flex items-center justify-between gap-2">
 		<button type="button" disabled={!enabled} aria-pressed={keyboard} onclick={toggleKeyboard}>
 			<Keyboard size={16} />
@@ -504,32 +510,30 @@
 		</div>
 	{/if}
 </div>
+{/if}
 
 <style>
-	.pad,
-	.touch-tools {
+	.pad {
 		display: none;
 	}
-	@media (pointer: coarse), (max-width: 59.999rem) {
-		.pad.enabled,
-		.touch-tools {
-			display: block;
-		}
-		.touch-tools button {
-			min-height: 40px;
-			padding-inline: 0.5rem;
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-			gap: 0.35rem;
-			font-size: 0.75rem;
-		}
-		.touch-tools button:disabled {
-			opacity: 0.45;
-		}
-		.touch-tools button[aria-pressed='true'] {
-			color: var(--primary);
-			font-weight: 600;
-		}
+	.pad.enabled,
+	.touch-tools {
+		display: block;
+	}
+	.touch-tools button {
+		min-height: 40px;
+		padding-inline: 0.5rem;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem;
+		font-size: 0.75rem;
+	}
+	.touch-tools button:disabled {
+		opacity: 0.45;
+	}
+	.touch-tools button[aria-pressed='true'] {
+		color: var(--primary);
+		font-weight: 600;
 	}
 </style>
