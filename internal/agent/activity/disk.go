@@ -11,6 +11,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"noduno/internal/agent/spool"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -48,9 +49,15 @@ func defaultWatchPaths() []string {
 	}
 
 	addUserRoot := func(home string) {
-		for _, sub := range []string{"Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"} {
-			addDir(filepath.Join(home, sub))
+		if runtime.GOOS == "windows" {
+			for _, sub := range []string{"Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"} {
+				addDir(filepath.Join(home, sub))
+			}
+			return
 		}
+		// On Linux/macOS, watch the user's home directory directly so files outside
+		// XDG Desktop/Documents (e.g. minimal desktops, Hyprland, servers) are captured.
+		addDir(home)
 	}
 
 	if home, err := os.UserHomeDir(); err == nil && home != "" && !strings.Contains(strings.ToLower(home), "systemprofile") {
@@ -83,6 +90,13 @@ func defaultWatchPaths() []string {
 					continue
 				}
 				addUserRoot(filepath.Join(base, e.Name()))
+			}
+		}
+		if runtime.GOOS == "linux" {
+			addDir("/root")
+			if len(out) == 0 {
+				addDir("/opt")
+				addDir("/srv")
 			}
 		}
 	}
@@ -172,7 +186,26 @@ func allFilesystemRoots() []string {
 		}
 		return out
 	}
-	return []string{"/"}
+	// Prioritize user and data directories before /usr or /var so inotify watch limits
+	// never starve user activity on Linux.
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		if seen[p] {
+			return
+		}
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, p := range []string{"/home", "/root", "/opt", "/srv", "/etc", "/mnt", "/media", "/run/media", "/var/www", "/usr/local", "/tmp"} {
+		add(p)
+	}
+	if len(out) == 0 {
+		return []string{"/"}
+	}
+	return out
 }
 
 func (l *diskLogger) Apply(enabled bool, paths []string, otherDrives, allFiles bool) {
@@ -207,28 +240,52 @@ func (l *diskLogger) Apply(enabled bool, paths []string, otherDrives, allFiles b
 	}
 }
 
+var noisyDirs = map[string]bool{
+	".git": true, "node_modules": true, ".Trash": true, "$RECYCLE.BIN": true,
+	".cache": true, ".npm": true, ".cargo": true, ".rustup": true, ".gradle": true,
+	".m2": true, ".venv": true, "__pycache__": true, ".mozilla": true,
+	".thunderbird": true, "Cache": true, "CachedData": true, "Code Cache": true,
+	"GPUCache": true, "Trash": true,
+}
+
 func addWatchRecursive(w *fsnotify.Watcher, root string, maxDirs int, allFiles bool) int {
 	added := 0
+	selfDir := filepath.Clean(filepath.Dir(spool.DefaultAgentEventPath()))
+	limitHit := false
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		if added >= maxDirs {
+		if added >= maxDirs || limitHit {
 			return filepath.SkipAll
 		}
+		clean := filepath.Clean(p)
+		if clean == selfDir {
+			return filepath.SkipDir
+		}
 		if runtime.GOOS != "windows" {
-			if p == "/proc" || p == "/sys" || p == "/dev" {
+			if clean == "/proc" || clean == "/sys" || clean == "/dev" ||
+				clean == "/snap" || clean == "/var/lib/docker" || clean == "/var/lib/containerd" ||
+				(clean == "/run" && root != "/run/media") {
 				return filepath.SkipDir
 			}
 		}
 		if !allFiles {
 			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == ".Trash" || name == "$RECYCLE.BIN" {
+			if noisyDirs[name] {
+				return filepath.SkipDir
+			}
+			// Skip deep hidden dot-directories under home (except the root itself).
+			if clean != filepath.Clean(root) && strings.HasPrefix(name, ".") && name != ".ssh" && name != ".config" {
 				return filepath.SkipDir
 			}
 		}
-		if err := w.Add(p); err == nil {
+		if err := w.Add(clean); err == nil {
 			added++
+		} else if strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+			limitHit = true
+			log.Printf("disk activity: inotify watch limit reached after %d dirs (increase fs.inotify.max_user_watches)", added)
+			return filepath.SkipAll
 		}
 		return nil
 	})
