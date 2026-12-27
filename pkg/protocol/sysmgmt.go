@@ -101,6 +101,12 @@ type AgentConfig struct {
 	ScreenshotsEnabled    bool     `json:"screenshots_enabled,omitempty"`
 	ScreenshotIntervalSec int      `json:"screenshot_interval_sec,omitempty"`
 	ScreenshotSkipIdle    bool     `json:"screenshot_skip_idle,omitempty"`
+	LogNetworkEvents      *bool    `json:"log_network_events,omitempty"`
+	LogHardwareEvents     *bool    `json:"log_hardware_events,omitempty"`
+	LogSystemEvents       *bool    `json:"log_system_events,omitempty"`
+	LogSessionEvents      *bool    `json:"log_session_events,omitempty"`
+	LogAppEvents          *bool    `json:"log_app_events,omitempty"`
+	LogSecurityEvents     *bool    `json:"log_security_events,omitempty"`
 }
 
 type AgentConfigOverride struct {
@@ -124,6 +130,12 @@ type AgentConfigOverride struct {
 	ScreenshotsEnabled    *bool    `json:"screenshots_enabled,omitempty"`
 	ScreenshotIntervalSec *int     `json:"screenshot_interval_sec,omitempty"`
 	ScreenshotSkipIdle    *bool    `json:"screenshot_skip_idle,omitempty"`
+	LogNetworkEvents      *bool    `json:"log_network_events,omitempty"`
+	LogHardwareEvents     *bool    `json:"log_hardware_events,omitempty"`
+	LogSystemEvents       *bool    `json:"log_system_events,omitempty"`
+	LogSessionEvents      *bool    `json:"log_session_events,omitempty"`
+	LogAppEvents          *bool    `json:"log_app_events,omitempty"`
+	LogSecurityEvents     *bool    `json:"log_security_events,omitempty"`
 }
 
 type PopupRequest struct {

@@ -21,17 +21,20 @@ type Manager struct {
 	apps    *appLogger
 	disk    *diskLogger
 	shots   *screenshotLogger
+	events  *eventMonitor
 }
 
 func Start(c client.Client, profileID int64, profileVersion int) *Manager {
+	def := configuration.DefaultAgentConfig()
 	m := &Manager{
 		client:  c,
-		cfg:     configuration.DefaultAgentConfig(),
+		cfg:     def,
 		profID:  profileID,
 		profVer: profileVersion,
 		apps:    newAppLogger(c),
 		disk:    newDiskLogger(c),
 		shots:   newScreenshotLogger(c),
+		events:  newEventMonitor(c, def),
 	}
 	go m.syncLoop()
 	return m
@@ -88,6 +91,7 @@ func (m *Manager) syncOnce() {
 		m.apps.Apply(next.AppsLogEnabled, next.AppsMinUsageSec)
 		m.disk.Apply(next.DiskLogEnabled, next.DiskWatchPaths, next.DiskWatchOtherDrives, next.DiskWatchAllFiles)
 		m.shots.Apply(next.ScreenshotsEnabled, next.ScreenshotIntervalSec, next.ScreenshotSkipIdle)
+		m.events.Apply(next)
 	}
 	if err := m.client.Do("POST", "/agent/config/ack", protocol.AgentConfigAck{
 		ProfileID:      syncResp.ProfileID,

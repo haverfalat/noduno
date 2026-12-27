@@ -2,6 +2,7 @@
 	import type { AgentConfigForm } from './agentConfig';
 	import Input from '$components/ui/Input.svelte';
 	import Switch from '$components/ui/Switch.svelte';
+	import Button from '$components/ui/Button.svelte';
 
 	interface Props {
 		value: AgentConfigForm;
@@ -11,6 +12,15 @@
 	}
 
 	let { value = $bindable(), title = '', compact = false, disabled = false }: Props = $props();
+
+	function setAllDeepLogs(on: boolean) {
+		value.log_network_events = on;
+		value.log_hardware_events = on;
+		value.log_system_events = on;
+		value.log_session_events = on;
+		value.log_app_events = on;
+		value.log_security_events = on;
+	}
 </script>
 
 <div class="space-y-3 text-xs">
@@ -78,6 +88,24 @@
 			{#if value.screenshots_enabled}
 				<Switch bind:checked={value.screenshot_skip_idle} label="Discard screenshots when user is idle" {disabled} />
 			{/if}
+		</div>
+	</div>
+
+	<div class={`${compact ? 'space-y-2.5' : 'rounded-md border border-border bg-background/50 p-3 space-y-2.5'}`}>
+		<div class="flex items-center justify-between gap-2">
+			<div class="text-xs font-semibold text-foreground">Deep Event Logging</div>
+			<div class="flex items-center gap-1.5">
+				<Button type="button" size="sm" variant="secondary" onclick={() => setAllDeepLogs(true)} {disabled}>Log All</Button>
+				<Button type="button" size="sm" variant="ghost" onclick={() => setAllDeepLogs(false)} {disabled}>Log None</Button>
+			</div>
+		</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+			<Switch bind:checked={value.log_network_events} label="Network (Wi-Fi SSID, Ethernet, IP changes)" {disabled} />
+			<Switch bind:checked={value.log_hardware_events} label="Hardware (USB, displays, volumes, AC power)" {disabled} />
+			<Switch bind:checked={value.log_system_events} label="System (boot, shutdown, sleep/wake)" {disabled} />
+			<Switch bind:checked={value.log_session_events} label="Sessions (user login/logout, lock/unlock)" {disabled} />
+			<Switch bind:checked={value.log_app_events} label="Apps & Browser Tabs (focus, launch path, tabs)" {disabled} />
+			<Switch bind:checked={value.log_security_events} label="Services & Software (service state changes)" {disabled} />
 		</div>
 	</div>
 </div>

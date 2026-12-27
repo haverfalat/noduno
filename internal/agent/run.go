@@ -239,7 +239,6 @@ func Run(cfg BuildConfig) {
 		}
 		startSessionManager()
 		startPresence(c)
-		startActivityMonitor(c)
 		activity.Start(c, config.ProfileID, config.ProfileVersion)
 		report := inventory()
 		report.Audio = audioState(true)
@@ -303,7 +302,6 @@ func Run(cfg BuildConfig) {
 		go lock.ResetOnStartup()
 		startSessionManager()
 		startPresence(c)
-		startActivityMonitor(c)
 		activity.Start(c, 0, 0)
 		log.Print("Enrolled. Ctrl+C stops reporting.")
 	}

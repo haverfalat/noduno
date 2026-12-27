@@ -7,7 +7,6 @@ import (
 
 	agentaudio "noduno/internal/agent/audio"
 	"noduno/internal/agent/camera"
-	"noduno/internal/agent/collector"
 	"noduno/internal/agent/diag"
 	"noduno/internal/agent/files"
 	"noduno/internal/agent/hardware"
@@ -108,5 +107,4 @@ func nativeTerminalViaHelper(stream *client.Stream, start protocol.TerminalFrame
 		KillProcess:   killProcess,
 	})
 }
-func runSessionHelper(addr string)         { helper.Run(addr) }
-func startActivityMonitor(c client.Client) { collector.StartActivityMonitor(c) }
+func runSessionHelper(addr string) { helper.Run(addr) }

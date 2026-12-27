@@ -52,6 +52,12 @@ func DefaultAgentConfig() protocol.AgentConfig {
 		ScreenshotsEnabled:    false,
 		ScreenshotIntervalSec: DefaultScreenshotIntervalSec,
 		ScreenshotSkipIdle:    true,
+		LogNetworkEvents:      boolPtr(true),
+		LogHardwareEvents:     boolPtr(true),
+		LogSystemEvents:       boolPtr(true),
+		LogSessionEvents:      boolPtr(true),
+		LogAppEvents:          boolPtr(true),
+		LogSecurityEvents:     boolPtr(true),
 	}
 }
 
@@ -82,6 +88,24 @@ func NormalizeAgentConfig(c protocol.AgentConfig) protocol.AgentConfig {
 	}
 	if c.AllowRemoteOverride == nil {
 		c.AllowRemoteOverride = boolPtr(true)
+	}
+	if c.LogNetworkEvents == nil {
+		c.LogNetworkEvents = boolPtr(true)
+	}
+	if c.LogHardwareEvents == nil {
+		c.LogHardwareEvents = boolPtr(true)
+	}
+	if c.LogSystemEvents == nil {
+		c.LogSystemEvents = boolPtr(true)
+	}
+	if c.LogSessionEvents == nil {
+		c.LogSessionEvents = boolPtr(true)
+	}
+	if c.LogAppEvents == nil {
+		c.LogAppEvents = boolPtr(true)
+	}
+	if c.LogSecurityEvents == nil {
+		c.LogSecurityEvents = boolPtr(true)
 	}
 	c.AllowAudio = BoolOrDefault(c.AllowAudioListen, true) || BoolOrDefault(c.AllowAudioTalk, true)
 	return c
@@ -152,6 +176,24 @@ func ApplyOverride(base protocol.AgentConfig, ov *protocol.AgentConfigOverride) 
 	}
 	if ov.ScreenshotSkipIdle != nil {
 		eff.ScreenshotSkipIdle = *ov.ScreenshotSkipIdle
+	}
+	if ov.LogNetworkEvents != nil {
+		eff.LogNetworkEvents = boolPtr(*ov.LogNetworkEvents)
+	}
+	if ov.LogHardwareEvents != nil {
+		eff.LogHardwareEvents = boolPtr(*ov.LogHardwareEvents)
+	}
+	if ov.LogSystemEvents != nil {
+		eff.LogSystemEvents = boolPtr(*ov.LogSystemEvents)
+	}
+	if ov.LogSessionEvents != nil {
+		eff.LogSessionEvents = boolPtr(*ov.LogSessionEvents)
+	}
+	if ov.LogAppEvents != nil {
+		eff.LogAppEvents = boolPtr(*ov.LogAppEvents)
+	}
+	if ov.LogSecurityEvents != nil {
+		eff.LogSecurityEvents = boolPtr(*ov.LogSecurityEvents)
 	}
 	return eff
 }

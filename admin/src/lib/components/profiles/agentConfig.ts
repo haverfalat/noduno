@@ -20,6 +20,12 @@ export interface AgentConfigForm {
 	screenshots_enabled: boolean;
 	screenshot_interval_sec: number;
 	screenshot_skip_idle: boolean;
+	log_network_events: boolean;
+	log_hardware_events: boolean;
+	log_system_events: boolean;
+	log_session_events: boolean;
+	log_app_events: boolean;
+	log_security_events: boolean;
 }
 
 export function normalizeAgentConfig(src?: Partial<AgentConfig> | null): AgentConfigForm {
@@ -45,7 +51,13 @@ export function normalizeAgentConfig(src?: Partial<AgentConfig> | null): AgentCo
 		disk_watch_all_files: !!src?.disk_watch_all_files,
 		screenshots_enabled: !!src?.screenshots_enabled,
 		screenshot_interval_sec: Number(src?.screenshot_interval_sec ?? 60),
-		screenshot_skip_idle: src?.screenshot_skip_idle ?? true
+		screenshot_skip_idle: src?.screenshot_skip_idle ?? true,
+		log_network_events: src?.log_network_events ?? true,
+		log_hardware_events: src?.log_hardware_events ?? true,
+		log_system_events: src?.log_system_events ?? true,
+		log_session_events: src?.log_session_events ?? true,
+		log_app_events: src?.log_app_events ?? true,
+		log_security_events: src?.log_security_events ?? true
 	};
 }
 

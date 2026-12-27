@@ -161,6 +161,12 @@ export interface AgentConfig {
 	screenshots_enabled?: boolean;
 	screenshot_interval_sec?: number;
 	screenshot_skip_idle?: boolean;
+	log_network_events?: boolean;
+	log_hardware_events?: boolean;
+	log_system_events?: boolean;
+	log_session_events?: boolean;
+	log_app_events?: boolean;
+	log_security_events?: boolean;
 }
 
 export interface AgentConfigOverride {
@@ -184,6 +190,12 @@ export interface AgentConfigOverride {
 	screenshots_enabled?: boolean;
 	screenshot_interval_sec?: number;
 	screenshot_skip_idle?: boolean;
+	log_network_events?: boolean;
+	log_hardware_events?: boolean;
+	log_system_events?: boolean;
+	log_session_events?: boolean;
+	log_app_events?: boolean;
+	log_security_events?: boolean;
 }
 
 export interface AgentProfile {

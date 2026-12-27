@@ -217,6 +217,7 @@
 				<option value="auth">auth</option>
 				<option value="session">session</option>
 				<option value="device">device</option>
+				<option value="device_activity">device_activity</option>
 				<option value="iam">iam</option>
 				<option value="config">config</option>
 				<option value="export">export</option>
