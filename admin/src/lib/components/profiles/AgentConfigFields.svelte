@@ -13,7 +13,7 @@
 
 	let { value = $bindable(), title = '', compact = false, disabled = false }: Props = $props();
 
-	function setAllDeepLogs(on: boolean) {
+	function setAllEventLogs(on: boolean) {
 		value.log_network_events = on;
 		value.log_hardware_events = on;
 		value.log_system_events = on;
@@ -97,10 +97,10 @@
 
 	<div class={`${compact ? 'space-y-2.5' : 'rounded-md border border-border bg-background/50 p-3 space-y-2.5'}`}>
 		<div class="flex items-center justify-between gap-2">
-			<div class="text-xs font-semibold text-foreground">Deep Event Logging</div>
+			<div class="text-xs font-semibold text-foreground">Event Logging</div>
 			<div class="flex items-center gap-1.5">
-				<Button type="button" size="sm" variant="secondary" onclick={() => setAllDeepLogs(true)} {disabled}>Log All</Button>
-				<Button type="button" size="sm" variant="ghost" onclick={() => setAllDeepLogs(false)} {disabled}>Log None</Button>
+				<Button type="button" size="sm" variant="secondary" onclick={() => setAllEventLogs(true)} {disabled}>Log All</Button>
+				<Button type="button" size="sm" variant="ghost" onclick={() => setAllEventLogs(false)} {disabled}>Log None</Button>
 			</div>
 		</div>
 		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -32,7 +32,7 @@
 	{#if !device}
 		<div class="h-full flex flex-col items-center justify-center text-center px-4 text-muted-foreground space-y-1">
 			<div class="text-xs font-medium text-foreground">No device selected</div>
-			<p class="text-xs">Select a device to inspect telemetry and actions.</p>
+			<p class="text-xs">Select a device to view details and actions.</p>
 		</div>
 	{:else}
 		<div class="space-y-1">
