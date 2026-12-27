@@ -10,6 +10,17 @@ export function formatBytes(bytes: number): string {
 	return `${v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
 }
 
+export function formatSpeed(bytesPerSec: number): string {
+	if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 B/s';
+	return `${formatBytes(bytesPerSec)}/s`;
+}
+
+export function formatEta(seconds: number): string {
+	if (!Number.isFinite(seconds) || seconds < 0) return '';
+	if (seconds < 1) return '<1s';
+	return formatDuration(Math.ceil(seconds));
+}
+
 export function formatOS(os: string): string {
 	switch (os?.toLowerCase()) {
 		case 'windows':

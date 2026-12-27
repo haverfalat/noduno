@@ -3,12 +3,16 @@ package files
 import (
 	"archive/zip"
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+var ErrTransferCancelled = errors.New("transfer cancelled")
 
 func CopyTree(src, dst string) error {
 	source, err := filepath.Abs(src)
@@ -80,14 +84,20 @@ func copyEntry(src, dst string) (resultErr error) {
 	return closeErr
 }
 func ZipPaths(dst string, paths []string) error {
-	return zipPaths(dst, paths, true)
+	return ZipPathsWithProgress(dst, paths, true, nil, nil)
 }
 
 func ZipPathsFast(dst string, paths []string) error {
-	return zipPaths(dst, paths, false)
+	return ZipPathsWithProgress(dst, paths, false, nil, nil)
 }
 
-func zipPaths(dst string, paths []string, compress bool) error {
+func ZipPathsWithProgress(
+	dst string,
+	paths []string,
+	compress bool,
+	shouldCancel func() bool,
+	onProgress func(done, total int64, currentFile string),
+) error {
 	target, err := filepath.Abs(dst)
 	if err != nil {
 		return err
@@ -102,6 +112,26 @@ func zipPaths(dst string, paths []string, compress bool) error {
 			return fmt.Errorf("archive destination is inside its source")
 		}
 	}
+
+	var totalBytes int64
+	if onProgress != nil {
+		for _, src := range paths {
+			if shouldCancel != nil && shouldCancel() {
+				return ErrTransferCancelled
+			}
+			_ = filepath.Walk(src, func(_ string, info os.FileInfo, walkErr error) error {
+				if shouldCancel != nil && shouldCancel() {
+					return ErrTransferCancelled
+				}
+				if walkErr == nil && info != nil && info.Mode().IsRegular() {
+					totalBytes += info.Size()
+				}
+				return nil
+			})
+		}
+		onProgress(0, totalBytes, "")
+	}
+
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -116,8 +146,26 @@ func zipPaths(dst string, paths []string, compress bool) error {
 	bw := bufio.NewWriterSize(out, 256<<10)
 	archive := zip.NewWriter(bw)
 	copyBuf := make([]byte, 256<<10)
+	var packedBytes int64
+	lastEmit := time.Time{}
+
+	emit := func(name string, force bool) {
+		if onProgress == nil {
+			return
+		}
+		now := time.Now()
+		if !force && now.Sub(lastEmit) < 150*time.Millisecond {
+			return
+		}
+		lastEmit = now
+		onProgress(packedBytes, totalBytes, name)
+	}
+
 	for _, src := range paths {
 		err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+			if shouldCancel != nil && shouldCancel() {
+				return ErrTransferCancelled
+			}
 			if err != nil {
 				return err
 			}
@@ -144,13 +192,32 @@ func zipPaths(dst string, paths []string, compress bool) error {
 			if err != nil || info.IsDir() {
 				return err
 			}
+			emit(header.Name, false)
 			f, err := os.Open(path)
 			if err != nil {
 				return err
 			}
 			defer f.Close()
-			_, err = io.CopyBuffer(writer, f, copyBuf)
-			return err
+			for {
+				if shouldCancel != nil && shouldCancel() {
+					return ErrTransferCancelled
+				}
+				n, rErr := f.Read(copyBuf)
+				if n > 0 {
+					if _, wErr := writer.Write(copyBuf[:n]); wErr != nil {
+						return wErr
+					}
+					packedBytes += int64(n)
+					emit(header.Name, false)
+				}
+				if rErr == io.EOF {
+					break
+				}
+				if rErr != nil {
+					return rErr
+				}
+			}
+			return nil
 		})
 		if err != nil {
 			return err
@@ -167,6 +234,7 @@ func zipPaths(dst string, paths []string, compress bool) error {
 			return err
 		}
 	}
+	emit("", true)
 	success = true
 	return nil
 }

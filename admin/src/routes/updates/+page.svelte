@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { RefreshCw, CloudDownload } from 'lucide-svelte';
-	import { bgTasks } from '$stores/bgTasks.svelte';
 	import { opsApi } from '$api/endpoints';
 	import type { ReleaseInfo } from '$api/types';
 	import Button from '$components/ui/Button.svelte';
@@ -19,12 +18,10 @@
 
 	async function syncGitHub() {
 		syncing = true;
-		const task = bgTasks.begin({ kind: 'task', label: 'Syncing releases' });
 		try {
 			await opsApi.syncReleases();
 			await load();
 		} finally {
-			task.finish();
 			syncing = false;
 		}
 	}

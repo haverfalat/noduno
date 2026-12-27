@@ -62,7 +62,7 @@ func sendFile(conn *client.Stream, path string, offset int64, chunk int) error {
 	if _, err = f.Seek(offset, io.SeekStart); err != nil {
 		return err
 	}
-	buf := make([]byte, 64<<10)
+	buf := make([]byte, 512<<10)
 	for {
 		n, err := f.Read(buf)
 		if n > 0 {
@@ -73,6 +73,9 @@ func sendFile(conn *client.Stream, path string, offset int64, chunk int) error {
 			var ack protocol.FilesFrame
 			if err := conn.ReadJSON(&ack); err != nil {
 				return err
+			}
+			if ack.Op == "cancel" {
+				return nil
 			}
 			if ack.Op != "ack" || ack.Offset != offset {
 				return fmt.Errorf("download acknowledgement mismatch")
@@ -268,13 +271,25 @@ func fileOperation(conn *client.Stream, r protocol.FilesFrame) error {
 			os.Remove(destination)
 			defer os.Remove(destination)
 		}
-		var zipErr error
-		if r.Op == "download-zip" {
-			zipErr = ZipPathsFast(destination, r.Paths)
-		} else {
-			zipErr = ZipPaths(destination, r.Paths)
+		cancelled := false
+		onProgress := func(packed, total int64, current string) {
+			if cancelled {
+				return
+			}
+			if err := conn.WriteJSON(protocol.FilesFrame{
+				Op:     "progress",
+				Path:   current,
+				Offset: packed,
+				Total:  total,
+			}); err != nil {
+				cancelled = true
+			}
 		}
+		zipErr := ZipPathsWithProgress(destination, r.Paths, r.Op != "download-zip", func() bool { return cancelled }, onProgress)
 		if zipErr != nil {
+			if zipErr == ErrTransferCancelled {
+				return nil
+			}
 			return zipErr
 		}
 		if r.Op == "download-zip" {
