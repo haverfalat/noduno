@@ -7,13 +7,11 @@ export interface ScreenPreset {
 }
 
 export const SCREEN_PRESETS: ScreenPreset[] = [
+	{ name: 'Data Saver', fps: 10, quality: 45, scale: 0.5, compression: 'jpeg' },
 	{ name: 'Balanced', fps: 30, quality: 75, scale: 0.75, compression: 'jpeg' },
-	{ name: 'H.264 60 FPS (HW)', fps: 60, quality: 75, scale: 1.0, compression: 'h264' },
-	{ name: 'Ultra 60 FPS', fps: 60, quality: 60, scale: 0.75, compression: 'jpeg' },
-	{ name: 'Crisp 60 FPS', fps: 60, quality: 85, scale: 1.0, compression: 'jpeg' },
-	{ name: 'High quality', fps: 24, quality: 90, scale: 1.0, compression: 'jpeg' },
-	{ name: 'Low bandwidth', fps: 10, quality: 45, scale: 0.5, compression: 'jpeg' },
-	{ name: 'Maximum quality (PNG)', fps: 12, quality: 100, scale: 1.0, compression: 'png' }
+	{ name: 'Smooth', fps: 60, quality: 75, scale: 1.0, compression: 'h264' },
+	{ name: 'Sharp', fps: 24, quality: 90, scale: 1.0, compression: 'jpeg' },
+	{ name: 'Lossless', fps: 12, quality: 100, scale: 1.0, compression: 'png' }
 ];
 
 export const FPS_OPTIONS = [5, 8, 10, 12, 15, 24, 30, 60];
