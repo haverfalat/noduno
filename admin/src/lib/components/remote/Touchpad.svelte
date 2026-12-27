@@ -5,6 +5,8 @@
 	const MIN_ZOOM = 1;
 	const MAX_ZOOM = 4;
 	const SENTINEL = '\u200b';
+	const TAP_MOVE_PX = 10;
+	const TAP_MAX_MS = 400;
 
 	let {
 		canvas,
@@ -35,6 +37,10 @@
 	// Pointer tracking for 1-finger touchpad and 2-finger pinch-to-zoom/pan.
 	const pointers = new Map<number, { x: number; y: number }>();
 	let singleId: number | null = null;
+	let downX = 0;
+	let downY = 0;
+	let downAt = 0;
+	let moved = false;
 	let previousX = 0;
 	let previousY = 0;
 	let distance = 0;
@@ -42,6 +48,7 @@
 	let pinchZoom = 1;
 	let pinchMidX = 0;
 	let pinchMidY = 0;
+	let clickTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
 		const el = canvas;
@@ -93,8 +100,13 @@
 		send({ kind: 'mouse', action, button, x, y });
 	}
 	function click(button: string) {
+		mouse('move', button);
 		mouse('down', button);
-		mouse('up', button);
+		if (clickTimer) clearTimeout(clickTimer);
+		clickTimer = setTimeout(() => {
+			clickTimer = null;
+			mouse('up', button);
+		}, 25);
 	}
 	function endDrag() {
 		if (drag) mouse('up');
@@ -118,9 +130,14 @@
 		}
 	}
 	function reset() {
+		if (clickTimer) {
+			clearTimeout(clickTimer);
+			clickTimer = null;
+		}
 		endDrag();
 		pointers.clear();
 		singleId = null;
+		moved = false;
 		pinchDist = 0;
 		composing = false;
 		keyboard = false;
@@ -147,6 +164,10 @@
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (pointers.size === 1) {
 			singleId = e.pointerId;
+			downX = e.clientX;
+			downY = e.clientY;
+			downAt = performance.now();
+			moved = false;
 			previousX = e.clientX;
 			previousY = e.clientY;
 			distance = 0;
@@ -179,6 +200,15 @@
 		}
 
 		if (singleId !== e.pointerId) return;
+		if (!moved) {
+			const drift = Math.hypot(e.clientX - downX, e.clientY - downY);
+			if (drift < TAP_MOVE_PX) return;
+			moved = true;
+			previousX = e.clientX;
+			previousY = e.clientY;
+			distance = drift;
+			return;
+		}
 		const dx = e.clientX - previousX;
 		const dy = e.clientY - previousY;
 		previousX = e.clientX;
@@ -214,7 +244,8 @@
 		}
 		if (singleId === e.pointerId) {
 			singleId = null;
-			if (enabled && distance < 6 && !drag && e.type === 'pointerup') {
+			const quickTap = !moved && performance.now() - downAt <= TAP_MAX_MS;
+			if (enabled && quickTap && !drag && e.type === 'pointerup') {
 				click('left');
 			}
 			if (e.type !== 'pointerup') endDrag();
@@ -344,6 +375,7 @@
 				class="absolute pointer-events-none text-white drop-shadow-md"
 				style:left={left + x * width + 'px'}
 				style:top={top + y * height + 'px'}
+				style:transform="translate(-3px, -2px)"
 			>
 				<MousePointer2 size={20} fill="black" />
 			</span>

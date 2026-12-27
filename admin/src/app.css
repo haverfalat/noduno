@@ -76,6 +76,10 @@ body {
 	user-select: none;
 	-webkit-user-select: none;
 	overscroll-behavior: none;
+	touch-action: manipulation;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+	-webkit-tap-highlight-color: transparent;
 	cursor: default;
 }
 
@@ -130,7 +134,7 @@ table,
 	.mobile-nav.open { display: block; position: absolute; inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left); z-index: 41; }
 	.nav-scrim { position: fixed; inset: 0; z-index: 40; background: #0008; }
 	.mobile-nav :is(button, nav a), select, input:not([type=checkbox],[type=radio]), button:not([role=switch]) { min-height: 40px; }
-	input, select, textarea { font-size: 16px; }
+	input, select, textarea { font-size: 16px !important; }
 	.devices-toolbar { overflow-x: auto; padding-block: .3rem; }
 	.devices-toolbar > * { flex-shrink: 0; }
 	.device-list :is(td,th):nth-child(n+4) { display:none; }
