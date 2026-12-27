@@ -629,13 +629,21 @@
 		canvasEl?.focus();
 	}
 
+	let activeDeviceId = 0;
 	$effect(() => {
-		if (deviceId) {
-			untrack(() => {
-				if (protocol === 'native') void connectNative();
-			});
-		}
-		return () => disconnect();
+		const id = deviceId;
+		if (!id || id === activeDeviceId) return;
+		activeDeviceId = id;
+		untrack(() => {
+			disconnect();
+			if (protocol === 'native') void connectNative();
+		});
+		return () => {
+			if (activeDeviceId === id) {
+				activeDeviceId = 0;
+				disconnect();
+			}
+		};
 	});
 </script>
 

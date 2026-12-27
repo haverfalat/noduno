@@ -245,9 +245,21 @@
 		streaming = false;
 	}
 
+	let activeDeviceId = 0;
 	$effect(() => {
-		if (deviceId) untrack(() => void connect());
-		return () => disconnect();
+		const id = deviceId;
+		if (!id || id === activeDeviceId) return;
+		activeDeviceId = id;
+		untrack(() => {
+			disconnect();
+			void connect();
+		});
+		return () => {
+			if (activeDeviceId === id) {
+				activeDeviceId = 0;
+				disconnect();
+			}
+		};
 	});
 </script>
 

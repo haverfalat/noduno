@@ -11,6 +11,8 @@
 	}
 
 	let { device }: Props = $props();
+	const deviceId = $derived(device.ID);
+	const deviceHost = $derived(device.Host);
 
 	let autoSave = $state(false);
 	let status = $state('');
@@ -62,16 +64,16 @@
 	<div class="grid grid-cols-1 xl:grid-cols-2 gap-3">
 		<RemoteDesktopView
 			bind:this={screenRef}
-			deviceId={device.ID}
-			deviceHost={device.Host}
+			{deviceId}
+			{deviceHost}
 			compact
 			showSysAudio={false}
 			{onSave}
 		/>
 		<CameraView
 			bind:this={camRef}
-			deviceId={device.ID}
-			deviceHost={device.Host}
+			{deviceId}
+			{deviceHost}
 			compact
 			{onSave}
 		/>
@@ -79,8 +81,8 @@
 
 	<AudioControlRig
 		bind:this={audioRef}
-		deviceId={device.ID}
-		deviceHost={device.Host}
+		{deviceId}
+		{deviceHost}
 		inputs={device.Report?.Audio?.Inputs ?? []}
 		outputs={device.Report?.Audio?.Outputs ?? []}
 		compact

@@ -40,7 +40,7 @@ class InventoryStore {
 		void this.loop();
 		if (!this.fallbackTimer) {
 			this.fallbackTimer = setInterval(() => {
-				if (this.watching && auth.authenticated && document.visibilityState === 'visible') {
+				if (this.watching && !this.live && auth.authenticated && document.visibilityState === 'visible') {
 					void this.refresh(true);
 				}
 			}, 5000);
