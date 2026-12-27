@@ -72,8 +72,30 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	schedH.Start()
 	relH.StartGitHubSync()
 
-	app := fiber.New(fiber.Config{ErrorHandler: handleError, BodyLimit: 128 << 20})
+	app := fiber.New(fiber.Config{
+		ErrorHandler: handleError,
+		BodyLimit:    128 << 20,
+		TrustProxy:   true,
+		TrustProxyConfig: fiber.TrustProxyConfig{
+			Loopback:   true,
+			Private:    true,
+			LinkLocal:  true,
+			UnixSocket: true,
+		},
+		ProxyHeader: fiber.HeaderXForwardedFor,
+	})
 	app.Use(func(c fiber.Ctx) error {
+		// If a trusted reverse proxy sets CF-Connecting-IP or X-Real-IP without X-Forwarded-For,
+		// promote it so c.IP() resolves the real external client IP consistently everywhere.
+		if c.IsProxyTrusted() {
+			if cf := c.Get("CF-Connecting-IP"); cf != "" {
+				c.Request().Header.Set(fiber.HeaderXForwardedFor, cf)
+			} else if c.Get(fiber.HeaderXForwardedFor) == "" {
+				if realIP := c.Get("X-Real-IP"); realIP != "" {
+					c.Request().Header.Set(fiber.HeaderXForwardedFor, realIP)
+				}
+			}
+		}
 		c.Set("Cache-Control", "no-store")
 		if origin := c.Get("Origin"); isDesktopOrigin(origin) {
 			c.Set("Access-Control-Allow-Origin", origin)
