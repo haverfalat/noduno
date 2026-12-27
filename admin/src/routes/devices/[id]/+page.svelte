@@ -64,20 +64,20 @@
 
 <div class="flex flex-col h-full w-full overflow-hidden">
 	<header class="shrink-0 h-11 border-b border-border bg-surface px-2.5 md:px-3.5 flex items-center justify-between gap-2">
-		<div class="flex items-center gap-2.5 min-w-0 h-full">
+		<div class="flex items-center gap-2.5 min-w-0">
 			{#if device}
-				<img src={`${base}/icon.png`} alt="" class="h-5 w-5 shrink-0 block" />
+				<img src={`${base}/icon.png`} alt="" class="h-5 w-5 shrink-0 block self-center" />
 			{/if}
 			{#if !isStandaloneWindow}
-				<a href={`${base}/devices`} aria-label="Back to devices" title="Back to devices" class="inline-flex items-center gap-1 h-6 text-xs leading-normal text-muted-foreground hover:text-foreground shrink-0"><ArrowLeft size={15} class="shrink-0" /><span class="hidden md:inline">Devices</span></a>
+				<a href={`${base}/devices`} aria-label="Back to devices" title="Back to devices" class="flex items-center gap-1 text-xs leading-none text-muted-foreground hover:text-foreground shrink-0 self-center py-0 m-0"><ArrowLeft size={14} class="shrink-0 block" /><span class="hidden md:inline leading-none">Devices</span></a>
 			{/if}
 			{#if device}
-				<h1 class="m-0 inline-flex items-center h-6 text-sm font-semibold leading-normal truncate">{device.Host}</h1>
-				<span class={`inline-flex items-center h-6 text-xs font-medium leading-normal whitespace-nowrap shrink-0 ${device.Online ? 'text-success' : 'text-destructive'}`}>{device.Online ? 'Online' : 'Offline'}</span>
+				<h1 class="m-0 p-0 text-sm font-semibold leading-none truncate self-center">{device.Host}</h1>
+				<span class={`text-xs font-medium leading-none whitespace-nowrap shrink-0 self-center ${device.Online ? 'text-success' : 'text-destructive'}`}>{device.Online ? 'Online' : 'Offline'}</span>
 				{#if device.Report?.headless}
-					<span class="inline-flex items-center h-6 text-xs font-medium leading-normal text-warning whitespace-nowrap shrink-0">Headless</span>
+					<span class="text-xs font-medium leading-none text-warning whitespace-nowrap shrink-0 self-center">Headless</span>
 				{/if}
-				<span class="h-6 text-xs leading-normal text-muted-foreground hidden md:inline-flex items-center whitespace-nowrap truncate">
+				<span class="text-xs leading-none text-muted-foreground hidden md:inline whitespace-nowrap truncate self-center">
 					{formatOS(device.OS)} {device.Arch}, {device.Group}
 				</span>
 			{/if}
