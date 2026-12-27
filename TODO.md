@@ -22,4 +22,5 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 
 ## Mobile
 
+- [ ] **Full desktop-to-mobile feature parity:** Make all mobile screens match desktop functionality (screen/monitor picker, display controls, RDP, VNC, and every device tool fully usable on touch devices).
 - [ ] **Native mobile admin apps (iOS & Android):** Dedicated mobile apps (via Tauri mobile or native wrappers) building on the existing responsive SvelteKit console and touch remote desktop controls.
