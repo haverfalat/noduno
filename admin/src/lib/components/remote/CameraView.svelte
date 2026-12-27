@@ -40,6 +40,7 @@
 	let connected = $state(false);
 	let streaming = $state(false);
 	let recording = $state(false);
+	let autoRecording = false;
 	let hasFrame = $state(false);
 	let status = $state('Connecting to camera service...');
 	let cameras = $state<CamDevice[]>([]);
@@ -132,6 +133,7 @@
 			}
 			recorder = createCanvasRecorder(canvasEl, fps, `camera-${deviceHost || deviceId}`, (file, error) => {
 				recording = false;
+				autoRecording = false;
 				recorder = null;
 				if (file) {
 					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId))
@@ -254,8 +256,10 @@
 
 	$effect(() => {
 		if (autoRecord && streaming && hasFrame && !recording) {
+			autoRecording = true;
 			untrack(() => setRecording(true));
-		} else if ((!autoRecord || !streaming) && recording) {
+		} else if (recording && ((autoRecording && !autoRecord) || !streaming)) {
+			autoRecording = false;
 			untrack(() => setRecording(false));
 		}
 	});

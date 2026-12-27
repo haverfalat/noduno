@@ -90,6 +90,7 @@
 	let syncClipboard = $state(false);
 	let sysAudioOn = $state(false);
 	let recording = $state(false);
+	let autoRecording = false;
 	let hasFrame = $state(false);
 	let frameCount = 0;
 	let lastFpsAt = 0;
@@ -119,8 +120,10 @@
 
 	$effect(() => {
 		if (autoRecord && connected && hasFrame && !recording) {
+			autoRecording = true;
 			untrack(() => setRecording(true));
-		} else if ((!autoRecord || !connected) && recording) {
+		} else if (recording && ((autoRecording && !autoRecord) || !connected)) {
+			autoRecording = false;
 			untrack(() => setRecording(false));
 		}
 	});
@@ -216,6 +219,7 @@
 			const prefix = protocol === 'native' ? 'screen' : protocol;
 			recorder = createCanvasRecorder(target, protocol === 'native' ? fps : 30, `${prefix}-${deviceHost || deviceId}`, (file, error) => {
 				recording = false;
+				autoRecording = false;
 				recorder = null;
 				if (file) {
 					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId))
