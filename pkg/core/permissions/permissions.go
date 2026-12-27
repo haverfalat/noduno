@@ -41,7 +41,6 @@ const (
 	PermRemoteDesktopControl = "remote_desktop.control"
 	PermRemoteDesktopDisplay = "remote_desktop.manage_displays"
 	PermRemoteDesktopCapture = "remote_desktop.capture"
-	PermRemoteH264           = "remote.h264"
 	PermRemoteRecord         = "remote.record"
 	PermRemoteRDP            = "remote.rdp"
 	PermRemoteVNC            = "remote.vnc"
@@ -128,7 +127,6 @@ var catalog = []protocol.PermissionDef{
 	{ID: PermRemoteDesktopControl, Category: "Remote Control", Name: "Remote desktop control", Description: "Send mouse, keyboard, and scroll input", Sensitive: true},
 	{ID: PermRemoteDesktopDisplay, Category: "Remote Control", Name: "Manage remote displays", Description: "Switch displays and multi-monitor layouts"},
 	{ID: PermRemoteDesktopCapture, Category: "Remote Control", Name: "Capture screenshots", Description: "Save remote desktop screenshots"},
-	{ID: PermRemoteH264, Category: "Remote Control", Name: "H.264 hardware streaming", Description: "Enable hardware-accelerated H.264 video streaming"},
 	{ID: PermRemoteRecord, Category: "Remote Control", Name: "Record remote sessions", Description: "Record remote desktop, camera, and audio streams to MP4/MP3", Sensitive: true},
 	{ID: PermRemoteRDP, Category: "Remote Control", Name: "RDP login session", Description: "Open audited RDP login sessions to endpoints or LAN hosts", Sensitive: true},
 	{ID: PermRemoteVNC, Category: "Remote Control", Name: "VNC viewer", Description: "Connect to remote VNC servers over audited tunnels", Sensitive: true},
@@ -237,7 +235,7 @@ func DefaultSystemRoles() []protocol.Role {
 			PermAccountsView, PermAccountsCreate, PermAccountsEdit, PermGroupsView, PermGroupsManage, PermRolesView,
 			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermDevicesConfigOverride, PermDevicesRevoke, PermDevicesUninstall, PermDevicesPower, PermReleasesPub,
 			PermProfilesView, PermProfilesManage, PermProfilesApply,
-			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteH264, PermRemoteRecord, PermRemoteRDP, PermRemoteVNC,
+			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteRecord, PermRemoteRDP, PermRemoteVNC,
 			PermRemoteCamera, PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk,
 			PermRestrictionsManage, PermRestrictionsInternet, PermRestrictionsLockScreen, PermRestrictionsLockInput, PermRestrictionsMonitorOff, PermRestrictionsScreenCast,
 			PermMediaPlay, PermMediaBroadcastAudio, PermMediaBroadcastVideo, PermWebsitesOpen,
@@ -253,7 +251,7 @@ func DefaultSystemRoles() []protocol.Role {
 		{Name: "Device Administrator", Description: "Full operational control over authorized devices and agents", System: true, Permissions: []string{
 			PermDevicesView, PermDevicesEnroll, PermDevicesManage, PermDevicesConfigOverride, PermDevicesUninstall, PermDevicesPower,
 			PermProfilesView, PermProfilesManage, PermProfilesApply,
-			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteH264, PermRemoteRecord, PermRemoteRDP, PermRemoteVNC,
+			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteRecord, PermRemoteRDP, PermRemoteVNC,
 			PermRemoteCamera, PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk,
 			PermRestrictionsManage, PermRestrictionsInternet, PermRestrictionsLockScreen, PermRestrictionsLockInput, PermRestrictionsMonitorOff, PermRestrictionsScreenCast,
 			PermMediaPlay, PermMediaBroadcastAudio, PermMediaBroadcastVideo, PermWebsitesOpen,
@@ -265,7 +263,7 @@ func DefaultSystemRoles() []protocol.Role {
 		}},
 		{Name: "Operator", Description: "Execute day-to-day operational support tasks on authorized devices", System: true, Permissions: []string{
 			PermDevicesView, PermProfilesView,
-			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteH264, PermRemoteRDP, PermRemoteVNC,
+			PermRemoteScreen, PermRemoteDesktopView, PermRemoteDesktopControl, PermRemoteDesktopDisplay, PermRemoteDesktopCapture, PermRemoteRDP, PermRemoteVNC,
 			PermRemoteAudio, PermRemoteAudioListen, PermRemoteAudioTalk,
 			PermRestrictionsManage, PermRestrictionsLockScreen, PermRestrictionsLockInput, PermRestrictionsScreenCast,
 			PermMediaPlay, PermWebsitesOpen,
