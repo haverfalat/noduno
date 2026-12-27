@@ -124,26 +124,28 @@
 		<DialogHost />
 	</div>
 {:else}
-	<div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-		<div class={menuOpen ? 'mobile-nav open' : 'mobile-nav'}><Sidebar /></div>
-		{#if menuOpen}<button class="nav-scrim md:hidden" aria-label="Close navigation" onclick={() => menuOpen = false}></button>{/if}
-		<CommandPalette />
-		<DialogHost />
-		<main class="flex-1 min-w-0 flex flex-col overflow-hidden">
-			<button class="mobile-menu md:hidden" aria-expanded={menuOpen} onclick={() => menuOpen = !menuOpen}><Menu size={20} /> Menu</button>
-			<UpdateBanner />
-			<BgTaskBar />
-			<div class="flex-1 min-h-0 overflow-hidden">
-				{@render children?.()}
-			</div>
-			<footer class="h-8 shrink-0 border-t border-border bg-surface px-3 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-				<span class="inline-flex items-center gap-2">
-					<span class={`font-medium ${inventory.live ? 'text-success' : 'text-muted-foreground'}`}>{inventory.live ? 'Connected' : 'Reconnecting'}</span>
-					<span class="text-border">/</span>
-					<span>{inventory.devices.filter((d) => d.Online).length} of {inventory.devices.length} online</span>
-				</span>
-				<span>{inventory.lastUpdated ? `Updated ${inventory.lastUpdated}` : ''}</span>
-			</footer>
-		</main>
+	<div class="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
+		<UpdateBanner />
+		<BgTaskBar />
+		<div class="flex flex-1 min-h-0 overflow-hidden">
+			<div class={menuOpen ? 'mobile-nav open' : 'mobile-nav'}><Sidebar /></div>
+			{#if menuOpen}<button class="nav-scrim md:hidden" aria-label="Close navigation" onclick={() => menuOpen = false}></button>{/if}
+			<CommandPalette />
+			<DialogHost />
+			<main class="flex-1 min-w-0 flex flex-col overflow-hidden">
+				<button class="mobile-menu md:hidden" aria-expanded={menuOpen} onclick={() => menuOpen = !menuOpen}><Menu size={20} /> Menu</button>
+				<div class="flex-1 min-h-0 overflow-hidden">
+					{@render children?.()}
+				</div>
+				<footer class="h-8 shrink-0 border-t border-border bg-surface px-3 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+					<span class="inline-flex items-center gap-2">
+						<span class={`font-medium ${inventory.live ? 'text-success' : 'text-muted-foreground'}`}>{inventory.live ? 'Connected' : 'Reconnecting'}</span>
+						<span class="text-border">/</span>
+						<span>{inventory.devices.filter((d) => d.Online).length} of {inventory.devices.length} online</span>
+					</span>
+					<span>{inventory.lastUpdated ? `Updated ${inventory.lastUpdated}` : ''}</span>
+				</footer>
+			</main>
+		</div>
 	</div>
 {/if}

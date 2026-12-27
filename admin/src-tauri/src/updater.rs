@@ -22,7 +22,7 @@ pub fn app_platform_info() -> AppPlatformInfo {
         other => other,
     };
     AppPlatformInfo {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: include_str!("../../../VERSION").trim().to_string(),
         os: os.to_string(),
         arch: arch.to_string(),
     }
