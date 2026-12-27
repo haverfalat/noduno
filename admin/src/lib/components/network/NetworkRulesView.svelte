@@ -132,7 +132,7 @@
 				cidr: r.cidr,
 				localPort: Number(vpnSocksPort) || 0
 			});
-			status = `Subnet ${info.target} active (auto-routed via system PAC + HTTP/SOCKS5 on 127.0.0.1:${info.local_port})`;
+			status = `${info.target} on 127.0.0.1:${info.local_port}`;
 			await refreshTunnels();
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
@@ -235,17 +235,12 @@
 	</div>
 
 	<div class="rounded-md border border-border bg-surface p-4 space-y-3">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h2 class="text-sm font-semibold">CIDR Subnet Access</h2>
-			{#if desktop}
-				<span class="text-[11px] text-muted-foreground">Auto-routes the CIDR subnet via system PAC (and serves HTTP/SOCKS5 on localhost).</span>
-			{/if}
-		</div>
+		<h2 class="text-sm font-semibold">CIDR Subnet Access</h2>
 		<div class="flex flex-wrap items-center gap-2">
 			<Input bind:value={vpnName} placeholder="Route name" class="w-40" />
 			<Input bind:value={vpnCIDR} placeholder="10.0.0.0/24" class="w-40 font-mono" />
 			{#if desktop}
-				<Input type="number" bind:value={vpnSocksPort} placeholder="SOCKS5 port (0=auto)" class="w-40" />
+				<Input type="number" bind:value={vpnSocksPort} placeholder="Local port (0=auto)" class="w-40" />
 			{/if}
 			<Button size="sm" variant="default" onclick={addVPN}><Plus class="h-3.5 w-3.5" /> Add</Button>
 		</div>
@@ -279,7 +274,7 @@
 						<td class="px-2.5 py-1.5 text-right space-x-1">
 							{#if desktop}
 								{#if t}
-									<Button size="sm" variant="ghost" onclick={() => copyText(`socks5://127.0.0.1:${t.local_port}`)} title="Copy SOCKS5 URL"><Copy class="h-3.5 w-3.5" /></Button>
+									<Button size="sm" variant="ghost" onclick={() => copyText(`127.0.0.1:${t.local_port}`)} title="Copy address"><Copy class="h-3.5 w-3.5" /></Button>
 									<Button size="sm" variant="secondary" onclick={() => stopKey(key)}><Square class="h-3 w-3" /> Stop</Button>
 								{:else}
 									<Button size="sm" variant="default" onclick={() => startVPN(r)}><Play class="h-3 w-3" /> Start</Button>
