@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"noduno/pkg/deployment"
@@ -115,7 +116,48 @@ func storeReleaseBinary(kind, osName, arch, version string, data []byte) (string
 	if err := deployment.Write(filepath.Join(root, manifestName), deployment.Release{Version: version, SHA256: hash}); err != nil {
 		return "", err
 	}
+	pruneUnreferencedReleases(root)
 	return hash, nil
+}
+
+// pruneUnreferencedReleases removes SHA-256 release blobs no longer referenced
+// by any manifest in root (keeping blobs modified within the last 10 minutes so
+// in-flight downloads of a just-replaced release can finish cleanly).
+func pruneUnreferencedReleases(root string) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	for _, ent := range entries {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+			continue
+		}
+		var rel deployment.Release
+		if err := deployment.Read(filepath.Join(root, ent.Name()), &rel); err == nil && rel.SHA256 != "" {
+			keep[strings.ToLower(rel.SHA256)] = true
+		}
+	}
+	cutoff := time.Now().Add(-10 * time.Minute)
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if len(name) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			continue
+		}
+		if keep[strings.ToLower(name)] {
+			continue
+		}
+		if info, err := ent.Info(); err == nil && info.ModTime().After(cutoff) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(root, name))
+	}
 }
 
 func normalizePlatformArch(rawOS, rawArch string) (string, string) {
