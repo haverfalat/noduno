@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
-	import { MousePointer2, ZoomIn, ZoomOut } from 'lucide-svelte';
+	import { Keyboard, MousePointer2 } from 'lucide-svelte';
 
 	const MIN_ZOOM = 1;
 	const MAX_ZOOM = 4;
 	const SENTINEL = '\u200b';
 	const TAP_MOVE_PX = 10;
-	const TAP_MAX_MS = 400;
+	const TAP_MAX_MS = 320;
+	const DOUBLE_TAP_MS = 280;
+	const TWO_FINGER_TAP_PX = 16;
+	const PINCH_LOCK_RATIO = 0.12;
+	const SCROLL_STEP_PX = 24;
 
 	let {
 		canvas,
@@ -34,7 +38,7 @@
 	let width = $state(0);
 	let height = $state(0);
 
-	// Pointer tracking for 1-finger touchpad and 2-finger pinch-to-zoom/pan.
+	// Pointer tracking for 1-finger cursor/tap/double-tap-drag and 2-finger tap/scroll/pinch.
 	const pointers = new Map<number, { x: number; y: number }>();
 	let singleId: number | null = null;
 	let downX = 0;
@@ -43,11 +47,20 @@
 	let moved = false;
 	let previousX = 0;
 	let previousY = 0;
-	let distance = 0;
-	let pinchDist = 0;
-	let pinchZoom = 1;
-	let pinchMidX = 0;
-	let pinchMidY = 0;
+	let lastTapAt = 0;
+	let secondTapCandidate = false;
+	let suppressTap = false;
+
+	let twoStartAt = 0;
+	let twoStartDist = 0;
+	let twoStartMidX = 0;
+	let twoStartMidY = 0;
+	let twoMidX = 0;
+	let twoMidY = 0;
+	let twoMode: 'none' | 'scroll' | 'pinch' = 'none';
+	let pinchBaseZoom = 1;
+	let scrollAccX = 0;
+	let scrollAccY = 0;
 	let clickTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
@@ -109,7 +122,7 @@
 		}, 25);
 	}
 	function endDrag() {
-		if (drag) mouse('up');
+		if (drag) mouse('up', 'left');
 		drag = false;
 	}
 	function sendKey(key: string) {
@@ -138,7 +151,11 @@
 		pointers.clear();
 		singleId = null;
 		moved = false;
-		pinchDist = 0;
+		secondTapCandidate = false;
+		suppressTap = false;
+		twoMode = 'none';
+		scrollAccX = 0;
+		scrollAccY = 0;
 		composing = false;
 		keyboard = false;
 		if (input) input.blur();
@@ -148,14 +165,23 @@
 		if (!enabled) reset();
 	});
 
-	function beginPinch() {
+	function beginTwoFinger() {
 		const pts = Array.from(pointers.values());
 		if (pts.length < 2) return;
+		endDrag();
 		singleId = null;
-		pinchDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
-		pinchZoom = zoom;
-		pinchMidX = (pts[0].x + pts[1].x) / 2;
-		pinchMidY = (pts[0].y + pts[1].y) / 2;
+		secondTapCandidate = false;
+		suppressTap = true;
+		twoStartAt = performance.now();
+		twoStartDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+		twoStartMidX = (pts[0].x + pts[1].x) / 2;
+		twoStartMidY = (pts[0].y + pts[1].y) / 2;
+		twoMidX = twoStartMidX;
+		twoMidY = twoStartMidY;
+		twoMode = 'none';
+		pinchBaseZoom = zoom;
+		scrollAccX = 0;
+		scrollAccY = 0;
 	}
 
 	function start(e: PointerEvent) {
@@ -163,17 +189,18 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (pointers.size === 1) {
+			const now = performance.now();
 			singleId = e.pointerId;
 			downX = e.clientX;
 			downY = e.clientY;
-			downAt = performance.now();
+			downAt = now;
 			moved = false;
+			suppressTap = false;
+			secondTapCandidate = now - lastTapAt <= DOUBLE_TAP_MS;
 			previousX = e.clientX;
 			previousY = e.clientY;
-			distance = 0;
-			pinchDist = 0;
 		} else if (pointers.size === 2) {
-			beginPinch();
+			beginTwoFinger();
 		}
 	}
 
@@ -186,16 +213,39 @@
 			const curDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
 			const curMidX = (pts[0].x + pts[1].x) / 2;
 			const curMidY = (pts[0].y + pts[1].y) / 2;
-			if (pinchDist > 0) {
+			const mdx = curMidX - twoMidX;
+			const mdy = curMidY - twoMidY;
+			twoMidX = curMidX;
+			twoMidY = curMidY;
+
+			if (twoMode === 'none') {
+				const ratioDelta = Math.abs(curDist - twoStartDist) / twoStartDist;
+				const midMove = Math.hypot(curMidX - twoStartMidX, curMidY - twoStartMidY);
+				if (ratioDelta >= PINCH_LOCK_RATIO) {
+					twoMode = 'pinch';
+				} else if (midMove >= TWO_FINGER_TAP_PX) {
+					twoMode = 'scroll';
+				}
+			}
+
+			if (twoMode === 'pinch') {
 				const viewport = canvas?.closest<HTMLElement>('[data-screen-viewport]');
 				if (viewport) {
-					viewport.scrollLeft -= curMidX - pinchMidX;
-					viewport.scrollTop -= curMidY - pinchMidY;
+					viewport.scrollLeft -= mdx;
+					viewport.scrollTop -= mdy;
 				}
-				setZoomAround(pinchZoom * (curDist / pinchDist), curMidX, curMidY);
+				setZoomAround(pinchBaseZoom * (curDist / twoStartDist), curMidX, curMidY);
+			} else if (twoMode === 'scroll') {
+				scrollAccX += mdx;
+				scrollAccY += mdy;
+				const sx = Math.trunc(scrollAccX / SCROLL_STEP_PX);
+				const sy = Math.trunc(scrollAccY / SCROLL_STEP_PX);
+				if (sx !== 0 || sy !== 0) {
+					scrollAccX -= sx * SCROLL_STEP_PX;
+					scrollAccY -= sy * SCROLL_STEP_PX;
+					send({ kind: 'scroll', x, y, dx: -sx, dy: sy });
+				}
 			}
-			pinchMidX = curMidX;
-			pinchMidY = curMidY;
 			return;
 		}
 
@@ -206,14 +256,18 @@
 			moved = true;
 			previousX = e.clientX;
 			previousY = e.clientY;
-			distance = drift;
+			// Double-tap and drag to select text or drag windows, like a laptop trackpad.
+			if (secondTapCandidate && !drag && !suppressTap) {
+				mouse('move', 'left');
+				mouse('down', 'left');
+				drag = true;
+			}
 			return;
 		}
 		const dx = e.clientX - previousX;
 		const dy = e.clientY - previousY;
 		previousX = e.clientX;
 		previousY = e.clientY;
-		distance += Math.hypot(dx, dy);
 		x = Math.max(0, Math.min(1, x + dx / Math.max(1, width)));
 		y = Math.max(0, Math.min(1, y + dy / Math.max(1, height)));
 		const viewport = canvas?.closest<HTMLElement>('[data-screen-viewport]');
@@ -232,25 +286,38 @@
 
 	function finish(e: PointerEvent) {
 		if (!pointers.has(e.pointerId)) return;
+		const hadTwo = pointers.size >= 2;
 		pointers.delete(e.pointerId);
-		if (pointers.size === 1) {
+
+		if (hadTwo && pointers.size === 1) {
+			const elapsed = performance.now() - twoStartAt;
+			if (enabled && e.type === 'pointerup' && twoMode === 'none' && elapsed <= TAP_MAX_MS) {
+				click('right');
+			}
 			const [remainId, pt] = pointers.entries().next().value as [number, { x: number; y: number }];
 			singleId = remainId;
 			previousX = pt.x;
 			previousY = pt.y;
-			distance = 100; // prevent tap-click right after releasing a pinch finger
-			pinchDist = 0;
+			moved = true;
+			suppressTap = true;
+			twoMode = 'none';
 			return;
 		}
+
 		if (singleId === e.pointerId) {
 			singleId = null;
-			const quickTap = !moved && performance.now() - downAt <= TAP_MAX_MS;
-			if (enabled && quickTap && !drag && e.type === 'pointerup') {
+			const now = performance.now();
+			if (drag) {
+				endDrag();
+				lastTapAt = 0;
+			} else if (enabled && e.type === 'pointerup' && !moved && !suppressTap && now - downAt <= TAP_MAX_MS) {
 				click('left');
+				lastTapAt = secondTapCandidate ? 0 : now;
 			}
+			secondTapCandidate = false;
+			suppressTap = false;
 			if (e.type !== 'pointerup') endDrag();
 		}
-		pinchDist = 0;
 	}
 
 	function toggleKeyboard() {
@@ -262,7 +329,6 @@
 		}
 		keyboard = true;
 		resetSentinel();
-		// Synchronous focus inside the click handler is required so iOS/Android opens the soft keyboard.
 		input?.focus({ preventScroll: true });
 	}
 
@@ -362,7 +428,7 @@
 		bind:this={surface}
 		class={['pad absolute inset-0 touch-none select-none', { enabled }]}
 		role="application"
-		aria-label="Remote touchpad. Slide to move, tap to click, pinch with two fingers to zoom."
+		aria-label="Remote trackpad. Slide to move, tap to click, double-tap and slide to drag, two-finger tap to right click, two-finger slide to scroll, pinch to zoom."
 		onpointerdown={start}
 		onpointermove={move}
 		onpointerup={finish}
@@ -381,7 +447,6 @@
 			</span>
 		{/if}
 	</div>
-	<!-- Hidden live input so the phone keyboard sends every keypress immediately without a Send button -->
 	<input
 		bind:this={input}
 		type="text"
@@ -400,46 +465,18 @@
 </div>
 
 <div class="touch-tools border-t border-border bg-surface px-2">
-	<div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
-		<button
-			disabled={!enabled}
-			aria-pressed={drag}
-			onclick={() => {
-				if (drag) endDrag();
-				else {
-					mouse('down');
-					drag = true;
-				}
-			}}
-		>
-			{drag ? 'Release' : 'Drag'}
+	<div class="flex items-center justify-between gap-2">
+		<button type="button" disabled={!enabled} aria-pressed={keyboard} onclick={toggleKeyboard}>
+			<Keyboard size={16} />
+			<span>Keyboard</span>
 		</button>
-		<button disabled={!enabled || drag} onclick={() => click('right')}>Right click</button>
-		<button disabled={!enabled} aria-pressed={keyboard} onclick={toggleKeyboard}>Keyboard</button>
-		<button disabled={!enabled} onclick={() => send({ kind: 'scroll', x, y, dx: 0, dy: 1 })}>Scroll ↑</button>
-		<button disabled={!enabled} onclick={() => send({ kind: 'scroll', x, y, dx: 0, dy: -1 })}>Scroll ↓</button>
-		<span class="h-5 w-px bg-border shrink-0 mx-0.5"></span>
-		<button
-			disabled={zoom <= MIN_ZOOM}
-			aria-label="Zoom out"
-			onclick={() => setZoomAround(zoom - 0.5)}
-		>
-			<ZoomOut size={16} />
-		</button>
-		<button
-			disabled={zoom <= MIN_ZOOM}
-			aria-label="Reset zoom"
-			onclick={() => setZoomAround(1)}
-		>
-			{Math.round(zoom * 100)}%
-		</button>
-		<button
-			disabled={zoom >= MAX_ZOOM}
-			aria-label="Zoom in"
-			onclick={() => setZoomAround(zoom + 0.5)}
-		>
-			<ZoomIn size={16} />
-		</button>
+		{#if drag}
+			<span class="text-[11px] font-medium text-primary">Dragging</span>
+		{:else if zoom > MIN_ZOOM}
+			<button type="button" class="text-xs text-muted-foreground tabular-nums" onclick={() => setZoomAround(1)}>
+				{Math.round(zoom * 100)}% (reset)
+			</button>
+		{/if}
 	</div>
 	{#if keyboard}
 		<div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap border-t border-border/60 py-1">
@@ -484,7 +521,7 @@
 			display: inline-flex;
 			align-items: center;
 			justify-content: center;
-			gap: 0.25rem;
+			gap: 0.35rem;
 			font-size: 0.75rem;
 		}
 		.touch-tools button:disabled {
