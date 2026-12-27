@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"bytes"
+	"image/jpeg"
 	"sync"
 	"time"
 
@@ -9,7 +11,15 @@ import (
 	"noduno/pkg/protocol"
 )
 
-const idleThreshold = 2 * time.Minute
+const (
+	idleThreshold          = 2 * time.Minute
+	periodicMaxWidth       = 1280
+	periodicJPEGQuality    = 55
+	fingerprintW           = 32
+	fingerprintH           = 18
+	minVisualChangeMAD     = 3 // out of 255 (~1.2% mean luma delta)
+	maxDedupeSuppressAfter = 15 * time.Minute
+)
 
 type screenshotLogger struct {
 	mu       sync.Mutex
@@ -48,6 +58,9 @@ func (l *screenshotLogger) Apply(enabled bool, intervalSec int, skipIdle bool) {
 }
 
 func (l *screenshotLogger) run(stop <-chan struct{}, interval time.Duration, skipIdle bool) {
+	var lastFP []uint8
+	var lastSent time.Time
+
 	capture := func() {
 		if screen.IsHeadless() {
 			return
@@ -55,14 +68,24 @@ func (l *screenshotLogger) run(stop <-chan struct{}, interval time.Duration, ski
 		if skipIdle && idleDuration() >= idleThreshold {
 			return
 		}
-		img, err := screen.CaptureScreenSnapshot(2560, 88)
+		img, err := screen.CaptureScreenSnapshot(periodicMaxWidth, periodicJPEGQuality)
 		if err != nil || len(img) == 0 {
 			return
 		}
-		_ = l.client.Do("POST", "/agent/activity/screenshots", protocol.ScreenshotUpload{
+		fp := lumaFingerprint(img)
+		if len(fp) > 0 && len(lastFP) == len(fp) && time.Since(lastSent) < maxDedupeSuppressAfter {
+			if meanAbsDiff(lastFP, fp) < minVisualChangeMAD {
+				return
+			}
+		}
+		err = l.client.Do("POST", "/agent/activity/screenshots", protocol.ScreenshotUpload{
 			CapturedAt: time.Now().UTC().Format(time.RFC3339),
 			ImageJPEG:  img,
 		}, nil)
+		if err == nil {
+			lastFP = fp
+			lastSent = time.Now()
+		}
 	}
 
 	capture()
@@ -76,4 +99,43 @@ func (l *screenshotLogger) run(stop <-chan struct{}, interval time.Duration, ski
 			capture()
 		}
 	}
+}
+
+func lumaFingerprint(jpegBytes []byte) []uint8 {
+	img, err := jpeg.Decode(bytes.NewReader(jpegBytes))
+	if err != nil {
+		return nil
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	out := make([]uint8, fingerprintW*fingerprintH)
+	for gy := 0; gy < fingerprintH; gy++ {
+		sy := b.Min.Y + (gy*h)/fingerprintH
+		for gx := 0; gx < fingerprintW; gx++ {
+			sx := b.Min.X + (gx*w)/fingerprintW
+			r, g, bl, _ := img.At(sx, sy).RGBA()
+			// BT.601 luma scaled to 0..255
+			luma := (299*(r>>8) + 587*(g>>8) + 114*(bl>>8)) / 1000
+			out[gy*fingerprintW+gx] = uint8(luma)
+		}
+	}
+	return out
+}
+
+func meanAbsDiff(a, b []uint8) int {
+	if len(a) == 0 || len(a) != len(b) {
+		return 255
+	}
+	var sum int
+	for i := range a {
+		d := int(a[i]) - int(b[i])
+		if d < 0 {
+			d = -d
+		}
+		sum += d
+	}
+	return sum / len(a)
 }

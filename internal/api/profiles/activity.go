@@ -1,7 +1,10 @@
 package profiles
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -96,6 +99,20 @@ func (s *Handler) ingestScreenshot(c fiber.Ctx) error {
 	if err != nil {
 		t = time.Now().UTC()
 	}
+	// Skip writing duplicate consecutive frames with identical content hash.
+	sum := sha256.Sum256(up.ImageJPEG)
+	sumHex := hex.EncodeToString(sum[:])
+	var prevPath string
+	_ = s.DB.Raw("select file_path from screenshot_logs where device_id=? order by id desc limit 1", id).Scan(&prevPath).Error
+	if prevPath != "" {
+		if prevBytes, err := os.ReadFile(prevPath); err == nil && len(prevBytes) == len(up.ImageJPEG) {
+			prevSum := sha256.Sum256(prevBytes)
+			if hex.EncodeToString(prevSum[:]) == sumHex {
+				return nil
+			}
+		}
+	}
+
 	logDate := t.UTC().Format("2006-01-02")
 	dir := filepath.Join(screenshotRoot(), strconv.FormatInt(id, 10), logDate)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -206,7 +223,15 @@ func (s *Handler) screenshotImage(c fiber.Ctx) error {
 	if err := s.DB.Raw("select file_path from screenshot_logs where id=? and device_id=?", shotID, id).Scan(&fpath).Error; err != nil || fpath == "" {
 		return fiber.ErrNotFound
 	}
-	c.Set("Content-Type", "image/jpeg")
+	contentType := "image/jpeg"
+	if f, err := os.Open(fpath); err == nil {
+		var head [512]byte
+		if n, _ := f.Read(head[:]); n > 0 {
+			contentType = http.DetectContentType(head[:n])
+		}
+		_ = f.Close()
+	}
+	c.Set("Content-Type", contentType)
 	return c.SendFile(fpath)
 }
 

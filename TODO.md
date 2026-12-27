@@ -24,7 +24,7 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 ## Fixes & Polish
 
 - [x] **Foreground popups:** Ensure agent popups reliably open in the foreground on target desktops instead of appearing behind other windows.
-- [ ] **Optimize periodic screenshot storage:** Heavily reduce storage size for automatic screenshots (e.g. modern codecs like WebP/AVIF, smarter compression/downscaling, and deduplicating unchanged frames).
+- [x] **Optimize periodic screenshot storage:** Heavily reduce storage size for automatic screenshots (e.g. modern codecs like WebP/AVIF, smarter compression/downscaling, and deduplicating unchanged frames).
 
 ## Mobile
 
