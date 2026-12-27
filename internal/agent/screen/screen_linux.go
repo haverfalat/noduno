@@ -4,6 +4,8 @@ package screen
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -55,6 +57,9 @@ func linuxGUIEnv() []string {
 		if !has("WAYLAND_DISPLAY") && sess.WaylandDisplay != "" {
 			env = append(env, "WAYLAND_DISPLAY="+sess.WaylandDisplay)
 		}
+		if !has("HYPRLAND_INSTANCE_SIGNATURE") && sess.HyprlandInstanceSignature != "" {
+			env = append(env, "HYPRLAND_INSTANCE_SIGNATURE="+sess.HyprlandInstanceSignature)
+		}
 	}
 	if !has("DISPLAY") {
 		if socks, err := filepath.Glob("/tmp/.X11-unix/X*"); err == nil && len(socks) > 0 {
@@ -99,7 +104,7 @@ func applyLinuxGUIEnv() {
 			continue
 		}
 		switch k {
-		case "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY":
+		case "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE":
 			if os.Getenv(k) == "" {
 				_ = os.Setenv(k, v)
 			}
@@ -118,13 +123,23 @@ func applyLinuxGUIEnv() {
 		if sess.WaylandDisplay != "" {
 			_ = os.Setenv("WAYLAND_DISPLAY", sess.WaylandDisplay)
 		}
+		if sess.HyprlandInstanceSignature != "" {
+			_ = os.Setenv("HYPRLAND_INSTANCE_SIGNATURE", sess.HyprlandInstanceSignature)
+		}
 	}
 }
 
 func linuxCmd(name string, args ...string) *exec.Cmd {
-	c := exec.Command(name, args...)
-	c.Env = linuxGUIEnv()
-	return c
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = cancel
+	return ipc.LinuxUserCommand(ctx, name, args...)
+}
+
+func isWaylandSession() bool {
+	if sess, ok := ipc.ActiveLinuxGUISession(); ok && (sess.Type == "wayland" || sess.WaylandDisplay != "") {
+		return true
+	}
+	return os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
 type linuxDisplay struct {
@@ -133,8 +148,113 @@ type linuxDisplay struct {
 	primary        bool
 }
 
+func queryHyprlandDisplays() []linuxDisplay {
+	if _, err := exec.LookPath("hyprctl"); err != nil {
+		return nil
+	}
+	out, err := linuxCmd("hyprctl", "-j", "monitors").Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	var mons []struct {
+		Name    string  `json:"name"`
+		Width   int     `json:"width"`
+		Height  int     `json:"height"`
+		X       int     `json:"x"`
+		Y       int     `json:"y"`
+		Scale   float64 `json:"scale"`
+		Focused bool    `json:"focused"`
+	}
+	if json.Unmarshal(out, &mons) != nil || len(mons) == 0 {
+		return nil
+	}
+	list := make([]linuxDisplay, 0, len(mons))
+	for i, m := range mons {
+		w, h := m.Width, m.Height
+		if m.Scale > 0 && m.Scale != 1 {
+			w = int(float64(w) / m.Scale)
+			h = int(float64(h) / m.Scale)
+		}
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		list = append(list, linuxDisplay{
+			id:      len(list) + 1,
+			x:       m.X,
+			y:       m.Y,
+			w:       w,
+			h:       h,
+			name:    m.Name,
+			primary: i == 0 || m.Focused,
+		})
+	}
+	return list
+}
+
+func queryWlrRandrDisplays() []linuxDisplay {
+	if _, err := exec.LookPath("wlr-randr"); err != nil {
+		return nil
+	}
+	out, err := linuxCmd("wlr-randr", "--json").Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	var mons []struct {
+		Name     string `json:"name"`
+		Enabled  bool   `json:"enabled"`
+		Position struct {
+			X int `json:"x"`
+			Y int `json:"y"`
+		} `json:"position"`
+		Modes []struct {
+			Width   int  `json:"width"`
+			Height  int  `json:"height"`
+			Current bool `json:"current"`
+		} `json:"modes"`
+	}
+	if json.Unmarshal(out, &mons) != nil {
+		return nil
+	}
+	var list []linuxDisplay
+	for _, m := range mons {
+		if !m.Enabled {
+			continue
+		}
+		w, h := 0, 0
+		for _, mode := range m.Modes {
+			if mode.Current {
+				w, h = mode.Width, mode.Height
+				break
+			}
+		}
+		if w <= 0 || h <= 0 {
+			continue
+		}
+		list = append(list, linuxDisplay{
+			id:      len(list) + 1,
+			x:       m.Position.X,
+			y:       m.Position.Y,
+			w:       w,
+			h:       h,
+			name:    m.Name,
+			primary: len(list) == 0,
+		})
+	}
+	return list
+}
+
 func queryLinuxDisplays() []linuxDisplay {
 	applyLinuxGUIEnv()
+
+	if isWaylandSession() {
+		if list := queryHyprlandDisplays(); len(list) > 0 {
+			return list
+		}
+		if list := queryWlrRandrDisplays(); len(list) > 0 {
+			return list
+		}
+	}
+
 	if n := screenshot.NumActiveDisplays(); n > 0 {
 		list := make([]linuxDisplay, 0, n)
 		for i := 0; i < n; i++ {
@@ -283,6 +403,29 @@ func scaleLinuxImage(src image.Image, scale float64) image.Image {
 	return dst
 }
 
+func captureWithGrim(d linuxDisplay, scale float64) (image.Image, bool) {
+	if _, err := exec.LookPath("grim"); err != nil {
+		return nil, false
+	}
+	args := []string{"-t", "png", "-l", "0"}
+	if d.name != "" && !strings.HasPrefix(d.name, "Display ") {
+		args = append(args, "-o", d.name)
+	}
+	args = append(args, "-")
+	out, err := linuxCmd("grim", args...).Output()
+	if err != nil || len(out) == 0 {
+		out, err = linuxCmd("grim", "-t", "png", "-l", "0", "-").Output()
+		if err != nil || len(out) == 0 {
+			return nil, false
+		}
+	}
+	im, derr := png.Decode(bytes.NewReader(out))
+	if derr != nil {
+		return nil, false
+	}
+	return scaleLinuxImage(im, scale), true
+}
+
 func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 	if IsHeadless() {
 		return nil, fmt.Errorf("headless server: no display attached")
@@ -293,20 +436,22 @@ func CaptureDisplay(displayID int, scale float64) (image.Image, error) {
 		return nil, fmt.Errorf("no display available")
 	}
 
+	// On Wayland / Hyprland, prefer grim before XWayland (which often returns blank frames).
+	if isWaylandSession() {
+		if im, ok := captureWithGrim(d, scale); ok {
+			return im, nil
+		}
+	}
+
 	if img, err := screenshot.CaptureRect(image.Rect(d.x, d.y, d.x+d.w, d.y+d.h)); err == nil && img != nil {
 		return scaleLinuxImage(img, scale), nil
 	}
 
-	if _, err := exec.LookPath("grim"); err == nil {
-		out, err := linuxCmd("grim", "-t", "png", "-l", "0", "-").Output()
-		if err == nil && len(out) > 0 {
-			if im, derr := png.Decode(bytes.NewReader(out)); derr == nil {
-				return scaleLinuxImage(im, scale), nil
-			}
-		}
+	if im, ok := captureWithGrim(d, scale); ok {
+		return im, nil
 	}
 
-	return nil, fmt.Errorf("Linux screen capture failed (check DISPLAY/XAUTHORITY or install grim on Wayland)")
+	return nil, fmt.Errorf("Linux screen capture failed (install grim on Wayland/Hyprland or check DISPLAY/XAUTHORITY on X11)")
 }
 
 func screenMouse(displayID int, action string, nx, ny float64, button string) {
@@ -314,8 +459,39 @@ func screenMouse(displayID int, action string, nx, ny float64, button string) {
 	if !ok {
 		return
 	}
-	x := strconv.Itoa(d.x + int(nx*float64(d.w)))
-	y := strconv.Itoa(d.y + int(ny*float64(d.h)))
+	px := d.x + int(nx*float64(d.w))
+	py := d.y + int(ny*float64(d.h))
+	x := strconv.Itoa(px)
+	y := strconv.Itoa(py)
+
+	if isWaylandSession() {
+		if _, err := exec.LookPath("ydotool"); err == nil {
+			_ = linuxCmd("ydotool", "mousemove", "--absolute", "-x", x, "-y", y).Run()
+			btnCode := "0xC0" // left click
+			downCode, upCode := "0x40", "0x80"
+			if button == "right" {
+				btnCode, downCode, upCode = "0xC1", "0x41", "0x81"
+			} else if button == "middle" {
+				btnCode, downCode, upCode = "0xC2", "0x42", "0x82"
+			}
+			switch action {
+			case "down":
+				_ = linuxCmd("ydotool", "click", downCode).Run()
+			case "up":
+				_ = linuxCmd("ydotool", "click", upCode).Run()
+			case "click":
+				_ = linuxCmd("ydotool", "click", btnCode).Run()
+			case "dblclick":
+				_ = linuxCmd("ydotool", "click", "--repeat", "2", btnCode).Run()
+			}
+			return
+		}
+		if _, err := exec.LookPath("hyprctl"); err == nil && action == "move" {
+			_ = linuxCmd("hyprctl", "dispatch", "movecursor", x, y).Run()
+			return
+		}
+	}
+
 	btn := "1"
 	if button == "right" {
 		btn = "3"
@@ -337,6 +513,16 @@ func screenMouse(displayID int, action string, nx, ny float64, button string) {
 }
 
 func screenScroll(_ int, _, _, _, dy float64) {
+	if isWaylandSession() {
+		if _, err := exec.LookPath("ydotool"); err == nil {
+			step := "1"
+			if dy < 0 {
+				step = "-1"
+			}
+			_ = linuxCmd("ydotool", "mousemove", "--wheel", "-y", step).Run()
+			return
+		}
+	}
 	if dy > 0 {
 		_ = linuxCmd("xdotool", "click", "4").Run()
 	} else if dy < 0 {
@@ -367,6 +553,18 @@ func x11KeyName(k string) string {
 }
 
 func screenKey(action, key, text string, mods []string) {
+	if isWaylandSession() {
+		if action == "char" && text != "" {
+			if _, err := exec.LookPath("wtype"); err == nil {
+				_ = linuxCmd("wtype", text).Run()
+				return
+			}
+			if _, err := exec.LookPath("ydotool"); err == nil {
+				_ = linuxCmd("ydotool", "type", text).Run()
+				return
+			}
+		}
+	}
 	if action == "char" && text != "" {
 		_ = linuxCmd("xdotool", "type", "--clearmodifiers", text).Run()
 		return
@@ -402,11 +600,24 @@ func screenKey(action, key, text string, mods []string) {
 
 func GetClipboardText() string { text, _ := ReadClipboardText(); return text }
 func ReadClipboardText() (string, error) {
+	if isWaylandSession() {
+		if _, err := exec.LookPath("wl-paste"); err == nil {
+			out, err := linuxCmd("wl-paste", "--no-newline").Output()
+			return string(out), err
+		}
+	}
 	out, err := linuxCmd("xclip", "-o", "-selection", "clipboard").Output()
 	return string(out), err
 }
 
 func SetClipboardText(text string) error {
+	if isWaylandSession() {
+		if _, err := exec.LookPath("wl-copy"); err == nil {
+			cmd := linuxCmd("wl-copy")
+			cmd.Stdin = strings.NewReader(text)
+			return cmd.Run()
+		}
+	}
 	cmd := linuxCmd("xclip", "-i", "-selection", "clipboard")
 	cmd.Stdin = strings.NewReader(text)
 	return cmd.Run()

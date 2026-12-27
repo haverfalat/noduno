@@ -3,28 +3,33 @@
 package ipc
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"noduno/pkg/protocol"
 )
 
 type LinuxGUISession struct {
-	ID             string
-	UID            uint32
-	Username       string
-	Class          string
-	Type           string
-	State          string
-	Active         bool
-	Display        string
-	XAuthority     string
-	RuntimeDir     string
-	WaylandDisplay string
+	ID                        string
+	UID                       uint32
+	GID                       uint32
+	Username                  string
+	HomeDir                   string
+	Class                     string
+	Type                      string
+	State                     string
+	Active                    bool
+	Display                   string
+	XAuthority                string
+	RuntimeDir                string
+	WaylandDisplay            string
+	HyprlandInstanceSignature string
 }
 
 func StartSessionManager() {}
@@ -65,6 +70,12 @@ func queryLinuxSessions() []LinuxGUISession {
 			Display:  strings.TrimSpace(vals[6]),
 		}
 		if s.UID > 0 {
+			if u, err := user.LookupId(strconv.FormatUint(uint64(s.UID), 10)); err == nil {
+				if g, gerr := strconv.ParseUint(u.Gid, 10, 32); gerr == nil {
+					s.GID = uint32(g)
+				}
+				s.HomeDir = u.HomeDir
+			}
 			rd := "/run/user/" + strconv.FormatUint(uint64(s.UID), 10)
 			if st, err := os.Stat(rd); err == nil && st.IsDir() {
 				s.RuntimeDir = rd
@@ -72,6 +83,14 @@ func queryLinuxSessions() []LinuxGUISession {
 					for _, w := range ws {
 						if !strings.HasSuffix(w, ".lock") {
 							s.WaylandDisplay = filepath.Base(w)
+							break
+						}
+					}
+				}
+				if hds, _ := filepath.Glob(filepath.Join(rd, "hypr", "*")); len(hds) > 0 {
+					for _, hd := range hds {
+						if st, err := os.Stat(hd); err == nil && st.IsDir() {
+							s.HyprlandInstanceSignature = filepath.Base(hd)
 							break
 						}
 					}
@@ -129,6 +148,51 @@ func ActiveLinuxGUISession() (LinuxGUISession, bool) {
 		}
 	}
 	return LinuxGUISession{}, false
+}
+
+// LinuxUserCommand prepares a command to run inside the active Linux desktop user's
+// session (UID/GID + Wayland/Hyprland/X11/PipeWire/PulseAudio environment).
+func LinuxUserCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	var cmd *exec.Cmd
+	if ctx != nil {
+		cmd = exec.CommandContext(ctx, name, args...)
+	} else {
+		cmd = exec.Command(name, args...)
+	}
+	sess, ok := ActiveLinuxGUISession()
+	env := append([]string{}, os.Environ()...)
+	setEnv := func(k, v string) {
+		if v == "" {
+			return
+		}
+		prefix := k + "="
+		for i, kv := range env {
+			if strings.HasPrefix(kv, prefix) {
+				env[i] = prefix + v
+				return
+			}
+		}
+		env = append(env, prefix+v)
+	}
+	if ok {
+		setEnv("DISPLAY", sess.Display)
+		setEnv("XAUTHORITY", sess.XAuthority)
+		setEnv("XDG_RUNTIME_DIR", sess.RuntimeDir)
+		setEnv("WAYLAND_DISPLAY", sess.WaylandDisplay)
+		setEnv("HYPRLAND_INSTANCE_SIGNATURE", sess.HyprlandInstanceSignature)
+		setEnv("HOME", sess.HomeDir)
+		if sess.RuntimeDir != "" {
+			setEnv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(sess.RuntimeDir, "bus"))
+			setEnv("PULSE_RUNTIME_PATH", filepath.Join(sess.RuntimeDir, "pulse"))
+		}
+		if os.Geteuid() == 0 && sess.UID > 0 {
+			cmd.SysProcAttr = &syscall.SysProcAttr{
+				Credential: &syscall.Credential{Uid: sess.UID, Gid: sess.GID},
+			}
+		}
+	}
+	cmd.Env = env
+	return cmd
 }
 
 func CollectSessionReport() ([]protocol.UserSessionInfo, *protocol.SessionHelperStatus) {
