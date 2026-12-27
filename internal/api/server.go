@@ -147,6 +147,7 @@ func NewWithWebAdmin(db *gorm.DB, webDir string) *fiber.App {
 	app.Get("/groups/:name/agent/:os/:arch", relH.GroupBinary)
 	app.Get("/groups/:name/profiles/:profileId/agent/:os/:arch", relH.ProfileBinary)
 	app.Delete("/devices/:id", env.NotifyAfter(devH.Remove))
+	app.Put("/devices/:id/notes", devH.UpdateNotes)
 	app.Get("/actions", s.listActions)
 	app.Get("/capabilities", s.listCapabilities)
 	app.Get("/transport/stats", s.transportStats)

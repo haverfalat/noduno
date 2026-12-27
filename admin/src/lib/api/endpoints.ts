@@ -21,6 +21,7 @@ export const devicesApi = {
 	inventory: () => api.get<Inventory>('/inventory'),
 	changes: (since: number) => api.get<number>(`/inventory/changes?since=${since}`),
 	remove: (id: number) => api.del(`/devices/${id}`),
+	updateNotes: (id: number, notes: string) => api.put<{ notes: string }>(`/devices/${id}/notes`, { notes }),
 	setAudio: (id: number, payload: { Output?: string; Input?: string; Default?: boolean; Volume?: number; Muted?: boolean }) =>
 		api.post(`/devices/${id}/audio`, payload),
 	getConfig: (id: number) => api.get<DeviceConfigState>(`/devices/${id}/config`),

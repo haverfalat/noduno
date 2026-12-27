@@ -2,7 +2,9 @@ package devices
 
 import (
 	"noduno/internal/api/core"
+	"noduno/pkg/core/events"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"gorm.io/gorm"
@@ -33,7 +35,7 @@ func (s *Handler) inventory(c fiber.Ctx) error {
  coalesce(devices.profile_id,0) as profile_id, devices.profile_version, devices.install_id,
  coalesce(p.name,'') as profile_name,
  (coalesce(devices.profile_id,0)=0 or (devices.profile_version>=coalesce(p.version,0) and p.deleted_at is null)) as config_up_to_date,
- devices.id,devices.team as "Group",devices.lastip as "IP",
+ devices.id,devices.team as "Group",devices.lastip as "IP", coalesce(devices.notes,'') as notes,
  to_char(devices.seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
 			Joins("left join agent_profiles p on p.id=devices.profile_id").
 			Order("devices.team,devices.host,devices.id").Scan(&inv.Devices).Error; err != nil {
@@ -48,7 +50,7 @@ func (s *Handler) inventory(c fiber.Ctx) error {
  coalesce(devices.profile_id,0) as profile_id, devices.profile_version, devices.install_id,
  coalesce(p.name,'') as profile_name,
  (coalesce(devices.profile_id,0)=0 or (devices.profile_version>=coalesce(p.version,0) and p.deleted_at is null)) as config_up_to_date,
- devices.id,devices.team as "Group",devices.lastip as "IP",
+ devices.id,devices.team as "Group",devices.lastip as "IP", coalesce(devices.notes,'') as notes,
  to_char(devices.seen at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') as last_seen`).
 			Joins("left join agent_profiles p on p.id=devices.profile_id").
 			Order("devices.team,devices.host,devices.id").Scan(&allDevs).Error; err != nil {
@@ -105,4 +107,40 @@ func (s *Handler) remove(c fiber.Ctx) error {
 	s.Presence.Replace(id, nil)
 	s.Changes.Notify()
 	return nil
+}
+
+func (s *Handler) UpdateNotes(c fiber.Ctx) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return fiber.ErrBadRequest
+	}
+	u := core.Current(c)
+	if !u.Admin && !s.EvaluatePermission(u.Username, "devices.manage", "device", strconv.FormatInt(id, 10)).Allowed {
+		return fiber.ErrForbidden
+	}
+	var body struct {
+		Notes string `json:"notes"`
+	}
+	if !core.ReadJSON(c, &body) {
+		return fiber.ErrBadRequest
+	}
+	notes := strings.TrimSpace(body.Notes)
+	if len(notes) > 16384 {
+		notes = notes[:16384]
+	}
+	res := s.DB.Exec("update devices set notes=? where id=?", notes, id)
+	if err := core.Changed(res, fiber.ErrNotFound); err != nil {
+		return err
+	}
+	s.RecordEvent(core.AuditInput{
+		Username: u.Username,
+		Device:   id,
+		Action:   "device.notes.update",
+		Result:   "ok",
+		Category: events.CatAgent,
+		Severity: events.SevInfo,
+		Metadata: map[string]any{"length": len(notes)},
+	})
+	s.Changes.Notify()
+	return c.JSON(map[string]string{"notes": notes})
 }

@@ -111,6 +111,13 @@
 			</div>
 			<div class="flex justify-between gap-2"><span class="text-muted-foreground">Last seen</span><span class="truncate font-mono text-[11px]">{device.LastSeen}</span></div>
 		</div>
+
+		{#if device.notes}
+			<div class="border-t border-border pt-3 space-y-1 text-xs">
+				<div class="font-medium text-muted-foreground">Notes</div>
+				<p class="text-foreground/90 whitespace-pre-wrap break-words">{device.notes}</p>
+			</div>
+		{/if}
 	{/if}
 </aside>
 

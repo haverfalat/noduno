@@ -40,6 +40,7 @@ type Device struct {
 	Manage          bool   `gorm:"-" json:"manage,omitempty"`
 	ProfileName     string `gorm:"-" json:"profile_name,omitempty"`
 	ConfigUpToDate  bool   `gorm:"-" json:"config_up_to_date,omitempty"`
+	Notes           string `json:"notes,omitempty"`
 }
 
 type Enrollment struct {

@@ -50,6 +50,7 @@ alter table devices add column if not exists username text;
 alter table devices add column if not exists memory bigint;
 alter table devices add column if not exists version text;
 alter table devices add column if not exists lastip text;
+alter table devices add column if not exists notes text not null default '';
 create unique index if not exists devices_uid_key on devices(uid) where uid is not null;
 
 alter table devices add column if not exists report jsonb;

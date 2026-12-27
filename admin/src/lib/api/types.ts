@@ -128,6 +128,7 @@ export interface Device {
 	profile_version?: number;
 	profile_name?: string;
 	install_id?: string;
+	notes?: string;
 	config_up_to_date?: boolean;
 	Report?: DeviceReport;
 }
@@ -230,6 +231,7 @@ export interface DeviceConfigState {
 	device_id: number;
 	group_name: string;
 	install_id?: string;
+	notes?: string;
 	profile_id?: number;
 	profile_name?: string;
 	profile_version?: number;

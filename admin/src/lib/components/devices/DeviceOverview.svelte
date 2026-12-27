@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { Monitor, Radio, Power } from 'lucide-svelte';
+	import { Monitor, Radio, Power, Save } from 'lucide-svelte';
 	import { sysMgmtCall } from '$api/session';
+	import { devicesApi } from '$api/endpoints';
+	import { inventory } from '$stores/inventory.svelte';
 	import { confirmDialog } from '$stores/dialog.svelte';
 	import type { Device } from '$api/types';
 	import Button from '$components/ui/Button.svelte';
@@ -20,6 +22,35 @@
 	let castOpen = $state(false);
 	let websitesOpen = $state(false);
 	let actionMsg = $state('');
+	let notesDraft = $state('');
+	let notesDeviceId = $state(0);
+	let notesSaving = $state(false);
+	let notesStatus = $state('');
+
+	$effect(() => {
+		if (device.ID !== notesDeviceId) {
+			notesDeviceId = device.ID;
+			notesDraft = device.notes ?? '';
+			notesStatus = '';
+		}
+	});
+
+	const notesDirty = $derived(notesDraft !== (device.notes ?? ''));
+
+	async function saveNotes() {
+		notesSaving = true;
+		notesStatus = '';
+		try {
+			const res = await devicesApi.updateNotes(device.ID, notesDraft);
+			notesDraft = res.notes ?? '';
+			notesStatus = 'Saved';
+			await inventory.refresh();
+		} catch (err) {
+			notesStatus = err instanceof Error ? err.message : String(err);
+		} finally {
+			notesSaving = false;
+		}
+	}
 
 	async function powerAction(label: string, op: string, powerActionVal = '') {
 		if (!(await confirmDialog(`Execute ${label} on ${device.Host}?`))) return;
@@ -193,6 +224,26 @@
 					<div class="flex justify-between gap-4 py-0.5"><span class="text-muted-foreground">Monitor</span><span>{device.Report.LockState?.monitor_off ? 'Blackout (Off)' : 'Normal'}</span></div>
 				</section>
 			{/if}
+
+			<section class="border-t border-border pt-3 space-y-2">
+				<div class="flex items-center justify-between gap-2">
+					<h3 class="text-xs font-semibold text-foreground">Notes</h3>
+					<div class="flex items-center gap-2">
+						{#if notesStatus}
+							<span class={`text-[11px] ${notesStatus === 'Saved' ? 'text-success' : 'text-destructive'}`}>{notesStatus}</span>
+						{/if}
+						<Button size="sm" variant="secondary" onclick={saveNotes} disabled={notesSaving || !notesDirty}>
+							<Save class="h-3 w-3" /> {notesSaving ? 'Saving...' : 'Save'}
+						</Button>
+					</div>
+				</div>
+				<textarea
+					bind:value={notesDraft}
+					rows={4}
+					placeholder="Add notes about this machine (location, asset tag, owner, maintenance history)..."
+					class="w-full rounded-[4px] border border-border bg-background/80 p-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/40 resize-y"
+				></textarea>
+			</section>
 
 			<section class="border-t border-border pt-3 space-y-1.5">
 				<h3 class="text-xs font-semibold text-foreground mb-2">Network Interfaces</h3>
