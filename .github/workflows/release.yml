@@ -134,6 +134,7 @@ jobs:
           fi
           if echo "$CHANGED" | grep -qE '^admin/src-tauri/'; then
             build_admin=true
+            build_web=true
           fi
           if echo "$CHANGED" | grep -qE '^\.github/workflows/release\.yml'; then
             build_api=true
@@ -213,28 +214,37 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('admin/bun.lock', 'admin/package.json') }}
           restore-keys: bun-${{ runner.os }}-
-      - name: Build SvelteKit /web bundle
+      - name: Build SvelteKit /web and Tauri UI bundles once
         working-directory: admin
         run: |
           set -eu
           bun install --frozen-lockfile
           bun run check
           bun run build
+          bun run build:tauri
           mkdir -p ../dist
           tar -czf ../dist/web-admin.tar.gz -C build .
       - uses: actions/upload-artifact@v4
         with:
           name: dist-web
           path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-tauri-ui
+          path: admin/build-tauri/
 
   build-admin-linux:
-    needs: prepare
-    if: needs.prepare.outputs.build_admin == 'true'
+    needs: [prepare, build-web]
+    if: needs.prepare.outputs.build_admin == 'true' && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-tauri-ui
+          path: admin/build-tauri
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v4
         with:
@@ -245,6 +255,8 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: admin/src-tauri
+          shared-key: tauri-release
+          cache-on-failure: true
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get -o Acquire::Languages=none update -qq
@@ -255,8 +267,8 @@ jobs:
         working-directory: admin
         run: |
           set -eu
-          bun install --frozen-lockfile
-          bunx tauri build --no-bundle
+          bun install --frozen-lockfile --ignore-scripts
+          bunx tauri build --no-bundle --config '{"build":{"beforeBuildCommand":""}}'
           mkdir -p ../dist
           cp src-tauri/target/release/noduno-admin ../dist/admin-linux-amd64
       - uses: actions/upload-artifact@v4
@@ -265,13 +277,17 @@ jobs:
           path: dist/
 
   build-admin-windows:
-    needs: prepare
-    if: needs.prepare.outputs.build_admin == 'true'
+    needs: [prepare, build-web]
+    if: needs.prepare.outputs.build_admin == 'true' && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-tauri-ui
+          path: admin/build-tauri
       - uses: oven-sh/setup-bun@v2
       - uses: actions/cache@v4
         with:
@@ -282,13 +298,15 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: admin/src-tauri
+          shared-key: tauri-release
+          cache-on-failure: true
       - name: Build Windows Tauri Admin Console
         working-directory: admin
         shell: bash
         run: |
           set -eu
-          bun install --frozen-lockfile
-          bunx tauri build --bundles nsis
+          bun install --frozen-lockfile --ignore-scripts
+          bunx tauri build --bundles nsis --config '{"build":{"beforeBuildCommand":""}}'
           mkdir -p ../dist
           cp src-tauri/target/release/noduno-admin.exe ../dist/admin-windows-amd64.exe
           NSIS_EXE="$(find src-tauri/target/release/bundle/nsis -name '*-setup.exe' | head -n 1 || true)"
@@ -334,13 +352,18 @@ jobs:
           path: dist/
 
   build-macos:
-    needs: prepare
-    if: needs.prepare.outputs.build_agent == 'true' || needs.prepare.outputs.build_admin == 'true'
+    needs: [prepare, build-web]
+    if: (needs.prepare.outputs.build_agent == 'true' || needs.prepare.outputs.build_admin == 'true') && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.build_admin == 'true'
+        with:
+          name: dist-tauri-ui
+          path: admin/build-tauri
       - uses: actions/setup-go@v5
         if: needs.prepare.outputs.build_agent == 'true'
         with:
@@ -361,6 +384,8 @@ jobs:
         if: needs.prepare.outputs.build_admin == 'true'
         with:
           workspaces: admin/src-tauri
+          shared-key: tauri-release
+          cache-on-failure: true
       - name: Build changed macOS artifacts
         env:
           VER: ${{ needs.prepare.outputs.version }}
@@ -373,7 +398,7 @@ jobs:
             CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X noduno/pkg/buildinfo.Version=$VER" -o dist/agent-darwin-arm64 ./cmd/agent
           fi
           if [ "$BUILD_ADMIN" = "true" ]; then
-            (cd admin && bun install --frozen-lockfile && bunx tauri build --no-bundle)
+            (cd admin && bun install --frozen-lockfile --ignore-scripts && bunx tauri build --no-bundle --config '{"build":{"beforeBuildCommand":""}}')
             cp admin/src-tauri/target/release/noduno-admin dist/admin-darwin-arm64
           fi
       - uses: actions/upload-artifact@v4
@@ -409,7 +434,7 @@ jobs:
           set -eu
           mkdir -p release
           if [ -d artifacts ]; then
-            find artifacts -type f -exec cp {} release/ \;
+            find artifacts -maxdepth 2 -type f -name '*' -not -path 'artifacts/dist-tauri-ui/*' -exec cp {} release/ \;
           fi
           if [ -n "$PREV_TAG" ]; then
             mkdir -p prev-release
