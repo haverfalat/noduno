@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackBatch } from '$stores/bgTasks.svelte';
 	import { List, LayoutGrid, Search, X, ExternalLink } from 'lucide-svelte';
 	import { inventory } from '$stores/inventory.svelte';
 	import { confirmDialog } from '$stores/dialog.svelte';
@@ -15,7 +16,7 @@
 	import LockModal from '$components/bulk/LockModal.svelte';
 	import WebsitesModal from '$components/bulk/WebsitesModal.svelte';
 	import { formatOS } from '$utils/format';
-	import { openDeviceWindow } from '$utils/windows';
+	import { openAudioWindow, openDeviceWindow } from '$utils/windows';
 
 	function loadPref(key: string, fallback: string): string {
 		try {
@@ -74,11 +75,8 @@
 		const online = selectedDevices.filter((d) => d.Online);
 		if (online.length === 0) return;
 		if (!(await confirmDialog(`Execute ${label} on ${online.length} online device(s)?`))) return;
-		await Promise.all(
-			online.map((d) =>
-				sysMgmtCall(d.ID, powerAction ? { op, power_action: powerAction } : { op }).catch(() => {})
-			)
-		);
+		const frame = powerAction ? { op, power_action: powerAction } : { op };
+		await trackBatch(label, online.map(d => sysMgmtCall(d.ID, frame)));
 	}
 
 	const filtered = $derived(
@@ -101,6 +99,7 @@
 	);
 
 	const selectedDevices = $derived(filtered.filter((d) => selectedIds.has(d.ID)));
+	const audioIds = $derived(selectedDevices.filter(d => d.Online).map(d => d.ID));
 	const activeDevice = $derived(filtered.find((d) => d.ID === activeId) ?? null);
 
 	$effect(() => {
@@ -325,6 +324,7 @@
 			<Button size="sm" variant="secondary" onclick={() => (castOpen = true)}>Cast Screen</Button>
 			<Button size="sm" variant="secondary" onclick={() => (websitesOpen = true)}>Websites</Button>
 			<Button size="sm" variant="secondary" onclick={() => (broadcastAudioOpen = true)}>Broadcast Audio</Button>
+			<Button size="sm" disabled={!audioIds.length} onclick={() => openAudioWindow(audioIds)}>Audio Controls</Button>
 			<Button size="sm" variant="secondary" onclick={() => (broadcastMediaOpen = true)}>Broadcast Media</Button>
 			<Button size="sm" variant="outline" onclick={() => batchPower('Restart Agent', 'agent.restart')}>Restart Agent</Button>
 			<Button size="sm" variant="destructive" onclick={() => batchPower('Shut Down', 'power.action', 'shutdown')}>Shut Down</Button>

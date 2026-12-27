@@ -1,3 +1,4 @@
+import { bgTasks } from '$stores/bgTasks.svelte';
 import { openSession } from './session';
 import { decodeBase64, encodeBase64 } from '$lib/media/frames';
 
@@ -12,11 +13,9 @@ export function remoteJoin(dir: string, name: string): string {
 	return dir.endsWith(sep) ? dir + cleanName : dir + sep + cleanName;
 }
 
-export function remoteMediaStagingPath(os: string, filename: string): string {
-	const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-	if (os === 'windows') return `C:\\Users\\Public\\noduno-media-${safeName}`;
-	if (os === 'android') return `/sdcard/Download/noduno-media-${safeName}`;
-	return `/tmp/noduno-media-${safeName}`;
+export function mediaUploadName(filename: string): string {
+	const ext = filename.match(/\.([a-z0-9]{1,12})$/i)?.[1] || 'bin';
+	return 'noduno-media-' + randomTransferId() + '.' + ext;
 }
 
 function randomTransferId(): string {
@@ -29,78 +28,75 @@ function randomTransferId(): string {
 	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function transferTask(label: string, onStop: () => void) {
+	const task = bgTasks.begin({ kind: 'task', label, onStop });
+	let last = 0;
+	return {
+		finish: task.finish,
+		progress(sent: number, total: number) {
+			const now = performance.now();
+			if (total <= 0 || (sent < total && now - last < 100)) return;
+			last = now;
+			task.update({ progress: sent / total });
+		}
+	};
+}
+
 export async function uploadRemoteBytes(
 	deviceId: number,
 	destPath: string,
-	bytes: Uint8Array,
-	onProgress?: (sent: number, total: number) => void
+	bytes: Uint8Array | Blob,
+	onProgress?: (sent: number, total: number) => void,
+	mediaSignal?: AbortSignal
 ): Promise<void> {
-	const s = await openSession(deviceId, 'files');
+	const total = bytes instanceof Blob ? bytes.size : bytes.length;
+	const signal = mediaSignal;
+	const s = await openSession(deviceId, 'files', signal);
+	const transfer = randomTransferId();
+	const cancel = () => { s.send({ Op: 'cancel' }); s.close(); };
+	const task = signal ? undefined : transferTask('Upload to device ' + deviceId, cancel);
+	signal?.addEventListener('abort', cancel);
 	try {
+		signal?.throwIfAborted();
 		await new Promise<void>((resolve, reject) => {
-			const chunkSize = 64 * 1024;
-			const transfer = randomTransferId();
 			let offset = 0;
-			let finished = false;
-			let settled = false;
-
-			const doneResolve = () => {
-				if (settled) return;
-				settled = true;
-				resolve();
-			};
-			const doneReject = (err: Error) => {
-				if (settled) return;
-				settled = true;
-				reject(err);
-			};
-
-			const sendNext = () => {
-				if (offset >= bytes.length) {
-					if (!finished) {
-						finished = true;
-						s.send({ op: 'upload', path: destPath, transfer, offset, total: bytes.length, done: true });
+			let finishing = false;
+			let timer: ReturnType<typeof setTimeout>;
+			function reset() {
+				clearTimeout(timer);
+				timer = setTimeout(() => { reject(new Error('Upload timed out')); cancel(); }, 45000);
+			}
+			s.onClose(() => { clearTimeout(timer); reject(new Error('Upload interrupted')); });
+			s.onMessage(async msg => {
+				try {
+					clearTimeout(timer);
+					if (msg.Error || msg.error) throw new Error(String(msg.Error || msg.error));
+					if (msg.Done || msg.done) {
+						if (!finishing) throw new Error('Upload ended early');
+						return resolve();
 					}
-					return;
-				}
-				const slice = bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize));
-				const chunkOffset = offset;
-				offset += slice.length;
-				s.send({
-					op: 'upload',
-					path: destPath,
-					transfer,
-					offset: chunkOffset,
-					total: bytes.length,
-					data: encodeBase64(slice)
-				});
-				onProgress?.(offset, bytes.length);
-			};
-
-			const off = s.onMessage((msg) => {
-				const errText = (typeof msg.error === 'string' && msg.error) || (typeof msg.Error === 'string' && msg.Error) || '';
-				if (errText) {
-					off();
-					doneReject(new Error(errText));
-					return;
-				}
-				if (msg.done || msg.Done) {
-					off();
-					doneResolve();
-					return;
-				}
-				const ackOffset = typeof msg.offset === 'number' ? msg.offset : typeof msg.Offset === 'number' ? msg.Offset : -1;
-				if (ackOffset >= 0 || msg.op === 'ack' || msg.Op === 'ack') {
-					if (ackOffset >= 0) offset = ackOffset;
-					sendNext();
-				}
+					if ((msg.Offset ?? msg.offset) !== offset || finishing) throw new Error('Invalid upload acknowledgement');
+					task?.progress(offset, total);
+					onProgress?.(offset, total);
+					if (offset === total) {
+						finishing = true;
+						s.send({ Offset: offset, Done: true });
+					} else {
+						const end = Math.min(total, offset + 256 * 1024);
+						const chunk = bytes instanceof Blob ? new Uint8Array(await bytes.slice(offset, end).arrayBuffer()) : bytes.subarray(offset, end);
+						signal?.throwIfAborted();
+						s.send({ Offset: offset, Data: encodeBase64(chunk) });
+						offset = end;
+					}
+					reset();
+				} catch (error) { reject(error); cancel(); }
 			});
-			s.onClose(() => doneReject(new Error('Upload interrupted')));
-
-			// Handshake: declare transfer ID, destination path, offset 0, and total byte size.
-			s.send({ op: 'upload', path: destPath, transfer, offset: 0, total: bytes.length });
+			reset();
+			s.send({ Op: 'upload', Path: destPath, Transfer: transfer, Offset: 0, Total: total, media_upload: !!mediaSignal });
 		});
 	} finally {
+		signal?.removeEventListener('abort', cancel);
+		task?.finish();
 		s.close();
 	}
 }
@@ -112,6 +108,7 @@ export async function downloadRemoteBytes(
 	onProgress?: (received: number, total: number) => void
 ): Promise<Uint8Array> {
 	const s = await openSession(deviceId, 'files');
+	const task = transferTask('Download from device ' + deviceId, () => s.close());
 	try {
 		return await new Promise<Uint8Array>((resolve, reject) => {
 			const chunks: Uint8Array[] = [];
@@ -135,6 +132,7 @@ export async function downloadRemoteBytes(
 					const bytes = decodeBase64(msgData);
 					chunks.push(bytes);
 					received += bytes.length;
+					task.progress(received, total);
 					onProgress?.(received, total);
 					s.send({ op: 'ack', offset: received });
 				}
@@ -161,6 +159,7 @@ export async function downloadRemoteBytes(
 			s.send(op === 'download-zip' ? { op: 'download-zip', paths } : { op: 'download', path: paths[0], offset: 0 });
 		});
 	} finally {
+		task.finish();
 		s.close();
 	}
 }

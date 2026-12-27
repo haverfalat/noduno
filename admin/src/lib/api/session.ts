@@ -18,12 +18,26 @@ export class RemoteSession {
 	private closeListeners: (() => void)[] = [];
 	private openPromise: Promise<void>;
 
-	constructor(url: string, webKey?: string) {
+	constructor(url: string, webKey?: string, signal?: AbortSignal) {
 		const protos = webKey ? ['noduno-json', `noduno-key.${webKey}`] : ['noduno-json'];
 		this.ws = new WebSocket(url, protos);
 		this.ws.binaryType = 'arraybuffer';
 		this.openPromise = new Promise((resolve, reject) => {
-			this.ws.onopen = () => resolve();
+			const abort = () => this.close();
+			const timer = setTimeout(() => {
+				reject(new Error('WebSocket connection timed out'));
+				this.close();
+			}, 30000);
+			signal?.addEventListener('abort', abort, { once: true });
+			const cleanup = () => {
+				clearTimeout(timer);
+				signal?.removeEventListener('abort', abort);
+			};
+			this.ws.onopen = () => { cleanup(); resolve(); };
+			this.ws.addEventListener('close', () => {
+				cleanup();
+				reject(new Error('WebSocket closed before connecting'));
+			}, { once: true });
 			this.ws.onerror = () => reject(new Error('WebSocket connection failed'));
 		});
 		this.ws.onmessage = (ev) => {
@@ -90,13 +104,14 @@ export class RemoteSession {
 	}
 }
 
-export async function openSession(deviceId: number, kind: SessionKind): Promise<RemoteSession> {
+export async function openSession(deviceId: number, kind: SessionKind, signal?: AbortSignal): Promise<RemoteSession> {
 	const token = authToken();
 	const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 	if (token) headers['Authorization'] = `Bearer ${token}`;
 	const res = await fetch(apiUrl(`/web/devices/${deviceId}/sessions`), {
 		method: 'POST',
 		headers,
+		signal,
 		body: JSON.stringify(kind)
 	});
 	if (!res.ok) {
@@ -109,7 +124,8 @@ export async function openSession(deviceId: number, kind: SessionKind): Promise<
 	if (!sessionId) throw new Error('Server returned empty session ticket');
 	const httpUrl = apiUrl(`/web/sessions/${encodeURIComponent(sessionId)}`);
 	const wsUrl = httpUrl.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
-	const session = new RemoteSession(wsUrl, webKey);
+	signal?.throwIfAborted();
+	const session = new RemoteSession(wsUrl, webKey, signal);
 	await session.ready();
 	return session;
 }

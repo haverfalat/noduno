@@ -19,10 +19,17 @@
 
 	let { children }: { children?: Snippet } = $props();
 
+	onMount(() => auth.watchSession());
+
 	onMount(() => {
 		if (!isTauriDesktop() && window.isSecureContext && 'serviceWorker' in navigator) {
 			void navigator.serviceWorker.register(`${base}/console-worker.js`).catch(() => {});
 		}
+	});
+
+	$effect(() => {
+		const scope = auth.taskScope;
+		if (scope) return untrack(() => bgTasks.connect(scope));
 	});
 
 	let menuOpen = $state(false);
@@ -31,19 +38,18 @@
 	const isDeviceWindow = $derived.by(() => {
 		const p = $page.url.pathname;
 		const rel = p.startsWith(base) ? p.slice(base.length) : p;
-		return /^\/devices\/\d+/.test(rel);
+		return /^\/devices\/\d+/.test(rel) || rel === '/audio';
 	});
 
 	$effect(() => {
 		const signedIn = auth.authenticated;
 		untrack(() => {
-		if (signedIn) {
-			void inventory.refresh();
-			inventory.startWatch();
-		} else {
-			inventory.stopWatch();
-			bgTasks.stopAll();
-		}
+			if (signedIn) {
+				void inventory.refresh();
+				inventory.startWatch();
+			} else {
+				inventory.stopWatch();
+			}
 		});
 	});
 
@@ -112,8 +118,9 @@
 {#if !auth.authenticated}
 	<LoginView />
 {:else if isDeviceWindow}
-	<div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-		{@render children?.()}
+	<div class="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
+		<BgTaskBar />
+		<div class="flex-1 min-h-0 overflow-hidden">{@render children?.()}</div>
 		<DialogHost />
 	</div>
 {:else}

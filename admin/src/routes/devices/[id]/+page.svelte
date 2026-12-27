@@ -35,7 +35,17 @@
 
 	const deviceId = $derived(Number($page.params.id));
 	const device = $derived(inventory.devices.find((d) => d.ID === deviceId) ?? null);
-	const isStandaloneWindow = $derived(typeof window !== 'undefined' && (window.opener !== null || isTauriDesktop()));
+	const isStandaloneWindow = $derived.by(() => {
+		if (typeof window === 'undefined') return false;
+		if (window.opener !== null) return true;
+		if (isTauriDesktop()) {
+			const meta = (window as unknown as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
+				.__TAURI_INTERNALS__?.metadata;
+			const label = meta?.currentWindow?.label;
+			return Boolean(label && label !== 'main');
+		}
+		return false;
+	});
 	let activeTab = $state('overview');
 	let desktopProtocol = $state<'native' | 'rdp' | 'vnc'>('native');
 	let filesInitialPath = $state('');
@@ -54,20 +64,20 @@
 
 <div class="flex flex-col h-full w-full overflow-hidden">
 	<header class="shrink-0 h-11 border-b border-border bg-surface px-2.5 md:px-3.5 flex items-center justify-between gap-2">
-		<div class="flex items-center gap-2 min-w-0">
+		<div class="flex items-center gap-2.5 min-w-0 h-full">
 			{#if device}
 				<img src={`${base}/icon.png`} alt="" class="h-5 w-5 shrink-0 block" />
 			{/if}
 			{#if !isStandaloneWindow}
-				<a href={`${base}/devices`} aria-label="Back to devices" title="Back to devices" class="inline-flex items-center gap-1 text-xs leading-none text-muted-foreground hover:text-foreground shrink-0"><ArrowLeft size={16} /><span class="hidden md:inline">Devices</span></a>
+				<a href={`${base}/devices`} aria-label="Back to devices" title="Back to devices" class="inline-flex items-center gap-1 h-6 text-xs leading-normal text-muted-foreground hover:text-foreground shrink-0"><ArrowLeft size={15} class="shrink-0" /><span class="hidden md:inline">Devices</span></a>
 			{/if}
 			{#if device}
-				<h1 class="text-sm font-semibold leading-none truncate">{device.Host}</h1>
-				<span class={`text-xs font-medium leading-none whitespace-nowrap shrink-0 ${device.Online ? 'text-success' : 'text-destructive'}`}>{device.Online ? 'Online' : 'Offline'}</span>
+				<h1 class="m-0 inline-flex items-center h-6 text-sm font-semibold leading-normal truncate">{device.Host}</h1>
+				<span class={`inline-flex items-center h-6 text-xs font-medium leading-normal whitespace-nowrap shrink-0 ${device.Online ? 'text-success' : 'text-destructive'}`}>{device.Online ? 'Online' : 'Offline'}</span>
 				{#if device.Report?.headless}
-					<span class="text-xs font-medium leading-none text-warning whitespace-nowrap shrink-0">Headless</span>
+					<span class="inline-flex items-center h-6 text-xs font-medium leading-normal text-warning whitespace-nowrap shrink-0">Headless</span>
 				{/if}
-				<span class="text-xs leading-none text-muted-foreground hidden md:inline-flex items-center whitespace-nowrap truncate">
+				<span class="h-6 text-xs leading-normal text-muted-foreground hidden md:inline-flex items-center whitespace-nowrap truncate">
 					{formatOS(device.OS)} {device.Arch}, {device.Group}
 				</span>
 			{/if}
@@ -92,7 +102,7 @@
 			{:else if activeTab === 'audio'}
 				<AudioPanel {device} />
 			{:else if activeTab === 'media'}
-				<MediaPlayerView {deviceId} />
+				<MediaPlayerView targets={[device]} />
 			{:else if activeTab === 'terminal'}
 				<TerminalView {device} />
 			{:else if activeTab === 'files'}

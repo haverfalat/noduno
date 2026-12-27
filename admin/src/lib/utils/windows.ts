@@ -51,39 +51,31 @@ export async function openDeviceWindow(deviceId: number, host: string, tab?: str
 	const qs = tab ? `?tab=${encodeURIComponent(tab)}` : '';
 	const path = `${base}/devices/${deviceId}${qs}`;
 
-	if (isMobileTouchDevice()) {
-		await goto(path);
-		return;
-	}
+	if (!newWindow) return goto(path);
+	return openToolWindow(path, 'device-' + deviceId, host);
+}
 
-	if (isTauriDesktop() && newWindow) {
+export function openAudioWindow(ids: number[]) {
+	const path = base + '/audio?ids=' + ids.join(',');
+	return openToolWindow(path, 'device-audio-' + Date.now(), 'Audio');
+}
+
+async function openToolWindow(path: string, label: string, title: string) {
+	if (isMobileTouchDevice()) return goto(path);
+	if (isTauriDesktop()) {
 		try {
-			const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args: unknown) => Promise<unknown> } })
-				.__TAURI_INTERNALS__?.invoke;
-			if (invoke) {
-				await invoke('plugin:webview|create_webview_window', {
-					options: {
-						label: `device-${deviceId}`,
-						title: `${host} - Noduno`,
-						url: path,
-						width: 1280,
-						height: 800,
-						maximized: true,
-						resizable: true,
-						backgroundColor: '#0f141d'
-					}
-				});
-				return;
-			}
+			await tauriInvoke('plugin:webview|create_webview_window', {
+				options: {
+					label, title: title + ' - Noduno', url: path,
+					width: 1280, height: 800, maximized: true, resizable: true,
+					backgroundColor: '#0f141d'
+				}
+			});
+			return;
 		} catch {
-			// fall back to window.open / navigation
+			// Fall back to the browser or current view.
 		}
 	}
-
-	if (newWindow && typeof window !== 'undefined') {
-		window.open(path, `noduno-device-${deviceId}`, 'popup,width=1200,height=780');
-		return;
-	}
-
+	if (window.open(path, 'noduno-' + label, 'popup,width=1200,height=780')) return;
 	await goto(path);
 }

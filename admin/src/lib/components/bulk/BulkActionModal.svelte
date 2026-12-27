@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackBatch } from '$stores/bgTasks.svelte';
 	import { Play } from 'lucide-svelte';
 	import { sysMgmtCall } from '$api/session';
 	import type { Device } from '$api/types';
@@ -30,7 +31,7 @@
 		running = true;
 		results = [];
 		const list = targets;
-		await Promise.all(
+		await trackBatch('Bulk action on ' + list.length + ' devices',
 			list.map(async (d) => {
 				if (!d.Online) {
 					results = [...results, { host: d.Host, status: 'skipped', detail: 'Offline' }];

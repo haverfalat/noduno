@@ -98,7 +98,6 @@ export async function startLocalAudioCapture(opts: {
 		for (const vt of ds.getVideoTracks()) vt.stop();
 		if (audioTracks.length === 0) throw new Error('No audio track shared (check "Share audio" in picker)');
 		mediaStream = new MediaStream(audioTracks);
-		audioTracks[0].addEventListener('ended', () => opts.onEnded?.());
 	} else {
 		mediaStream = await navigator.mediaDevices.getUserMedia({
 			audio: {
@@ -110,6 +109,7 @@ export async function startLocalAudioCapture(opts: {
 		});
 	}
 
+	mediaStream.getAudioTracks()[0]?.addEventListener('ended', () => opts.onEnded?.());
 	const audioCtx = new AudioContext();
 	if (audioCtx.state === 'suspended') await audioCtx.resume();
 	const src = audioCtx.createMediaStreamSource(mediaStream);

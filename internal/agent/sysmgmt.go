@@ -42,8 +42,12 @@ func nativeSysMgmt(conn *client.Stream) {
 		return conn.WriteJSON(f)
 	}
 
+	mediaID := ""
 	demoStarted := false
 	defer func() {
+		if mediaID != "" {
+			_, _ = handleMediaOp("media.stop", &protocol.MediaPlayRequest{Controller: mediaID})
+		}
 		if demoStarted {
 			setDemoLiveState(false, "")
 			_ = stopDemoViewer()
@@ -333,11 +337,17 @@ func nativeSysMgmt(conn *client.Stream) {
 			} else {
 				reply.OK = true
 			}
-		case "media.play", "media.pause", "media.resume", "media.stop", "media.seek", "media.volume", "media.mute", "media.status":
+		case "media.prepare", "media.play", "media.pause", "media.resume", "media.stop", "media.seek", "media.volume", "media.mute", "media.status":
 			st, err := handleMediaOp(req.Op, req.MediaReq)
 			if err != nil {
 				reply.Error = err.Error()
 			} else {
+				if req.Op == "media.prepare" && req.MediaReq != nil {
+					mediaID = req.MediaReq.Controller
+				}
+				if req.Op == "media.stop" {
+					mediaID = ""
+				}
 				reply.MediaState = &st
 				reply.OK = true
 			}

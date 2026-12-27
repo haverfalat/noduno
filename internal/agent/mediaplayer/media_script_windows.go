@@ -11,15 +11,9 @@ import (
 func mediaPlayerScript(req protocol.MediaPlayRequest, title string, port int, isAudio, locked, fullscreen bool) string {
 	return fmt.Sprintf(`
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class NodunoWin32 {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-}
-"@ -ErrorAction SilentlyContinue
-
+$ErrorActionPreference = 'Stop'
+$prepared = $%v
+$awaitUpload = $%v
 $src = %s
 $isAudio = $%v
 $locked = $%v
@@ -56,33 +50,56 @@ $me.UnloadedBehavior = 'Manual'
 $me.Stretch = 'Uniform'
 $me.Volume = $initVol
 $me.IsMuted = $initMuted
-$me.ScrubbingEnabled = $true
+$me.ScrubbingEnabled = -not $isAudio
 $win.Content = $me
 
 $script:allowClose = $false
-$script:playing = $true
+$script:playing = $false
+$script:ready = $false
 $script:ended = $false
 $script:errMsg = ""
 
-$me.Add_MediaFailed({
-  param($s, $e)
-  if ($e.ErrorException) {
-    $script:errMsg = $e.ErrorException.Message
-  } else {
-    $script:errMsg = "media playback failed"
+if ($prepared) {
+  $me.Opacity = 0
+  if (-not $fullscreen) { $win.Opacity = 0; $win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.IsEnabled = $false }
+}
+function Start-Playback {
+  if (-not $isAudio) {
+    $win.IsEnabled = $true
+    $win.Opacity = 1
+    if (-not $win.IsVisible) { $win.Show() }
+    $win.ShowInTaskbar = -not $locked
+    $me.Opacity = 1
   }
+  if ($script:ended) { $me.Position = [TimeSpan]::Zero }
+  $script:ended = $false
+  $me.Play()
+  $script:playing = $true
+}
+$me.Add_MediaOpened({
+    if ($prepared) {
+    $me.Pause()
+    $me.Position = [TimeSpan]::Zero
+  }
+  $me.IsMuted = $initMuted
+  $script:ready = $true
+  if (-not $prepared) { Start-Playback }
+})
+$me.Add_MediaFailed({
+  $script:errMsg = 'Windows could not decode or open this media'
   $script:playing = $false
+  $script:allowClose = $true
+  $win.Close()
 })
 
-try {
+function Open-Source {
+  $me.IsMuted = $true
   if ($src -match '^https?://') {
     $me.Source = [Uri]$src
   } else {
     $me.Source = [Uri]([System.IO.Path]::GetFullPath($src))
   }
-} catch {
-  $script:errMsg = $_.Exception.Message
-  $script:playing = $false
+  $me.Play()
 }
 
 $win.Add_Closing({
@@ -93,17 +110,10 @@ $win.Add_Closed({
   try { $listener.Stop() } catch {}
   [System.Windows.Threading.Dispatcher]::ExitAllFrames()
 })
-$win.Add_PreviewKeyDown({
-  param($s, $e)
-  if ($locked -and (
-    $e.Key -eq [System.Windows.Input.Key]::Escape -or
-    $e.Key -eq [System.Windows.Input.Key]::LWin -or
-    $e.Key -eq [System.Windows.Input.Key]::RWin -or
-    ($e.SystemKey -eq [System.Windows.Input.Key]::F4)
-  )) {
-    $e.Handled = $true
-  }
-})
+if ($fullscreen -and $locked -and -not $isAudio) {
+  $win.Add_PreviewKeyDown({ param($s,$e) $e.Handled = $true })
+  $win.Add_PreviewMouseDown({ param($s,$e) $e.Handled = $true })
+}
 $me.Add_MediaEnded({
   if ($loop) {
     $me.Position = [TimeSpan]::Zero
@@ -118,37 +128,39 @@ $me.Add_MediaEnded({
   }
 })
 
-$listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://127.0.0.1:%d/")
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, %d)
 $listener.Start()
-$script:pendingAr = $listener.BeginGetContext($null, $null)
-
 $timer = New-Object System.Windows.Threading.DispatcherTimer
-$timer.Interval = [TimeSpan]::FromMilliseconds(40)
+$timer.Interval = [TimeSpan]::FromMilliseconds(35)
+$deadline = [DateTime]::UtcNow.AddSeconds(95)
 $timer.Add_Tick({
-  if (-not $isAudio -and $fullscreen -and -not $script:allowClose) {
-    $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
-    if ($hwnd -ne [IntPtr]::Zero) { [NodunoWin32]::SetForegroundWindow($hwnd) | Out-Null }
+  if ($script:awaitUpload -and [IO.File]::Exists($src)) {
+    $script:awaitUpload = $false
+    Open-Source
   }
-  while ($listener.IsListening -and $script:pendingAr -ne $null -and $script:pendingAr.IsCompleted) {
-    $ctx = $null
+  if ($script:prepared -and [DateTime]::UtcNow -gt $deadline) {
+    $script:allowClose = $true
+    $win.Close()
+    return
+  }
+  if ($listener.Pending()) {
+    $client = $listener.AcceptTcpClient()
     try {
-      $ctx = $listener.EndGetContext($script:pendingAr)
-    } catch {
-      $script:pendingAr = $null
-      break
-    }
-    try {
-      $script:pendingAr = $listener.BeginGetContext($null, $null)
-    } catch {
-      $script:pendingAr = $null
-    }
-    try {
-      $path = $ctx.Request.Url.AbsolutePath
-      $q = $ctx.Request.QueryString
+      $client.ReceiveTimeout = 500
+      $stream = $client.GetStream()
+      $reader = [IO.StreamReader]::new($stream)
+      $line = $reader.ReadLine()
+      $parts = $line.Split('?')
+      $script:deadline = [DateTime]::UtcNow.AddSeconds(95)
+      $path = $parts[0]
+      $q = @{}
+      if ($parts.Length -gt 1) {
+        $pair = $parts[1].Split('=')
+        $q[$pair[0]] = $pair[1]
+      }
       switch ($path) {
         "/pause"  { $me.Pause(); $script:playing = $false }
-        "/resume" { $script:ended = $false; $me.Play(); $script:playing = $true }
+        "/resume" { $script:prepared = $false; Start-Playback }
         "/seek"   {
           $abs = $q["abs"]; $delta = $q["delta"]
           if ($abs) { $me.Position = [TimeSpan]::FromSeconds([double]$abs) }
@@ -160,37 +172,37 @@ $timer.Add_Tick({
         }
         "/volume" { $me.Volume = [math]::Max(0.0, [math]::Min(1.0, ([double]$q["v"]) / 100.0)) }
         "/mute"   { $me.IsMuted = ($q["m"] -eq "1") }
-        "/stop"   { $script:allowClose = $true; $me.Stop(); $win.Close() }
+        "/stop"   { $script:allowClose = $true; $me.Stop() }
       }
       $dur = 0.0
       if ($me.NaturalDuration.HasTimeSpan) { $dur = $me.NaturalDuration.TimeSpan.TotalSeconds }
       $pos = $me.Position.TotalSeconds
-      $errEsc = ($script:errMsg -replace '\\','\\\\' -replace '"','\"' -replace "`+"`r"+`|`+"`n"+`',' ')
-      $json = "{""active"":true,""playing"":$($script:playing.ToString().ToLower()),""ended"":$($script:ended.ToString().ToLower()),""volume"":$([int]($me.Volume*100)),""muted"":$($me.IsMuted.ToString().ToLower()),""position_sec"":$([math]::Round($pos,2)),""duration_sec"":$([math]::Round($dur,2)),""error"":""$errEsc""}"
+      $json = @{
+        active = -not $script:allowClose
+        ready = $script:ready
+        playing = $script:playing
+        ended = $script:ended
+        volume = [int]($me.Volume*100)
+        muted = $me.IsMuted
+        position_sec = [math]::Round($pos,2)
+        duration_sec = [math]::Round($dur,2)
+        error = $script:errMsg
+      } | ConvertTo-Json -Compress
       $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
-      $ctx.Response.ContentType = "application/json"
-      $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
-      $ctx.Response.Close()
-    } catch {}
+      $stream.Write($bytes, 0, $bytes.Length)
+    } catch {} finally { $client.Close() }
+    if ($script:allowClose) { $win.Close() }
   }
 })
 $timer.Start()
-
-$win.Add_Loaded({
-  if (-not $isAudio) {
-    $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
-    if ($hwnd -ne [IntPtr]::Zero) {
-      [NodunoWin32]::ShowWindow($hwnd, 5) | Out-Null
-      [NodunoWin32]::SetForegroundWindow($hwnd) | Out-Null
-    }
-    $win.Activate() | Out-Null
-    $win.Focus() | Out-Null
-  }
-  $me.Play()
-})
-$win.Show()
-if (-not $isAudio) { $win.Activate() | Out-Null }
+if ($prepared -and (-not $fullscreen -or $isAudio)) {
+  $win.Show()
+  $win.Hide()
+} else {
+  $win.Show()
+}
+if (-not $awaitUpload) { Open-Source }
 [System.Windows.Threading.Dispatcher]::Run()
 try { $listener.Stop() } catch {}
-`, psQuote(req.Source), isAudio, locked, fullscreen, req.KeepOpenAtEnd, req.Loop, float64(req.Volume)/100.0, req.Muted, psQuote(title), port)
+`, req.Prepare, req.MediaUpload, psQuote(req.Source), isAudio, locked, fullscreen, req.KeepOpenAtEnd, req.Loop, float64(req.Volume)/100.0, req.Muted, psQuote(title), port)
 }

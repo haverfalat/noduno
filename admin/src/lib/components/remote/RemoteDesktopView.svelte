@@ -63,6 +63,7 @@
 	let panX = $state(0);
 	let panY = $state(0);
 	let savedNotice = $state('');
+	let savedNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 	let recorder: { stop: () => void } | null = null;
 	let frameQueue: FrameQueue | null = null;
 	let h264Decoder: H264CanvasDecoder | null = null;
@@ -152,6 +153,19 @@
 		onSave?.(msg);
 	}
 
+	function showSaved(msg: string) {
+		if (protocol === 'vnc') {
+			status = msg;
+		} else {
+			savedNotice = msg;
+			if (savedNoticeTimer) clearTimeout(savedNoticeTimer);
+			savedNoticeTimer = setTimeout(() => {
+				savedNotice = '';
+			}, 6000);
+		}
+		onSave?.(msg);
+	}
+
 	export function snapshot(): boolean {
 		const target = activeCanvas();
 		if (!target || !hasFrame) {
@@ -163,8 +177,7 @@
 			const prefix = protocol === 'native' ? 'screen' : protocol;
 			const name = `${prefix}-${deviceHost || deviceId}-${Date.now()}.png`;
 			void autoSaveRecording(blob, name, deviceHost || String(deviceId)).then((msg) => {
-				savedNotice = msg;
-				notify(msg);
+				showSaved(msg);
 			});
 		}, 'image/png');
 		return true;
@@ -184,8 +197,8 @@
 				recorder = null;
 				if (file) {
 					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId)).then((msg) => {
-						savedNotice = msg;
-						notify(msg);
+						if (status === 'Saving recording...') status = connected ? 'Connected' : '';
+						showSaved(msg);
 					});
 				} else {
 					notify(error || 'Recording failed');

@@ -1,4 +1,4 @@
-export interface ScreenPreset {
+/*  */export interface ScreenPreset {
 	name: string;
 	fps: number;
 	quality: number;

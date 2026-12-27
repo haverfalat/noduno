@@ -3,6 +3,7 @@ import { api, configureApi } from '$api/client';
 const STORAGE_KEY = 'noduno.admin.auth';
 
 interface StoredAuth {
+	taskScope?: string;
 	server: string;
 	token: string;
 	username: string;
@@ -28,7 +29,12 @@ function loadStored(): StoredAuth {
 	return { server: defaultServer, token: '', username: '', admin: false };
 }
 
+function newScope() {
+	return crypto.getRandomValues(new Uint32Array(4)).join('-');
+}
+
 class AuthStore {
+	taskScope = $state('');
 	server = $state('');
 	token = $state('');
 	username = $state('');
@@ -38,16 +44,34 @@ class AuthStore {
 
 	constructor() {
 		const s = loadStored();
+		this.taskScope = s.taskScope ?? '';
 		this.server = s.server;
 		this.token = s.token;
 		this.username = s.username;
 		this.savedPassword = s.password ?? '';
 		this.remember = s.remember ?? true;
 		this.admin = s.admin;
+		if (this.token && !this.taskScope) {
+			this.taskScope = newScope();
+			this.persist();
+		}
 		configureApi(
 			() => ({ server: this.server, token: this.token }),
 			() => this.clear()
 		);
+	}
+
+	watchSession() {
+		const changed = (event: StorageEvent) => {
+			if (event.key !== STORAGE_KEY && event.key !== null) return;
+			if (loadStored().taskScope !== this.taskScope) {
+				this.taskScope = '';
+				this.token = '';
+				this.admin = false;
+			}
+		};
+		window.addEventListener('storage', changed);
+		return () => window.removeEventListener('storage', changed);
 	}
 
 	get authenticated() {
@@ -59,6 +83,7 @@ class AuthStore {
 			localStorage.setItem(
 				STORAGE_KEY,
 				JSON.stringify({
+					taskScope: this.taskScope,
 					server: this.server,
 					token: this.token,
 					username: this.username,
@@ -78,6 +103,7 @@ class AuthStore {
 			Username: username.trim(),
 			Password: password
 		});
+		this.taskScope = newScope();
 		this.token = res.Token;
 		this.username = username.trim();
 		this.remember = remember;
@@ -99,6 +125,7 @@ class AuthStore {
 	}
 
 	clear() {
+		this.taskScope = '';
 		this.token = '';
 		this.admin = false;
 		this.persist();

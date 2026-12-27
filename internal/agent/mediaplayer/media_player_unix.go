@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"sync"
 	"syscall"
@@ -33,31 +32,9 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 	}
 	var cmd *exec.Cmd
 	if mpv, err := exec.LookPath("mpv"); err == nil {
-		args := []string{"--volume=" + strconv.Itoa(req.Volume)}
-		if req.Muted {
-			args = append(args, "--mute=yes")
-		}
-		if req.Kind == "audio" {
-			args = append(args, "--no-video")
-		} else {
-			if req.Mode == "fullscreen_locked" {
-				args = append(args, "--fs", "--ontop", "--no-border")
-			} else if req.Mode == "windowed_locked" {
-				args = append(args, "--ontop")
-			}
-		}
-		if req.KeepOpenAtEnd {
-			args = append(args, "--keep-open=yes")
-		}
-		if req.Loop {
-			args = append(args, "--loop-file=inf")
-		}
-		args = append(args, req.Source)
-		cmd = exec.Command(mpv, args...)
-	} else if req.Kind == "audio" && runtime.GOOS == "darwin" {
-		cmd = exec.Command("afplay", "-v", strconv.FormatFloat(float64(req.Volume)/100.0, 'f', 2, 64), req.Source)
-	} else if runtime.GOOS == "darwin" {
-		cmd = exec.Command("open", req.Source)
+		return startMPV(mpv, req)
+	} else if req.Prepare {
+		return nil, fmt.Errorf("install mpv for synchronized media playback")
 	} else if ffplay, err := exec.LookPath("ffplay"); err == nil {
 		args := []string{"-autoexit", "-volume", strconv.Itoa(req.Volume)}
 		if req.Kind == "audio" {
@@ -68,7 +45,7 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 		args = append(args, req.Source)
 		cmd = exec.Command(ffplay, args...)
 	} else {
-		return nil, fmt.Errorf("media playback requires mpv or ffplay (macOS supports afplay/open natively)")
+		return nil, fmt.Errorf("media playback requires mpv or ffplay")
 	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -77,12 +54,12 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 		cmd:     cmd,
 		started: time.Now(),
 		state: protocol.MediaPlayState{
-			Active:        true,
-			Kind:          req.Kind,
-			Source:        req.Source,
-			Title:         title,
-			Mode:          req.Mode,
-			Playing:       true,
+			Active: true,
+			Kind:   req.Kind,
+			Source: req.Source,
+			Title:  title,
+			Mode:   req.Mode,
+			Ready:  true, Playing: true,
 			KeepOpenAtEnd: req.KeepOpenAtEnd,
 			Loop:          req.Loop,
 			Volume:        req.Volume,

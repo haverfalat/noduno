@@ -311,6 +311,9 @@ type DeviceLockState struct {
 }
 
 type MediaPlayRequest struct {
+	Broadcast     bool    `json:"broadcast,omitempty"`
+	MediaUpload   bool    `json:"media_upload,omitempty"`
+	Prepare       bool    `json:"-"`
 	Kind          string  `json:"kind,omitempty"`
 	Source        string  `json:"source,omitempty"`
 	Title         string  `json:"title,omitempty"`
@@ -326,6 +329,7 @@ type MediaPlayRequest struct {
 }
 
 type MediaPlayState struct {
+	Ready         bool    `json:"ready"`
 	Active        bool    `json:"active"`
 	Kind          string  `json:"kind,omitempty"`
 	Source        string  `json:"source,omitempty"`

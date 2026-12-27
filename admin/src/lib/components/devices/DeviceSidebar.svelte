@@ -88,7 +88,7 @@
 	];
 </script>
 
-<select class="md:hidden shrink-0 m-2 h-9 rounded-[4px] border border-border bg-surface px-2 text-xs text-foreground" aria-label="Device tool" value={activeTab} onchange={(e) => onSelect(e.currentTarget.value)}>
+<select class="md:hidden shrink-0 m-2 h-9 rounded-[4px] border border-border bg-surface px-1 text-left text-xs text-foreground" aria-label="Device tool" value={activeTab} onchange={(e) => onSelect(e.currentTarget.value)}>
 	{#each sections as section}
 		<optgroup label={section.title}>{#each section.items as item}<option value={item.id}>{item.label}{headless && guiOnlyIds.has(item.id) ? ' (Headless)' : ''}</option>{/each}</optgroup>
 	{/each}

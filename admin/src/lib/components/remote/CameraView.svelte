@@ -114,7 +114,7 @@
 			const name = `camera-${deviceHost || deviceId}-${Date.now()}.png`;
 			void autoSaveRecording(blob, name, deviceHost || String(deviceId)).then((msg) => {
 				savedNotice = msg;
-				notify(msg);
+				onSave?.(msg);
 			});
 		}, 'image/png');
 		return true;
@@ -132,8 +132,9 @@
 				recorder = null;
 				if (file) {
 					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId)).then((msg) => {
+						if (status === 'Saving recording...') status = streaming ? 'Streaming' : 'Connected';
 						savedNotice = msg;
-						notify(msg);
+						onSave?.(msg);
 					});
 				} else {
 					notify(error || 'Recording failed');

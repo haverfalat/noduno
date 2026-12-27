@@ -33,7 +33,7 @@ internal val activeFileUploads = ConcurrentHashMap<WebSocket, ActiveFileUpload>(
 internal val activeFileDownloads = ConcurrentHashMap<WebSocket, ActiveFileDownload>()
 
 internal fun cleanupFileSession(ws: WebSocket) {
-    activeFileUploads.remove(ws)
+    activeFileUploads.remove(ws)?.let { if (isStagedMedia(it.targetFile.name)) it.tempFile.delete() }
     activeFileDownloads.remove(ws)?.let {
         it.cancelled = true
         it.ackDeferred?.cancel()
@@ -214,7 +214,8 @@ internal fun NodunoAgentService.handleFiles(ws: WebSocket, req: JSONObject) {
     }
 
     val rawPath = req.optString("Path").ifBlank { req.optString("path") }
-    val path = rawPath.ifBlank { Environment.getExternalStorageDirectory().absolutePath }
+    val path = if (op == "upload" && req.optBoolean("media_upload") && isStagedMedia(rawPath)) File(cacheDir, rawPath).absolutePath
+        else rawPath.ifBlank { Environment.getExternalStorageDirectory().absolutePath }
     val reply = JSONObject().put("Op", op).put("Done", true)
     try {
         val f = File(path)

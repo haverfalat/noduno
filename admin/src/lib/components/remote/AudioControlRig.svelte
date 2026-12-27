@@ -52,7 +52,7 @@
 			compact
 			{onSave}
 		/>
-		<AudioTalkbackCard {deviceId} remoteOutputs={outputs} compact />
+		<AudioTalkbackCard {deviceId} {deviceHost} remoteOutputs={outputs} compact />
 	</div>
 {:else}
 	<div class="space-y-4">
@@ -76,6 +76,6 @@
 				{onSave}
 			/>
 		</div>
-		<AudioTalkbackCard {deviceId} remoteOutputs={outputs} />
+		<AudioTalkbackCard {deviceId} {deviceHost} remoteOutputs={outputs} />
 	</div>
 {/if}

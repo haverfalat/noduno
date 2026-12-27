@@ -165,92 +165,15 @@ func (s *Handler) adminSession(c fiber.Ctx) error {
 						}
 					}
 				}
-				if len(jsonBytes) > 0 && x.kind == "sysmgmt" {
-					var op protocol.SysMgmtFrame
-					if json.Unmarshal(jsonBytes, &op) == nil {
-						if audit {
-							switch op.Op {
-							case "ui.popup":
-								title := ""
-								if op.Popup != nil {
-									title = op.Popup.Title
-								}
-								s.RecordEvent(core.AuditInput{
-									Username: x.username, Device: x.device, Action: "popup.send " + title, Session: x.id,
-									Category: events.CatNotifications, RequestID: op.ID, TraceID: x.id,
-								})
-							case "clip.get", "clip.set", "clip.clear":
-								s.RecordEvent(core.AuditInput{
-									Username: x.username, Device: x.device, Action: "clipboard." + strings.TrimPrefix(op.Op, "clip."), Session: x.id,
-									Category: events.CatClipboard, RequestID: op.ID, TraceID: x.id,
-									Metadata: map[string]any{"bytes": len(op.ClipText), "redacted": true},
-								})
-							case "loc.get":
-								s.RecordEvent(core.AuditInput{
-									Username: x.username, Device: x.device, Action: "location.get", Session: x.id,
-									Category: events.CatLocation, RequestID: op.ID, TraceID: x.id,
-									Metadata: map[string]any{"stage": "request"},
-								})
-							default:
-								if op.Op != "" {
-									s.RecordEvent(core.AuditInput{
-										Username: x.username, Device: x.device, Action: "sysmgmt." + op.Op + " " + op.Service + op.Path + op.DriveID + op.PowerAction + op.DiagTarget, Session: x.id,
-										Category: events.CatSysMgmt, RequestID: op.ID, TraceID: x.id,
-										Metadata: map[string]any{"op": op.Op, "service": op.Service, "path": op.Path, "pid": op.PID},
-									})
-								}
-							}
-						} else if op.Op == "loc.get" && op.Location != nil {
-							res := "ok"
-							if !op.Location.Available {
-								res = "unavailable"
-							}
-							s.RecordEvent(core.AuditInput{
-								Username: x.username, Device: x.device, Action: "location.result", Session: x.id,
-								Result: res, ErrText: op.Location.Error, Category: events.CatLocation, RequestID: op.ID, TraceID: x.id,
-								Metadata: map[string]any{
-									"available":         op.Location.Available,
-									"provider":          op.Location.Provider,
-									"source":            op.Location.Source,
-									"permission_status": op.Location.PermissionStatus,
-									"accuracy_m":        op.Location.AccuracyM,
-									"collected_at":      op.Location.Timestamp,
-								},
-							})
-						} else if op.Op == "ui.popup" && op.PopupRes != nil {
-							detail := "clicked=" + op.PopupRes.Clicked
-							if op.PopupRes.Input != "" {
-								detail += " reply=" + op.PopupRes.Input
-							}
-							if op.PopupRes.OpenedLink {
-								detail += " opened_link=true"
-							}
-							s.RecordEvent(core.AuditInput{
-								Username: x.username, Device: x.device, Action: "popup.response " + detail, Session: x.id,
-								Category: events.CatNotifications, RequestID: op.ID, TraceID: x.id,
-							})
-						} else if op.Op != "" && op.Op != "clip.get" && op.Op != "clip.set" && op.Op != "clip.clear" {
-							res := "ok"
-							if op.Error != "" {
-								res = "error"
-							}
-							s.RecordEvent(core.AuditInput{
-								Username: x.username, Device: x.device, Action: "sysmgmt." + op.Op + ".response", Session: x.id,
-								Result: res, ErrText: op.Error, Category: events.CatSysMgmt, RequestID: op.ID, TraceID: x.id,
-								Metadata: map[string]any{
-									"op":        op.Op,
-									"processes": len(op.Processes),
-									"services":  len(op.Services),
-									"startup":   len(op.Startup),
-									"tasks":     len(op.Tasks),
-								},
-							})
-						}
-					}
+				if len(jsonBytes) > 0 && x.kind == "sysmgmt" && !s.allowSysFrame(x, audit, jsonBytes) {
+					return
 				}
 				if len(jsonBytes) > 0 && x.kind == "files" {
 					var operation protocol.FilesFrame
 					if json.Unmarshal(jsonBytes, &operation) != nil {
+						return
+					}
+					if audit && operation.Op == "upload" && !s.allowDeviceAction(x, permissions.PermFilesUpload) {
 						return
 					}
 					if audit && operation.Op != "" && operation.Op != "ack" {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackBatch } from '$stores/bgTasks.svelte';
 	import { untrack } from 'svelte';
 	import { Globe, Save, Trash2, ExternalLink } from 'lucide-svelte';
 	import { presetsApi } from '$api/endpoints';
@@ -69,7 +70,7 @@
 		busy = true;
 		status = `Sending URL to ${onlineTargets.length} device(s)...`;
 		let ok = 0;
-		await Promise.all(
+		await trackBatch('Opening websites',
 			onlineTargets.map(async (d) => {
 				try {
 					await sysMgmtCall(d.ID, {

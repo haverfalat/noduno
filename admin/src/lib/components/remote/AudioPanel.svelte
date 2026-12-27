@@ -4,6 +4,7 @@
 	import type { Device } from '$api/types';
 	import { inventory } from '$stores/inventory.svelte';
 	import Button from '$components/ui/Button.svelte';
+	import { openAudioWindow } from '$utils/windows';
 	import AudioControlRig from './AudioControlRig.svelte';
 
 	interface Props {
@@ -37,6 +38,10 @@
 </script>
 
 <div class="space-y-4">
+	<div class="flex items-center justify-between gap-2 text-xs">
+		<span class="text-muted-foreground">Listening ends when you leave this view.</span>
+		<Button size="sm" onclick={() => openAudioWindow([device.ID])}>Open Audio Window</Button>
+	</div>
 	<AudioControlRig
 		deviceId={device.ID}
 		deviceHost={device.Host}

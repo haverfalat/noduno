@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bgTasks } from '$stores/bgTasks.svelte';
 	import { Headphones, Mic, Volume2, Square, Circle, RefreshCw } from 'lucide-svelte';
 	import { openSession, type RemoteSession } from '$api/session';
 	import type { InputDevice, OutputDevice } from '$api/types';
@@ -27,6 +28,7 @@
 		onSave
 	}: Props = $props();
 
+	let task: ReturnType<typeof bgTasks.begin> | undefined;
 	let session: RemoteSession | null = null;
 	let player: PcmPlayer | null = null;
 
@@ -57,27 +59,16 @@
 	const title = $derived(source === 'mic' ? 'Remote Mic' : 'System Audio');
 
 	const deviceOptions = $derived.by(() => {
-		if (source === 'mic') {
-			const opts = [{ value: '', label: 'Default Microphone' }];
-			for (const inp of inputs) {
-				opts.push({
-					value: inp.ID,
-					label: inp.Default ? `${inp.Name} (Default)` : inp.Name
-				});
-			}
-			return opts;
+		const options = source === 'mic'
+			? [{ value: '', label: 'Default Microphone' }]
+			: [
+				{ value: 'all', label: 'All Playback Outputs' },
+				{ value: 'default', label: 'Default Playback Output' }
+			];
+		for (const item of source === 'mic' ? inputs : outputs) {
+			options.push({ value: item.ID, label: item.Name + (item.Default ? ' (Default)' : '') });
 		}
-		const opts = [
-			{ value: 'all', label: 'All Playback Outputs' },
-			{ value: 'default', label: 'Default Playback Output' }
-		];
-		for (const out of outputs) {
-			opts.push({
-				value: out.ID,
-				label: out.Default ? `${out.Name} (Default)` : out.Name
-			});
-		}
-		return opts;
+		return options;
 	});
 
 	function handleAudioChunk(pcm: Uint8Array, sr: number, ch: number, level: number) {
@@ -95,6 +86,7 @@
 		if (now - lastVuAt >= 60) {
 			lastVuAt = now;
 			vuLevel = Math.min(100, Math.round(level * 250));
+			task?.update({ progress: vuLevel / 100 });
 		}
 	}
 
@@ -115,21 +107,26 @@
 	}
 
 	async function startListen() {
-		stopListen(false);
+		if (connecting || listening) return;
+		const pending = bgTasks.begin({ kind: 'audio', label: 'Connecting to ' + title, onStop: () => stopListen() });
+		task = pending;
 		connecting = true;
 		status = 'Connecting...';
 		try {
 			const s = await openSession(deviceId, 'audio');
+			if (!pending.active) return s.close();
 			session = s;
 			if (playLocally) {
 				player = new PcmPlayer(Number(sampleRate));
 			}
 			s.onBinary((buf) => {
+				if (session !== s) return;
 				const af = parseAudioFrame(buf);
 				if (!af) return;
 				handleAudioChunk(af.data, af.sampleRate, af.channels, af.level);
 			});
 			s.onMessage((msg) => {
+				if (session !== s) return;
 				if (msg.kind === 'list') {
 					if (Array.isArray(msg.inputs)) liveInputs = msg.inputs as InputDevice[];
 					if (Array.isArray(msg.outputs)) liveOutputs = msg.outputs as OutputDevice[];
@@ -147,26 +144,30 @@
 			s.onClose(() => {
 				if (session === s) {
 					session = null;
-					listening = false;
-					vuLevel = 0;
-					stopPlayer();
-					if (recording) finishRecording();
+					stopListen(false);
+					status = 'Disconnected';
 				}
 			});
 			sendStart(s);
 			listening = true;
+			updateTask();
 			status = source === 'mic' ? 'Listening to remote microphone' : 'Listening to system audio';
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
-			listening = false;
-			stopPlayer();
+			stopListen(false);
 		} finally {
 			connecting = false;
 		}
 	}
 
+	function updateTask() {
+		const action = recording ? 'Recording ' : 'Listening to ';
+		task?.update({ label: action + title + ' on ' + (deviceHost || deviceId) });
+	}
+
 	function stopListen(updateStatus = true) {
-		if (recording) finishRecording();
+		task?.finish();
+		task = undefined;
 		if (session) {
 			const old = session;
 			session = null;
@@ -176,6 +177,7 @@
 		stopPlayer();
 		listening = false;
 		vuLevel = 0;
+		if (recording) finishRecording();
 		if (updateStatus) status = 'Stopped';
 	}
 
@@ -216,12 +218,14 @@
 		wavChunks = [];
 		wavRate = Number(sampleRate);
 		recording = true;
+		updateTask();
 		status = 'Recording MP3...';
 		if (!listening) void startListen();
 	}
 
 	function finishRecording() {
 		recording = false;
+		updateTask();
 		if (wavChunks.length > 0) {
 			const blob = encodeMp3(wavChunks, wavRate, 1);
 			const name = `${source}-${deviceHost || deviceId}-${Date.now()}.mp3`;
@@ -242,7 +246,7 @@
 </script>
 
 <div class="rounded-md border border-border bg-surface p-3.5 space-y-2.5">
-	<div class="flex items-center justify-between gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-2 min-w-0">
 			{#if source === 'mic'}
 				<Mic class="h-4 w-4 text-primary shrink-0" />
@@ -260,7 +264,7 @@
 				variant={recording ? 'destructive' : 'secondary'}
 				onclick={() => (recording ? finishRecording() : startRecording())}
 			>
-				<Circle class="h-3 w-3 fill-current" /> {recording ? 'Stop WAV' : 'Record'}
+				<Circle class="h-3 w-3 fill-current" /> {recording ? 'Stop MP3' : 'Record'}
 			</Button>
 			{#if !listening}
 				<Button size="sm" variant="default" onclick={startListen} disabled={connecting}>

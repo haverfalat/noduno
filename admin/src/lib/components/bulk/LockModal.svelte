@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { bgTasks } from '$stores/bgTasks.svelte';
 	import { untrack } from 'svelte';
 	import { ShieldAlert, Unlock, Check } from 'lucide-svelte';
 	import { api } from '$api/client';
@@ -69,6 +70,7 @@
 		if (targets.length === 0) return;
 		busy = true;
 		status = 'Applying restrictions...';
+		const task = bgTasks.begin({ kind: 'task', label: 'Applying restrictions to ' + targets.length + ' device(s)' });
 		try {
 			if (singleTarget) {
 				const resp = await sysMgmtCall<{ lock?: LockState }>(singleTarget.ID, {
@@ -101,6 +103,7 @@
 			status = `Error: ${err instanceof Error ? err.message : String(err)}`;
 		} finally {
 			busy = false;
+			task.finish();
 		}
 	}
 

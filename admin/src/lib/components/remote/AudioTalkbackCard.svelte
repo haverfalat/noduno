@@ -1,18 +1,19 @@
 <script lang="ts">
 	import { Mic, MicOff, Volume2, RefreshCw } from 'lucide-svelte';
-	import { openSession, type RemoteSession } from '$api/session';
+	import { startTalkback } from '$lib/media/talk';
 	import type { OutputDevice } from '$api/types';
-	import { encodeBase64, pcmRMS, listLocalMicrophones, startLocalAudioCapture, type LocalAudioCapture } from '$utils/media';
+	import { listLocalMicrophones } from '$utils/media';
 	import Button from '$components/ui/Button.svelte';
 	import Select from '$components/ui/Select.svelte';
 
 	interface Props {
 		deviceId: number;
+		deviceHost?: string;
 		remoteOutputs?: OutputDevice[];
 		compact?: boolean;
 	}
 
-	let { deviceId, remoteOutputs = [], compact = false }: Props = $props();
+	let { deviceId, deviceHost, remoteOutputs = [], compact = false }: Props = $props();
 
 	let sourceMode = $state<'mic' | 'system'>('mic');
 	let localMics = $state<{ deviceId: string; label: string }[]>([]);
@@ -23,9 +24,7 @@
 	let vuLevel = $state(0);
 	let status = $state('Idle');
 
-	let session: RemoteSession | null = null;
-	let capture: LocalAudioCapture | null = null;
-	let lastVuAt = 0;
+	let stopTalk = () => {};
 
 	const outputOptions = $derived.by(() => [
 		{ value: 'default', label: 'Default Remote Output' },
@@ -38,64 +37,34 @@
 	}
 
 	async function startTalk() {
-		stopTalk();
 		connecting = true;
-		status = sourceMode === 'mic' ? 'Opening microphone...' : 'Select tab/screen with audio...';
+		status = 'Connecting...';
 		try {
-			const rate = 24000;
-			const s = await openSession(deviceId, 'audio');
-			session = s;
-			s.onMessage((msg) => {
-				if (msg.kind === 'error' && typeof msg.error === 'string') {
-					status = `Remote playback error: ${msg.error}`;
-					stopTalk();
+			stopTalk = await startTalkback({
+				targets: [{ ID: deviceId, Host: deviceHost || String(deviceId) }],
+				mode: sourceMode, mic: selectedMic, output: targetOutput,
+				onLevel: level => { vuLevel = level; },
+				onStop: error => {
+					talking = false;
+					vuLevel = 0;
+					status = error || 'Stopped';
 				}
 			});
-			s.onClose(() => { if (session === s) stopTalk(); });
-			s.send({ kind: 'talk_start', device: targetOutput, sample_rate: rate, channels: 1 });
-
-			capture = await startLocalAudioCapture({
-				mode: sourceMode,
-				deviceId: selectedMic,
-				sampleRate: rate,
-				onEnded: () => stopTalk(),
-				onChunk: (pcm) => {
-					session?.send({ kind: 'talk_data', sample_rate: rate, channels: 1, data: encodeBase64(pcm) });
-					const now = performance.now();
-					if (now - lastVuAt >= 50) { lastVuAt = now; vuLevel = Math.min(100, Math.round(pcmRMS(pcm) * 250)); }
-				}
-			});
-			if (sourceMode === 'mic') await loadMics();
-
 			talking = true;
-			status = `Live (${outputOptions.find((o) => o.value === targetOutput)?.label ?? targetOutput})`;
+			status = 'Live';
+			void loadMics();
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
-			stopTalk();
 		} finally {
 			connecting = false;
 		}
 	}
 
-	function stopTalk() {
-		capture?.stop(); capture = null;
-		if (session) {
-			const old = session; session = null;
-			old.send({ kind: 'talk_stop' });
-			old.close();
-		}
-		talking = false;
-		vuLevel = 0;
-	}
-
-	$effect(() => {
-		void loadMics();
-		return () => stopTalk();
-	});
+	$effect(() => { void loadMics(); });
 </script>
 
 <div class="rounded-md border border-border bg-surface p-3.5 space-y-2.5">
-	<div class="flex items-center justify-between gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-2 min-w-0">
 			{#if sourceMode === 'mic'}<Mic class="h-4 w-4 text-primary shrink-0" />{:else}<Volume2 class="h-4 w-4 text-primary shrink-0" />{/if}
 			<h3 class="text-xs font-semibold truncate">Talk to Device</h3>
@@ -107,7 +76,7 @@
 			{#if !talking}
 				<Button size="sm" variant="default" onclick={startTalk} disabled={connecting}><Mic class="h-3.5 w-3.5" /> {connecting ? '...' : 'Talk'}</Button>
 			{:else}
-				<Button size="sm" variant="destructive" onclick={stopTalk}><MicOff class="h-3.5 w-3.5" /> Stop</Button>
+				<Button size="sm" variant="destructive" onclick={() => stopTalk()}><MicOff class="h-3.5 w-3.5" /> Stop</Button>
 			{/if}
 		</div>
 	</div>

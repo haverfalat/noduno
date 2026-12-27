@@ -3,10 +3,11 @@
 package mediaplayer
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,23 +18,24 @@ import (
 	"time"
 
 	"noduno/internal/agent/ipc"
-	"noduno/internal/agent/lock"
 	"noduno/pkg/protocol"
 )
 
 type winMediaPlayer struct {
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	pid     int
-	ctlURL  string
-	script  string
-	locked  bool
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	pid       int
+	address   string
+	started   time.Time
+	lastReply time.Time
+	script    string
+
 	state   protocol.MediaPlayState
 	stopped bool
 }
 
 func psQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	return "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString([]byte(s)) + "'))"
 }
 
 func freeLocalPort() (int, error) {
@@ -61,23 +63,25 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 	fullscreen := req.Mode == "fullscreen" || req.Mode == "fullscreen_locked"
 	locked := req.Mode == "fullscreen_locked" || req.Mode == "windowed_locked"
 
-	if locked && !isAudio {
-		lock.SetWindowsPolicies(true, lock.GetState().InternetDisabled)
-	}
-
 	psScript := mediaPlayerScript(req, title, port, isAudio, locked, fullscreen)
 
-	tmpDir := `C:\ProgramData\Noduno`
+	tmpDir := os.TempDir()
+	if ipc.IsSession0() {
+		tmpDir = filepath.Join(os.Getenv("ProgramData"), "Noduno")
+	}
 	if err := os.MkdirAll(tmpDir, 0755); err != nil {
 		tmpDir = os.TempDir()
 	}
-	tmpScript := filepath.Join(tmpDir, fmt.Sprintf("noduno-media-%d.ps1", port))
-	if err := os.WriteFile(tmpScript, []byte(psScript), 0644); err != nil {
-		if locked && !isAudio {
-			st := lock.GetState()
-			lock.SetWindowsPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff, st.InternetDisabled)
-		}
+	script, err := os.CreateTemp(tmpDir, "noduno-media-*.ps1")
+	if err != nil {
 		return nil, err
+	}
+	tmpScript := script.Name()
+	_, err = script.WriteString("\ufeff" + psScript)
+	closeErr := script.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(tmpScript)
+		return nil, fmt.Errorf("could not write media player configuration")
 	}
 
 	var (
@@ -85,36 +89,37 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 		pid int
 	)
 
-	if resp, herr := ipc.Call(ipc.Request{Op: "media.start", Command: tmpScript}, 8*time.Second); herr == nil && resp.OK {
+	if ipc.IsSession0() {
+		resp, herr := ipc.Call(ipc.Request{Op: "media.start", Command: tmpScript}, 8*time.Second)
+		if herr != nil || !resp.OK {
+			_ = os.Remove(tmpScript)
+			return nil, fmt.Errorf("media playback requires an active desktop session")
+		}
 		pid, _ = strconv.Atoi(strings.TrimSpace(resp.Output))
 	} else {
-
 		cmd = exec.Command("powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", tmpScript)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 		if err := cmd.Start(); err != nil {
 			_ = os.Remove(tmpScript)
-			if locked && !isAudio {
-				st := lock.GetState()
-				lock.SetWindowsPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff, st.InternetDisabled)
-			}
 			return nil, err
 		}
 		pid = cmd.Process.Pid
 	}
 
 	p := &winMediaPlayer{
-		cmd:    cmd,
-		pid:    pid,
-		ctlURL: fmt.Sprintf("http://127.0.0.1:%d", port),
-		script: tmpScript,
-		locked: locked && !isAudio,
+		cmd:     cmd,
+		pid:     pid,
+		address: fmt.Sprintf("127.0.0.1:%d", port),
+		started: time.Now(),
+		script:  tmpScript,
+
 		state: protocol.MediaPlayState{
 			Active:        true,
 			Kind:          req.Kind,
 			Source:        req.Source,
 			Title:         title,
 			Mode:          req.Mode,
-			Playing:       true,
+			Playing:       false,
 			KeepOpenAtEnd: req.KeepOpenAtEnd,
 			Loop:          req.Loop,
 			Volume:        req.Volume,
@@ -141,46 +146,38 @@ func (p *winMediaPlayer) cleanup() {
 	p.state.Active = false
 	p.state.Playing = false
 	script := p.script
-	wasLocked := p.locked
 	p.mu.Unlock()
 	if script != "" {
 		_ = os.Remove(script)
 	}
-	if wasLocked {
-		st := lock.GetState()
-		lock.SetWindowsPolicies(st.ScreenLocked || st.InputLocked || st.MonitorOff, st.InternetDisabled)
-	}
 }
 
 func (p *winMediaPlayer) call(path string) error {
-	cli := &http.Client{Timeout: 2 * time.Second}
-	resp, err := cli.Get(p.ctlURL + path)
+	conn, err := net.DialTimeout("tcp", p.address, 400*time.Millisecond)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	var live struct {
-		Active      bool    `json:"active"`
-		Playing     bool    `json:"playing"`
-		Ended       bool    `json:"ended"`
-		Volume      int     `json:"volume"`
-		Muted       bool    `json:"muted"`
-		PositionSec float64 `json:"position_sec"`
-		DurationSec float64 `json:"duration_sec"`
-		Error       string  `json:"error"`
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err = fmt.Fprintln(conn, path); err != nil {
+		return err
 	}
-	if json.NewDecoder(resp.Body).Decode(&live) == nil {
-		p.mu.Lock()
-		p.state.Active = live.Active
-		p.state.Playing = live.Playing
-		p.state.Ended = live.Ended
-		p.state.Volume = live.Volume
-		p.state.Muted = live.Muted
-		p.state.PositionSec = live.PositionSec
-		p.state.DurationSec = live.DurationSec
-		p.state.Error = live.Error
-		p.mu.Unlock()
+	var live protocol.MediaPlayState
+	if err = json.NewDecoder(io.LimitReader(conn, 16384)).Decode(&live); err != nil {
+		return err
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped {
+		return nil
+	}
+	if p.lastReply.IsZero() {
+		_ = os.Remove(p.script)
+	}
+	p.lastReply = time.Now()
+	live.Title, live.Kind, live.Mode = p.state.Title, p.state.Kind, p.state.Mode
+	live.Loop, live.KeepOpenAtEnd, live.Controller = p.state.Loop, p.state.KeepOpenAtEnd, p.state.Controller
+	p.state = live
 	return nil
 }
 
@@ -203,14 +200,20 @@ func (p *winMediaPlayer) SetMuted(muted bool) error {
 	return p.call("/mute?m=" + m)
 }
 func (p *winMediaPlayer) Stop() error {
-	_ = p.call("/stop")
+	p.mu.Lock()
+	done := p.stopped
+	p.mu.Unlock()
+	if done {
+		return nil
+	}
+	err := p.call("/stop")
 	p.mu.Lock()
 	cmd := p.cmd
 	pid := p.pid
 	p.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
+	if err != nil && cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
-	} else if pid > 0 {
+	} else if err != nil && pid > 0 && p.lastReply.IsZero() {
 		if proc, err := os.FindProcess(pid); err == nil {
 			_ = proc.Kill()
 		}
@@ -222,8 +225,10 @@ func (p *winMediaPlayer) Status() protocol.MediaPlayState {
 	p.mu.Lock()
 	stopped := p.stopped
 	p.mu.Unlock()
-	if !stopped {
-		_ = p.call("/status")
+	if !stopped && p.call("/status") != nil {
+		if (!p.lastReply.IsZero() && time.Since(p.lastReply) > 3*time.Second) || (p.lastReply.IsZero() && time.Since(p.started) > 15*time.Second) {
+			p.cleanup()
+		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

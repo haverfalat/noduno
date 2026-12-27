@@ -1,161 +1,126 @@
-<script lang="ts">
-	import { Play, Pause, Square, Volume2, VolumeX, Upload } from 'lucide-svelte';
-	import { sysMgmtCall } from '$api/session';
-	import { uploadRemoteBytes, remoteMediaStagingPath } from '$api/files';
-	import { inventory } from '$stores/inventory.svelte';
+﻿<script lang="ts">
+	import { Film, Upload, Play, Music, X } from 'lucide-svelte';
+	import { mediaTask, playMedia } from '$lib/media/playback.svelte';
+	import type { Device } from '$api/types';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 	import Select from '$components/ui/Select.svelte';
+	import PlaybackControls from './PlaybackControls.svelte';
 
-	interface MediaPlayState {
-		active?: boolean;
-		playing?: boolean;
-		ended?: boolean;
-		muted?: boolean;
-		volume?: number;
-		title?: string;
-		position_sec?: number;
-		duration_sec?: number;
-	}
-
-	interface Props {
-		deviceId: number;
-	}
-
-	let { deviceId }: Props = $props();
-	const device = $derived(inventory.devices.find((d) => d.ID === deviceId) ?? null);
-
+	let { targets, onstarted }: { targets: Device[]; onstarted?: () => void } = $props();
+	const online = $derived(targets.filter(d => d.Online));
+	const current = $derived(targets.map(d => mediaTask(d.ID)).find(Boolean));
+	const grouped = $derived(current?.media?.bulk || (current && targets.length > 1));
 	let source = $state('');
+	let file = $state<File | null>(null);
+	let picker: HTMLInputElement;
+	let kind = $state('video');
+	let mode = $state('fullscreen_locked');
 	let title = $state('');
-	let pickedFile = $state<File | null>(null);
-	let fileInput = $state<HTMLInputElement | null>(null);
-	let kind = $state<'video' | 'audio'>('video');
-	let mode = $state<'fullscreen_locked' | 'windowed_locked' | 'windowed'>('fullscreen_locked');
-	let keepOpenAtEnd = $state(true);
+	let keep = $state(false);
 	let loop = $state(false);
-	let lockInput = $state(false);
-	let volume = $state(80);
 	let muted = $state(false);
-	let status = $state('Idle');
+	let volume = $state(80);
+	let error = $state('');
 	let busy = $state(false);
-	let mediaState = $state<MediaPlayState>({});
 
-	const formatClock = (sec = 0) => `${String(Math.floor(Math.max(0, sec) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, sec)) % 60).padStart(2, '0')}`;
-
-	async function callMedia(op: string, req?: Record<string, unknown>) {
-		try {
-			const resp = await sysMgmtCall<{ media_state?: MediaPlayState }>(deviceId, req ? { op, media_req: req } : { op });
-			if (resp.media_state) {
-				mediaState = resp.media_state;
-				if (typeof resp.media_state.muted === 'boolean') muted = resp.media_state.muted;
-			}
-			status = resp.media_state?.active
-				? `${resp.media_state.ended ? 'Ended' : resp.media_state.playing ? 'Playing' : 'Paused'}: ${resp.media_state.title || 'Media'}`
-				: `OK (${op})`;
-		} catch (err) {
-			status = err instanceof Error ? err.message : String(err);
-		}
+	function pick() {
+		file = picker.files?.[0] ?? null;
+		picker.value = '';
+		if (file) kind = file.type.startsWith('audio/') || /\.(wav|mp3|m4a|ogg|flac|aac)$/i.test(file.name) ? 'audio' : 'video';
 	}
 
-	async function startPlay() {
-		const rawSrc = source.trim();
-		if (!rawSrc && !pickedFile) return;
+	async function start() {
+		if (busy || current) return;
+		error = '';
 		busy = true;
 		try {
-			let resolvedSrc = rawSrc;
-			if (pickedFile && rawSrc === pickedFile.name) {
-				resolvedSrc = remoteMediaStagingPath(device?.OS ?? 'windows', pickedFile.name);
-				await uploadRemoteBytes(deviceId, resolvedSrc, new Uint8Array(await pickedFile.arrayBuffer()), (sent, total) => {
-					status = `Uploading ${pickedFile?.name} (${Math.round((sent / Math.max(1, total)) * 100)}%)...`;
-				});
+			let src = source.trim();
+			if (file && !file.size) throw new Error('The selected file is empty.');
+			if (!file && /^https?:/i.test(src)) {
+				const url = new URL(src);
+				if (url.username || url.password) throw new Error('Use a direct media URL without credentials.');
+				src = url.href;
 			}
-			await callMedia('media.play', {
-				kind,
-				source: resolvedSrc,
-				title: title.trim() || pickedFile?.name || resolvedSrc.split(/[\\/]/).pop() || 'Media',
-				mode,
-				keep_open_at_end: keepOpenAtEnd,
-				loop,
-				lock_input: lockInput,
-				volume: Number(volume)
+			await playMedia(online, file ?? src, {
+				title: title.trim() || file?.name || 'Media', mode: kind === 'audio' ? 'windowed' : mode,
+				kind, keep_open_at_end: keep, loop, volume: Number(volume), muted
 			});
-		} finally {
-			busy = false;
-		}
+			onstarted?.();
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		} finally { busy = false; }
 	}
-
-	$effect(() => {
-		if (!deviceId) return;
-		const iv = setInterval(() => {
-			if (mediaState.active) {
-				void sysMgmtCall<{ media_state?: MediaPlayState }>(deviceId, { op: 'media.status' }, 4000)
-					.then((r) => { if (r.media_state) mediaState = r.media_state; })
-					.catch(() => {});
-			}
-		}, 2000);
-		return () => clearInterval(iv);
-	});
 </script>
 
-<input bind:this={fileInput} type="file" class="hidden" onchange={(e) => { const f = (e.target as HTMLInputElement).files?.[0] ?? null; pickedFile = f; if (f) source = f.name; }} />
-
-<div class="rounded-md border border-border bg-surface p-4 space-y-4 max-w-2xl">
-	<h2 class="text-sm font-semibold">Remote Media Player</h2>
-	<div class="space-y-3">
-		<div class="space-y-1">
-			<span class="text-xs text-muted-foreground">Media URL, Remote Path, or Local File</span>
-			<div class="flex items-center gap-2">
-				<Input bind:value={source} placeholder="https://example.com/video.mp4 or C:\media\clip.mp4" class="flex-1" />
-				<Button size="sm" variant="secondary" onclick={() => fileInput?.click()}><Upload class="h-3.5 w-3.5" /> Pick Local File</Button>
-			</div>
+<div class="w-full min-w-0 space-y-4 text-xs">
+	{#if !onstarted}
+		<div class="flex items-center justify-between gap-2">
+			<h2 class="text-base font-semibold">Media player</h2>
+			<span class="text-muted-foreground truncate">{targets[0]?.Host}</span>
 		</div>
-		<label class="block space-y-1">
-			<span class="text-xs text-muted-foreground">Window Title (optional)</span>
-			<Input bind:value={title} placeholder="Managed Media" />
-		</label>
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-			<label class="space-y-1 text-xs">
-				<span class="text-muted-foreground">Type</span>
-				<Select bind:value={kind}><option value="video">Video</option><option value="audio">Audio (Background)</option></Select>
-			</label>
-			<label class="space-y-1 text-xs">
-				<span class="text-muted-foreground">Window Mode</span>
-				<Select bind:value={mode}>
-					<option value="fullscreen_locked">Fullscreen Locked (No Exit)</option>
-					<option value="windowed_locked">Windowed (Admin-Controlled)</option>
-					<option value="windowed">Normal Window</option>
-				</Select>
-			</label>
+	{/if}
+	{#if current}
+		<div class="rounded-md border border-primary/40 bg-primary/5 p-3 space-y-2">
+			{#if grouped && !busy}
+				<p class="font-medium">This device is part of a broadcast. Use the top bar to control playback.</p>
+			{:else}
+				<p class="font-medium">{current.label}</p>
+				{#if current.onAdjust}<PlaybackControls task={current} />{/if}
+			{/if}
 		</div>
-		<div class="flex flex-wrap items-center gap-4 text-xs">
-			<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" bind:checked={keepOpenAtEnd} class="accent-primary" /> Keep open at end</label>
-			<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" bind:checked={loop} class="accent-primary" /> Loop</label>
-			<label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="checkbox" bind:checked={lockInput} class="accent-primary" /> Lock keyboard &amp; mouse</label>
+	{/if}
+	<fieldset disabled={busy || !!current} class="min-w-0 grid gap-4 disabled:opacity-50">
+		<section class="min-w-0 rounded-md border border-border bg-surface p-4 space-y-3">
+			<h3 class="font-semibold text-sm">Source</h3>
+			<input bind:this={picker} type="file" class="hidden" accept="audio/*,video/*" onchange={pick} />
+			{#if file}
+				<div class="flex items-center gap-2 rounded border border-border p-2">
+					<span class="truncate flex-1">{file.name}</span>
+					<span>{(file.size / 1048576).toFixed(1)} MB</span>
+					<Button size="sm" aria-label="Remove file" onclick={() => file = null}><X size={14} /></Button>
+				</div>
+			{:else}
+				<div class="flex flex-wrap gap-2">
+					<Input class="min-w-0 flex-1 basis-56" aria-label="Media URL or path" placeholder="Direct media URL or device file path" bind:value={source} />
+					<Button onclick={() => picker.click()}><Upload size={15} /> Upload file</Button>
+				</div>
+				<p class="text-muted-foreground">Each device needs access to the link or path. Use a direct audio or video link.</p>
+			{/if}
+			<Input bind:value={title} aria-label="Window title" placeholder="Window title (optional)" />
+		</section>
+		<div class="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))]">
+			<section class="rounded-md border border-border bg-surface p-4 space-y-3">
+				<h3 class="text-sm font-semibold">Playback</h3>
+				<div class="flex gap-2">
+					<Button class="flex-1" variant={kind === 'video' ? 'default' : 'secondary'} onclick={() => kind = 'video'}><Film size={15} /> Video</Button>
+					<Button class="flex-1" variant={kind === 'audio' ? 'default' : 'secondary'} onclick={() => kind = 'audio'}><Music size={15} /> Audio</Button>
+				</div>
+				{#if kind === 'video'}
+					<Select aria-label="Display mode" class="w-full" bind:value={mode}>
+						<option value="fullscreen_locked">Fullscreen</option>
+						<option value="windowed">Windowed</option>
+					</Select>
+				{:else}
+					<p class="text-muted-foreground">Audio plays without a video window.</p>
+				{/if}
+			</section>
+			<section class="rounded-md border border-border bg-surface p-4 space-y-3">
+				<div class="flex justify-between"><h3 class="text-sm font-semibold">Volume</h3><span>{volume}%</span></div>
+				<input aria-label="Starting volume" type="range" min="0" max="100" class="w-full accent-primary" bind:value={volume} />
+				<div class="flex flex-wrap gap-3">
+					<label class="flex gap-2 items-center"><input type="checkbox" bind:checked={muted} /> Mute</label>
+					<label class="flex gap-2 items-center"><input type="checkbox" bind:checked={loop} /> Loop</label>
+					<label class="flex gap-2 items-center"><input type="checkbox" bind:checked={keep} disabled={loop} /> Keep open at end</label>
+				</div>
+			</section>
 		</div>
-		<div class="flex items-center gap-3">
-			<span class="text-xs text-muted-foreground w-16 tabular-nums">Volume {volume}%</span>
-			<input type="range" min="0" max="100" bind:value={volume} onchange={() => callMedia('media.volume', { volume: Number(volume) })} class="flex-1 accent-primary" />
-			<Button size="sm" variant={muted ? 'destructive' : 'secondary'} onclick={() => { muted = !muted; void callMedia('media.mute', { muted }); }}>
-				{#if muted}<VolumeX class="h-3.5 w-3.5" /> Unmute{:else}<Volume2 class="h-3.5 w-3.5" /> Mute{/if}
+		<div class="flex flex-wrap gap-3 items-center justify-between">
+			<span class="text-muted-foreground">{online.length} of {targets.length} online</span>
+			<Button variant="default" disabled={busy || !!current || !online.length || (!file && !source.trim())} onclick={start}>
+				<Play size={15} /> {busy ? 'Preparing...' : online.length > 1 ? 'Start broadcast' : 'Play'}
 			</Button>
 		</div>
-		{#if mediaState.active}
-			<div class="space-y-1">
-				<div class="h-1.5 w-full rounded-sm bg-surface-alt overflow-hidden">
-					<div class="h-full bg-primary transition-[width] duration-150" style={`width: ${mediaState.duration_sec ? Math.min(100, ((mediaState.position_sec ?? 0) / mediaState.duration_sec) * 100) : 0}%`}></div>
-				</div>
-				<div class="flex justify-between text-[11px] text-muted-foreground font-mono">
-					<span>{mediaState.title || 'Playing'}</span>
-					<span>{formatClock(mediaState.position_sec)} / {formatClock(mediaState.duration_sec)}</span>
-				</div>
-			</div>
-		{/if}
-	</div>
-	<div class="flex flex-wrap items-center gap-2">
-		<Button variant="default" disabled={busy || (!source.trim() && !pickedFile)} onclick={startPlay}><Play class="h-3.5 w-3.5" /> {busy ? 'Starting...' : 'Play'}</Button>
-		<Button variant="secondary" onclick={() => callMedia('media.pause')}><Pause class="h-3.5 w-3.5" /> Pause</Button>
-		<Button variant="secondary" onclick={() => callMedia('media.resume')}><Play class="h-3.5 w-3.5" /> Resume</Button>
-		<Button variant="destructive" onclick={() => callMedia('media.stop')}><Square class="h-3.5 w-3.5" /> Stop</Button>
-		<span class="text-xs text-muted-foreground ml-2">{status}</span>
-	</div>
+	</fieldset>
+	{#if error}<p role="alert" class="text-destructive break-words">{error}</p>{/if}
 </div>

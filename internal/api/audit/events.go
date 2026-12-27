@@ -3,10 +3,11 @@ package audit
 import (
 	"strings"
 
-	"github.com/gofiber/fiber/v3"
 	"noduno/internal/api/core"
 	"noduno/pkg/core/events"
 	"noduno/pkg/protocol"
+
+	"github.com/gofiber/fiber/v3"
 )
 
 type Handler struct{ *core.Env }

@@ -113,7 +113,6 @@ mod win {
     }
 
     const SRCCOPY: u32 = 0x00CC0020;
-    const CAPTUREBLT: u32 = 0x40000000;
     const HALFTONE: i32 = 4;
 
     extern "system" fn mon_cb(
@@ -224,10 +223,10 @@ mod win {
             }
             let old = SelectObject(hdc_mem, hbmp);
             if dw == sw && dh == sh {
-                BitBlt(hdc_mem, 0, 0, dw, dh, hdc_screen, mon.x, mon.y, SRCCOPY | CAPTUREBLT);
+                BitBlt(hdc_mem, 0, 0, dw, dh, hdc_screen, mon.x, mon.y, SRCCOPY);
             } else {
                 SetStretchBltMode(hdc_mem, HALFTONE);
-                StretchBlt(hdc_mem, 0, 0, dw, dh, hdc_screen, mon.x, mon.y, sw, sh, SRCCOPY | CAPTUREBLT);
+                StretchBlt(hdc_mem, 0, 0, dw, dh, hdc_screen, mon.x, mon.y, sw, sh, SRCCOPY);
             }
             GdiFlush();
             SelectObject(hdc_mem, old);

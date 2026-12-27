@@ -4,11 +4,13 @@ package mediaplayer
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"noduno/pkg/protocol"
 )
@@ -42,6 +44,8 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 		title = filepath.Base(req.Source)
 	}
 	cfg := macMediaHostConfig{
+		Prepare:       req.Prepare,
+		Upload:        req.MediaUpload,
 		Source:        req.Source,
 		Title:         title,
 		CmdPath:       cmdFile,
@@ -77,7 +81,7 @@ func startPlatformMediaPlayer(req protocol.MediaPlayRequest) (mediaBackend, erro
 			Source:        req.Source,
 			Title:         title,
 			Mode:          req.Mode,
-			Playing:       true,
+			Playing:       !req.Prepare,
 			KeepOpenAtEnd: req.KeepOpenAtEnd,
 			Loop:          req.Loop,
 			Volume:        req.Volume,
@@ -104,7 +108,21 @@ func (p *macMediaPlayer) sendCmd(payload map[string]any) error {
 	if err := os.WriteFile(tmp, raw, 0600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p.cmdFile)
+	if err := os.Rename(tmp, p.cmdFile); err != nil {
+		return err
+	}
+	if payload["op"] == "stop" {
+		return nil
+	}
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+		time.Sleep(25 * time.Millisecond)
+		var status struct{ Seq int64 }
+		raw, err := os.ReadFile(p.stFile)
+		if err == nil && json.Unmarshal(raw, &status) == nil && status.Seq >= p.seq.Load() {
+			return nil
+		}
+	}
+	return fmt.Errorf("macOS player did not acknowledge command")
 }
 
 func (p *macMediaPlayer) Pause() error {
@@ -157,6 +175,7 @@ func (p *macMediaPlayer) Status() protocol.MediaPlayState {
 	if !stopped {
 		if raw, err := os.ReadFile(stFile); err == nil {
 			var live struct {
+				Ready       bool
 				Active      bool    `json:"active"`
 				Playing     bool    `json:"playing"`
 				Ended       bool    `json:"ended"`
@@ -168,6 +187,7 @@ func (p *macMediaPlayer) Status() protocol.MediaPlayState {
 			}
 			if json.Unmarshal(raw, &live) == nil {
 				p.mu.Lock()
+				p.state.Ready = live.Ready
 				p.state.Active = live.Active
 				p.state.Playing = live.Playing
 				p.state.Ended = live.Ended

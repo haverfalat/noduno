@@ -21,9 +21,11 @@ package mediaplayer
 
 @interface NodunoMediaHostDelegate : NSObject <NSWindowDelegate>
 @property (nonatomic, retain) AVPlayer *player;
+@property (nonatomic, retain) NSURL *pendingURL;
 @property (nonatomic, retain) NSWindow *window;
 @property (nonatomic, copy) NSString *cmdPath;
 @property (nonatomic, copy) NSString *statusPath;
+@property (nonatomic, retain) AVPlayerLayer *videoLayer;
 @property (nonatomic, assign) BOOL locked;
 @property (nonatomic, assign) BOOL keepOpen;
 @property (nonatomic, assign) BOOL loopPlay;
@@ -52,7 +54,7 @@ package mediaplayer
 		AVPlayerItem *item = self.player.currentItem;
 		if (item) {
 			if (item.status == AVPlayerItemStatusFailed && item.error) {
-				errMsg = item.error.localizedDescription ?: @"playback failed";
+				errMsg = @"macOS could not open this media";
 			}
 			CMTime ct = [self.player currentTime];
 			if (CMTIME_IS_NUMERIC(ct) && ct.timescale > 0) {
@@ -81,6 +83,8 @@ package mediaplayer
 		}
 		NSDictionary *dict = @{
 			@"active": @YES,
+			@"seq": @(self.lastSeq),
+			@"ready": @(item && item.status == AVPlayerItemStatusReadyToPlay),
 			@"playing": @(self.isPlaying),
 			@"ended": @(self.isEnded),
 			@"volume": @((int)lround(self.player.volume * 100.0)),
@@ -98,6 +102,10 @@ package mediaplayer
 
 - (void)tick:(NSTimer *)timer {
 	@autoreleasepool {
+		if (self.pendingURL && [[NSFileManager defaultManager] fileExistsAtPath:self.pendingURL.path]) {
+			[self.player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithURL:self.pendingURL]];
+			self.pendingURL = nil;
+		}
 		NSData *raw = [NSData dataWithContentsOfFile:self.cmdPath];
 		if (raw && raw.length > 0) {
 			NSDictionary *c = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
@@ -110,7 +118,13 @@ package mediaplayer
 						[self.player pause];
 						self.isPlaying = NO;
 					} else if ([op isEqualToString:@"resume"]) {
+						if (self.isEnded) [self.player seekToTime:kCMTimeZero];
 						self.isEnded = NO;
+						if (self.videoLayer.hidden) {
+							self.videoLayer.hidden = NO;
+							[self.window makeKeyAndOrderFront:nil];
+							[NSApp activateIgnoringOtherApps:YES];
+						}
 						[self.player play];
 						self.isPlaying = YES;
 					} else if ([op isEqualToString:@"volume"]) {
@@ -148,7 +162,7 @@ package mediaplayer
 
 static void nodunoRunMacMediaHost(
 	const char *cSrc, const char *cTitle, const char *cCmdPath, const char *cStatusPath,
-	int isAudio, int locked, int fullscreen, int keepOpen, int loopPlay, int initVol, int initMuted
+	int isAudio, int locked, int fullscreen, int keepOpen, int loopPlay, int initVol, int initMuted, int prepare, int upload
 ) {
 	@autoreleasepool {
 		NSApplication *app = [NSApplication sharedApplication];
@@ -162,7 +176,7 @@ static void nodunoRunMacMediaHost(
 			url = [NSURL fileURLWithPath:src];
 		}
 
-		AVPlayer *player = [AVPlayer playerWithURL:url];
+		AVPlayer *player = upload ? [AVPlayer playerWithPlayerItem:nil] : [AVPlayer playerWithURL:url];
 		float v = (float)initVol / 100.0f;
 		if (v < 0.0f) v = 0.0f;
 		if (v > 1.0f) v = 1.0f;
@@ -171,12 +185,13 @@ static void nodunoRunMacMediaHost(
 
 		NodunoMediaHostDelegate *del = [[NodunoMediaHostDelegate alloc] init];
 		del.player = player;
+		if (upload) del.pendingURL = url;
 		del.cmdPath = [NSString stringWithUTF8String:cCmdPath];
 		del.statusPath = [NSString stringWithUTF8String:cStatusPath];
 		del.locked = (locked != 0);
 		del.keepOpen = (keepOpen != 0);
 		del.loopPlay = (loopPlay != 0);
-		del.isPlaying = YES;
+		del.isPlaying = !prepare;
 		del.isEnded = NO;
 		del.allowClose = NO;
 		del.lastSeq = 0;
@@ -210,13 +225,17 @@ static void nodunoRunMacMediaHost(
 			layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
 			layer.videoGravity = AVLayerVideoGravityResizeAspect;
 			[win.contentView.layer addSublayer:layer];
-			[win makeKeyAndOrderFront:nil];
-			[app activateIgnoringOtherApps:YES];
+			del.videoLayer = layer;
+			layer.hidden = prepare;
+			if (!prepare || fullscreen) {
+				[win makeKeyAndOrderFront:nil];
+				[app activateIgnoringOtherApps:YES];
+			}
 			del.window = win;
 		}
 
 		[NSTimer scheduledTimerWithTimeInterval:0.1 target:del selector:@selector(tick:) userInfo:nil repeats:YES];
-		[player play];
+		if (!prepare) [player play];
 		[del writeStatus];
 		[app run];
 	}
@@ -232,6 +251,8 @@ import (
 )
 
 type macMediaHostConfig struct {
+	Prepare       bool
+	Upload        bool
 	Source        string `json:"source"`
 	Title         string `json:"title"`
 	CmdPath       string `json:"cmd_path"`
@@ -274,6 +295,6 @@ func RunHost(cfgPath string) {
 		cSrc, cTitle, cCmd, cSt,
 		b2i(cfg.IsAudio), b2i(cfg.Locked), b2i(cfg.Fullscreen),
 		b2i(cfg.KeepOpenAtEnd), b2i(cfg.Loop),
-		C.int(cfg.Volume), b2i(cfg.Muted),
+		C.int(cfg.Volume), b2i(cfg.Muted), b2i(cfg.Prepare), b2i(cfg.Upload),
 	)
 }

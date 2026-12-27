@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"noduno/internal/agent/mediastage"
 	"noduno/pkg/client"
 	"noduno/pkg/protocol"
 )
@@ -15,7 +16,13 @@ func receiveFileUpload(conn *client.Stream, r protocol.FilesFrame) error {
 	if len(r.Transfer) != 32 || strings.ContainsAny(r.Transfer, "/\\.") {
 		return fmt.Errorf("invalid transfer identity")
 	}
-	if dir := filepath.Dir(r.Path); dir != "" && dir != "." {
+	if r.MediaUpload {
+		path, err := mediastage.Take(r.Path)
+		if err != nil {
+			return err
+		}
+		r.Path = path
+	} else if dir := filepath.Dir(r.Path); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}

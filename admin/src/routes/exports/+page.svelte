@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Download, Eye } from 'lucide-svelte';
 	import { api, apiUrl } from '$api/client';
+	import { bgTasks } from '$stores/bgTasks.svelte';
 	import { auth } from '$stores/auth.svelte';
 	import { saveWithDialog } from '$utils/save';
 	import Button from '$components/ui/Button.svelte';
@@ -43,9 +44,12 @@
 	async function runExport() {
 		busy = true;
 		status = 'Generating export...';
+		const controller = new AbortController();
+		const task = bgTasks.begin({ kind: 'task', label: 'Exporting ' + source, onStop: () => controller.abort() });
 		try {
 			const res = await fetch(apiUrl('/export'), {
 				method: 'POST',
+				signal: controller.signal,
 				headers: {
 					Authorization: `Bearer ${auth.token}`,
 					'Content-Type': 'application/json'
@@ -61,11 +65,13 @@
 			if (!res.ok) throw new Error(await res.text());
 			const blob = await res.blob();
 			const filename = `noduno-${source}-${new Date().toISOString().slice(0, 10)}.${format}`;
+			task.finish();
 			const saved = await saveWithDialog(blob, filename);
 			status = saved ?? 'Export cancelled.';
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
 		} finally {
+			task.finish();
 			busy = false;
 		}
 	}

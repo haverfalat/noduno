@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Download } from 'lucide-svelte';
+	import { bgTasks } from '$stores/bgTasks.svelte';
 	import { auth } from '$stores/auth.svelte';
 	import { inventory } from '$stores/inventory.svelte';
 	import { apiUrl } from '$api/client';
@@ -63,6 +64,7 @@
 	async function installUpdate() {
 		if (!available) return;
 		busy = true;
+		const task = bgTasks.begin({ kind: 'task', label: 'Downloading console update' });
 		status = `Downloading v${available.version}...`;
 		try {
 			const res = await fetch(apiUrl(available.path));
@@ -74,10 +76,13 @@
 				if (hex !== available.sha256) throw new Error('Update checksum mismatch');
 			}
 			status = 'Installing update and restarting...';
+			task.update({ label: status });
 			await tauriInvoke('apply_admin_update', { data: Array.from(new Uint8Array(buf)) });
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);
 			busy = false;
+		} finally {
+			task.finish();
 		}
 	}
 
