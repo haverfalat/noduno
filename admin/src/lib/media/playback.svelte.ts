@@ -61,6 +61,8 @@ export async function playMedia(devices: Device[], source: string | File, config
 	let stopped = false;
 	let started = false;
 	let paused = false;
+	let lastPos = 0;
+	let lastDur = 0;
 	let queue = Promise.resolve();
 	const task = bgTasks.begin({ kind: 'media', label: 'Preparing ' + target, media, onStop: stop });
 
@@ -101,9 +103,17 @@ export async function playMedia(devices: Device[], source: string | File, config
 				return stop();
 			}
 			paused = states.every(s => !s.playing);
+			if (state.duration_sec > 0) lastDur = state.duration_sec;
+			if (change && 'seek_sec' in change) {
+				lastPos = change.seek_sec;
+			} else if (state.position_sec > 0) {
+				lastPos = state.position_sec;
+			} else if (state.ended && lastDur > 0) {
+				lastPos = lastDur;
+			}
 			task.update({
 				label: (state.ended ? 'Ended on ' : 'Media on ') + target,
-				media: { ...media, position: state.position_sec || 0, duration: state.duration_sec || 0, volume: state.volume, muted: state.muted },
+				media: { ...media, position: lastPos, duration: lastDur, volume: state.volume, muted: state.muted },
 				paused,
 				onPause: () => enqueue(paused ? 'resume' : 'pause'),
 				onAdjust: change => enqueue('volume' in change ? 'volume' : 'muted' in change ? 'mute' : 'seek', change)

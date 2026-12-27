@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"noduno/internal/agent/lock"
 	"noduno/internal/agent/mediastage"
 	"noduno/pkg/protocol"
 )
@@ -28,7 +29,17 @@ var (
 	mediaCurrent mediaBackend
 	controller   string
 	expiry       *time.Timer
+	savedLock    *protocol.DeviceLockState
 )
+
+func restoreMediaLock() {
+	if savedLock == nil {
+		return
+	}
+	prev := *savedLock
+	savedLock = nil
+	_, _ = lock.Apply(prev)
+}
 
 func clearPlayer() error {
 	if expiry != nil {
@@ -36,12 +47,14 @@ func clearPlayer() error {
 		expiry = nil
 	}
 	if mediaCurrent == nil {
+		restoreMediaLock()
 		return nil
 	}
 	prev := mediaCurrent
 	mediaCurrent = nil
 	controller = ""
 	err := prev.Stop()
+	restoreMediaLock()
 	staged.Close()
 	staged = nil
 	return err
@@ -118,6 +131,15 @@ func Handle(op string, req *protocol.MediaPlayRequest) (protocol.MediaPlayState,
 			return empty, err
 		}
 		mediaCurrent, controller = b, config.Controller
+		if config.Mode == "fullscreen_locked" && config.Kind != "audio" {
+			prev := lock.GetState()
+			if !prev.InputLocked {
+				savedLock = &prev
+				next := prev
+				next.InputLocked = true
+				_, _ = lock.Apply(next)
+			}
+		}
 		if config.Prepare {
 			expiry = time.AfterFunc(90*time.Second, func() {
 				mediaMu.Lock()
