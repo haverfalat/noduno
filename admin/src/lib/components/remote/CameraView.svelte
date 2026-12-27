@@ -134,11 +134,15 @@
 				recording = false;
 				recorder = null;
 				if (file) {
-					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId)).then((msg) => {
-						if (status === 'Saving recording...') status = streaming ? 'Streaming' : 'Connected';
-						savedNotice = msg;
-						onSave?.(msg);
-					});
+					void autoSaveRecording(file.blob, file.name, deviceHost || String(deviceId))
+						.then((msg) => {
+							if (status === 'Saving recording...') status = streaming ? 'Streaming' : 'Connected';
+							savedNotice = msg;
+							onSave?.(msg);
+						})
+						.catch((err) => {
+							notify(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
+						});
 				} else {
 					notify(error || 'Recording failed');
 				}
@@ -150,8 +154,8 @@
 			recording = true;
 			notify('Recording camera...');
 		} else {
-			recorder?.stop();
 			notify('Saving recording...');
+			recorder?.stop();
 		}
 	}
 

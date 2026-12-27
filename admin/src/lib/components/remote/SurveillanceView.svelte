@@ -27,9 +27,7 @@
 
 	function toggleAutoSave() {
 		autoSave = !autoSave;
-		status = autoSave
-			? 'Auto-Save ON: active streams record automatically (new streams start recording when enabled)'
-			: 'Auto-Save OFF: saved active recordings';
+		status = '';
 	}
 
 	function snapshotAll() {
