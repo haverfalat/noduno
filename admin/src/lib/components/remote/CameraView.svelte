@@ -24,10 +24,11 @@
 		deviceId: number;
 		deviceHost?: string;
 		compact?: boolean;
+		autoRecord?: boolean;
 		onSave?: (msg: string) => void;
 	}
 
-	let { deviceId, deviceHost = '', compact = false, onSave }: Props = $props();
+	let { deviceId, deviceHost = '', compact = false, autoRecord = false, onSave }: Props = $props();
 
 	let session: RemoteSession | null = null;
 	let zoom = $state(1);
@@ -83,7 +84,9 @@
 
 	function togglePreview() {
 		if (streaming) {
+			if (recording) setRecording(false);
 			streaming = false;
+			hasFrame = false;
 			session?.send({ kind: 'stop' });
 			status = 'Preview stopped';
 			return;
@@ -244,6 +247,14 @@
 		connected = false;
 		streaming = false;
 	}
+
+	$effect(() => {
+		if (autoRecord && streaming && hasFrame && !recording) {
+			untrack(() => setRecording(true));
+		} else if ((!autoRecord || !streaming) && recording) {
+			untrack(() => setRecording(false));
+		}
+	});
 
 	let activeDeviceId = 0;
 	$effect(() => {

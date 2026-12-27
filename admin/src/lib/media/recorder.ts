@@ -38,6 +38,13 @@ function createMediaRecorderFallback(
 	finished: (capture: Capture | null, error?: string) => void
 ): { stop: () => void } | null {
 	if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) return null;
+	let done = false;
+	const finishOnce = (capture: Capture | null, error?: string) => {
+		if (done) return;
+		done = true;
+		finished(capture, error);
+	};
+
 	const stream = canvas.captureStream(Math.max(5, Math.min(fps || 10, 15)));
 	const mime =
 		['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) =>
@@ -48,20 +55,50 @@ function createMediaRecorderFallback(
 	rec.ondataavailable = (e) => {
 		if (e.data.size > 0) chunks.push(e.data);
 	};
+	rec.onerror = () => {
+		for (const t of stream.getTracks()) t.stop();
+		finishOnce(null, 'MediaRecorder failed');
+	};
 	rec.onstop = () => {
 		for (const t of stream.getTracks()) t.stop();
 		if (chunks.length === 0) {
-			finished(null, 'No video frames recorded');
+			finishOnce(null, 'No video frames recorded');
 			return;
 		}
 		const outMime = rec.mimeType || mime || 'video/webm';
 		const ext = outMime.includes('webm') ? 'webm' : 'mp4';
-		finished({ blob: new Blob(chunks, { type: outMime }), name: `${prefix}-${Date.now()}.${ext}` });
+		finishOnce({ blob: new Blob(chunks, { type: outMime }), name: `${prefix}-${Date.now()}.${ext}` });
 	};
-	rec.start(1000);
+	rec.start(250);
 	return {
 		stop: () => {
-			if (rec.state !== 'inactive') rec.stop();
+			const guard = setTimeout(() => {
+				for (const t of stream.getTracks()) t.stop();
+				if (chunks.length > 0) {
+					const outMime = rec.mimeType || mime || 'video/webm';
+					const ext = outMime.includes('webm') ? 'webm' : 'mp4';
+					finishOnce({ blob: new Blob(chunks, { type: outMime }), name: `${prefix}-${Date.now()}.${ext}` });
+				} else {
+					finishOnce(null, 'Recording timed out while finalizing');
+				}
+			}, 3000);
+			const origStop = rec.onstop;
+			rec.onstop = (ev) => {
+				clearTimeout(guard);
+				origStop?.call(rec, ev);
+			};
+			try {
+				if (rec.state !== 'inactive') {
+					rec.requestData();
+					rec.stop();
+				} else {
+					clearTimeout(guard);
+					finishOnce(null, 'Recorder already stopped');
+				}
+			} catch {
+				clearTimeout(guard);
+				finishOnce(null, 'Failed to stop recorder');
+			}
 		}
 	};
 }
@@ -73,6 +110,13 @@ function createMp4Recorder(
 	finished: (capture: Capture | null, error?: string) => void
 ): { stop: () => void } | null {
 	if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+
+	let done = false;
+	const finishOnce = (capture: Capture | null, error?: string) => {
+		if (done) return;
+		done = true;
+		finished(capture, error);
+	};
 
 	const { width, height } = fitEvenDimensions(canvas.width, canvas.height);
 	const targetFps = Math.max(5, Math.min(Math.round(fps || 15), 24));
@@ -113,13 +157,12 @@ function createMp4Recorder(
 		error: (err) => {
 			failed = true;
 			failReason = err instanceof Error ? err.message : String(err);
-			// If WebCodecs fails before producing any chunks, switch to MediaRecorder seamlessly.
 			if (!stopped && chunksWritten === 0 && !fallbackRec) {
 				if (timer) {
 					clearInterval(timer);
 					timer = null;
 				}
-				fallbackRec = createMediaRecorderFallback(canvas, targetFps, prefix, finished);
+				fallbackRec = createMediaRecorderFallback(canvas, targetFps, prefix, finishOnce);
 			}
 		}
 	});
@@ -134,6 +177,7 @@ function createMp4Recorder(
 				height,
 				bitrate: 2_500_000,
 				framerate: targetFps,
+				hardwareAcceleration: 'prefer-software',
 				avc: { format: 'avc' }
 			});
 			configured = true;
@@ -186,21 +230,32 @@ function createMp4Recorder(
 			void (async () => {
 				try {
 					if (!failed && encoder.state === 'configured') {
-						await encoder.flush();
+						await Promise.race([
+							encoder.flush(),
+							new Promise<void>((resolve) => setTimeout(resolve, 2500))
+						]);
 					}
+				} catch {
+					// proceed to finalize any chunks already encoded
+				}
+				try {
 					if (encoder.state !== 'closed') encoder.close();
-					if (failed || chunksWritten === 0) {
-						finished(null, failReason ? `MP4 encoder failed: ${failReason}` : 'No video frames recorded');
-						return;
-					}
+				} catch {
+					// ignore
+				}
+				if (chunksWritten === 0) {
+					finishOnce(null, failReason ? `MP4 encoder failed: ${failReason}` : 'No video frames recorded');
+					return;
+				}
+				try {
 					muxer.finalize();
-					finished({
+					finishOnce({
 						blob: new Blob([target.buffer], { type: 'video/mp4' }),
 						name: `${prefix}-${Date.now()}.mp4`
 					});
 				} catch (err) {
 					const detail = err instanceof Error ? err.message : String(err);
-					finished(null, `Failed to finalize MP4 recording${detail ? `: ${detail}` : ''}`);
+					finishOnce(null, `Failed to finalize MP4 recording${detail ? `: ${detail}` : ''}`);
 				}
 			})();
 		}
@@ -214,6 +269,15 @@ export function createCanvasRecorder(
 	finished: (capture: Capture | null, error?: string) => void
 ): { stop: () => void } | null {
 	if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
+
+	// Prefer native MediaRecorder when it supports MP4 directly (fast, never hangs WebCodecs flush),
+	// otherwise use WebCodecs + mp4-muxer with software H.264 + flush timeout, falling back to MediaRecorder WebM.
+	if (typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function') {
+		if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1') || MediaRecorder.isTypeSupported('video/mp4')) {
+			const nativeMp4 = createMediaRecorderFallback(canvas, fps, prefix, finished);
+			if (nativeMp4) return nativeMp4;
+		}
+	}
 
 	const mp4 = createMp4Recorder(canvas, fps, prefix, finished);
 	if (mp4) return mp4;

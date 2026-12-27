@@ -27,11 +27,8 @@
 
 	function toggleAutoSave() {
 		autoSave = !autoSave;
-		screenRef?.setRecording(autoSave);
-		camRef?.setRecording(autoSave);
-		audioRef?.setAutoRecord(autoSave);
 		status = autoSave
-			? 'Auto-Save ON: recording Screen, Camera, Remote Mic & System Audio'
+			? 'Auto-Save ON: active streams record automatically (new streams start recording when enabled)'
 			: 'Auto-Save OFF: saved active recordings';
 	}
 
@@ -68,6 +65,7 @@
 			{deviceHost}
 			compact
 			showSysAudio={false}
+			autoRecord={autoSave}
 			{onSave}
 		/>
 		<CameraView
@@ -75,6 +73,7 @@
 			{deviceId}
 			{deviceHost}
 			compact
+			autoRecord={autoSave}
 			{onSave}
 		/>
 	</div>
@@ -86,6 +85,7 @@
 		inputs={device.Report?.Audio?.Inputs ?? []}
 		outputs={device.Report?.Audio?.Outputs ?? []}
 		compact
+		autoRecord={autoSave}
 		{onSave}
 	/>
 </div>

@@ -15,6 +15,7 @@
 		initialInputs?: InputDevice[];
 		initialOutputs?: OutputDevice[];
 		compact?: boolean;
+		autoRecord?: boolean;
 		onSave?: (msg: string) => void;
 	}
 
@@ -25,6 +26,7 @@
 		initialInputs = [],
 		initialOutputs = [],
 		compact = false,
+		autoRecord = false,
 		onSave
 	}: Props = $props();
 
@@ -49,6 +51,18 @@
 
 	const inputs = $derived(liveInputs.length > 0 ? liveInputs : initialInputs);
 	const outputs = $derived(liveOutputs.length > 0 ? liveOutputs : initialOutputs);
+
+	$effect(() => {
+		if (autoRecord && listening && !recording) {
+			wavChunks = [];
+			wavRate = Number(sampleRate);
+			recording = true;
+			updateTask();
+			status = 'Recording MP3...';
+		} else if (!autoRecord && recording) {
+			finishRecording();
+		}
+	});
 
 	$effect(() => {
 		if (selectedDevice === '' && source === 'output') {

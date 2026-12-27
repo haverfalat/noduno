@@ -9,6 +9,7 @@
 		inputs?: InputDevice[];
 		outputs?: OutputDevice[];
 		compact?: boolean;
+		autoRecord?: boolean;
 		onSave?: (msg: string) => void;
 	}
 
@@ -18,6 +19,7 @@
 		inputs = [],
 		outputs = [],
 		compact = false,
+		autoRecord = false,
 		onSave
 	}: Props = $props();
 
@@ -40,6 +42,7 @@
 			initialInputs={inputs}
 			initialOutputs={outputs}
 			compact
+			{autoRecord}
 			{onSave}
 		/>
 		<AudioListenCard
@@ -50,6 +53,7 @@
 			initialInputs={inputs}
 			initialOutputs={outputs}
 			compact
+			{autoRecord}
 			{onSave}
 		/>
 		<AudioTalkbackCard {deviceId} {deviceHost} remoteOutputs={outputs} compact />

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import * as echarts from 'echarts';
 
 	export interface ChartPoint {
@@ -187,22 +186,26 @@
 		};
 	}
 
-	onMount(() => {
-		if (!container) return;
-		chart = echarts.init(container);
+	$effect(() => {
+		const el = container;
+		if (!el) return;
+		const inst = echarts.init(el);
+		chart = inst;
 		if (group) {
-			chart.group = group;
+			inst.group = group;
 			echarts.connect(group);
 		}
-		chart.setOption(buildOption());
+		inst.setOption(buildOption());
 
-		resizeObs = new ResizeObserver(() => chart?.resize());
-		resizeObs.observe(container);
+		const obs = new ResizeObserver(() => inst.resize());
+		obs.observe(el);
+		resizeObs = obs;
 
 		return () => {
-			resizeObs?.disconnect();
-			chart?.dispose();
-			chart = null;
+			obs.disconnect();
+			if (resizeObs === obs) resizeObs = null;
+			inst.dispose();
+			if (chart === inst) chart = null;
 		};
 	});
 

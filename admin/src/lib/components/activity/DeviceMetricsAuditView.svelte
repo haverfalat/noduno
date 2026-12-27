@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { RefreshCw, Search, Download } from 'lucide-svelte';
+	import { RefreshCw, Search, Download, ChevronLeft, ChevronRight } from 'lucide-svelte';
 	import { api } from '$api/client';
 	import { inventory } from '$stores/inventory.svelte';
 	import { saveWithDialog } from '$utils/save';
@@ -64,21 +64,68 @@
 	let { deviceId, mode }: Props = $props();
 	let history = $state<DeviceHistory | null>(null);
 	let range = $state<'15m' | '1h' | '6h' | '24h' | '7d' | '30d' | 'all'>('24h');
-	let fromTime = $state('');
-	let toTime = $state('');
+	let customMode = $state(false);
+	let fromTime = $state(toLocalInput(Date.now() - 24 * 3600_000));
+	let toTime = $state(toLocalInput(Date.now()));
 	let sampleFilter = $state('');
 	let connFilter = $state('');
 	let connEventType = $state('');
 	const device = $derived(inventory.devices.find((d) => d.ID === deviceId) ?? null);
 
+	const rangeMsMap: Record<string, number> = {
+		'15m': 15 * 60_000,
+		'1h': 3600_000,
+		'6h': 6 * 3600_000,
+		'24h': 24 * 3600_000,
+		'7d': 7 * 24 * 3600_000,
+		'30d': 30 * 24 * 3600_000
+	};
+
+	function toLocalInput(ms: number): string {
+		return new Date(ms).toISOString().slice(0, 16);
+	}
+
+	function syncInputsForRange(r: typeof range) {
+		const dur = rangeMsMap[r];
+		if (!dur) {
+			fromTime = '';
+			toTime = '';
+			return;
+		}
+		const now = Date.now();
+		fromTime = toLocalInput(now - dur);
+		toTime = toLocalInput(now);
+	}
+
 	async function load() {
 		if (mode !== 'metrics' || !deviceId) return;
 		const qs = new URLSearchParams();
-		if (fromTime.trim()) qs.set('from', fromTime.trim());
-		else qs.set('range', range);
-		if (toTime.trim()) qs.set('to', toTime.trim());
+		if (customMode && fromTime.trim()) {
+			qs.set('from', fromTime.trim());
+			if (toTime.trim()) qs.set('to', toTime.trim());
+		} else {
+			qs.set('range', range);
+		}
 		qs.set('limit', '2000');
 		history = await api.get<DeviceHistory>(`/devices/${deviceId}/history?${qs.toString()}`);
+	}
+
+	function stepWindow(dir: -1 | 1) {
+		const dur = rangeMsMap[range] ?? 24 * 3600_000;
+		const curFrom = fromTime ? Date.parse(fromTime + ':00Z') : Date.now() - dur;
+		const curTo = toTime ? Date.parse(toTime + ':00Z') : Date.now();
+		const span = Math.max(15 * 60_000, curTo - curFrom);
+		let nextFrom = curFrom + dir * span;
+		let nextTo = curTo + dir * span;
+		const now = Date.now();
+		if (nextTo > now) {
+			nextTo = now;
+			nextFrom = now - span;
+		}
+		fromTime = toLocalInput(nextFrom);
+		toTime = toLocalInput(nextTo);
+		customMode = true;
+		void load();
 	}
 
 	$effect(() => {
@@ -137,8 +184,14 @@
 
 	function selectRange(r: typeof range) {
 		range = r;
-		fromTime = '';
-		toTime = '';
+		customMode = false;
+		syncInputsForRange(r);
+		void load();
+	}
+
+	function applyCustomRange() {
+		customMode = Boolean(fromTime.trim());
+		void load();
 	}
 
 	async function exportSamplesCSV() {
@@ -168,7 +221,7 @@
 				{#each ['15m', '1h', '6h', '24h', '7d', '30d', 'all'] as r}
 					<Button
 						size="sm"
-						variant={!fromTime && range === r ? 'default' : 'ghost'}
+						variant={!customMode && range === r ? 'default' : 'ghost'}
 						onclick={() => selectRange(r as typeof range)}
 					>
 						{r.toUpperCase()}
@@ -176,9 +229,13 @@
 				{/each}
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
+				<Button size="sm" variant="ghost" onclick={() => stepWindow(-1)} title="Step back">
+					<ChevronLeft class="h-3.5 w-3.5" />
+				</Button>
 				<input
 					type="datetime-local"
 					bind:value={fromTime}
+					onchange={applyCustomRange}
 					class="h-7 rounded border border-border bg-surface px-2 text-[11px] text-foreground"
 					title="From (UTC)"
 				/>
@@ -186,16 +243,20 @@
 				<input
 					type="datetime-local"
 					bind:value={toTime}
+					onchange={applyCustomRange}
 					class="h-7 rounded border border-border bg-surface px-2 text-[11px] text-foreground"
 					title="To (UTC)"
 				/>
-				<Button size="sm" variant="secondary" onclick={load}>Apply</Button>
+				<Button size="sm" variant="ghost" onclick={() => stepWindow(1)} title="Step forward">
+					<ChevronRight class="h-3.5 w-3.5" />
+				</Button>
+				<Button size="sm" variant="secondary" onclick={applyCustomRange}>Apply</Button>
 				<Button size="sm" variant="ghost" onclick={load}><RefreshCw class="h-3.5 w-3.5" /></Button>
 			</div>
 		</div>
 
 		{#if sum}
-			<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs tabular-nums">
+			<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs tabular-nums">
 				<div class="rounded-md border border-border bg-surface px-3 py-2">
 					<div class="text-[11px] text-muted-foreground">CPU Avg / Peak</div>
 					<div class="font-semibold text-foreground">{sum.cpu_avg.toFixed(1)}% / {sum.cpu_max.toFixed(1)}%</div>
@@ -220,13 +281,6 @@
 					<div class="text-[11px] text-muted-foreground">Availability</div>
 					<div class="font-semibold text-foreground">{availabilityPct !== null ? `${availabilityPct.toFixed(1)}%` : '-'}</div>
 					<div class="text-[10px] text-muted-foreground">{sum.connect_count} connects · {sum.disconnect_count} drops</div>
-				</div>
-				<div class="rounded-md border border-border bg-surface px-3 py-2">
-					<div class="text-[11px] text-muted-foreground">Longest Outage</div>
-					<div class="font-semibold text-foreground">{sum.longest_offline_s > 0 ? formatDuration(sum.longest_offline_s) : 'None'}</div>
-					<div class="text-[10px] text-muted-foreground">
-						{device?.Report?.Metrics?.uptime_sec ? `Up ${formatDuration(device.Report.Metrics.uptime_sec)}` : `${sum.total_online_s > 0 ? formatDuration(sum.total_online_s) : '-'}`}
-					</div>
 				</div>
 			</div>
 		{/if}

@@ -19,7 +19,7 @@
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 	import Select from '$components/ui/Select.svelte';
-	import { Camera, Video, SlidersHorizontal } from 'lucide-svelte';
+	import { Camera, Video, SlidersHorizontal, Minimize2, Keyboard } from 'lucide-svelte';
 	import { SCREEN_PRESETS, mapBrowserKey, formatDisplayLabel } from './screenPresets';
 
 	type ProtocolMode = 'native' | 'rdp' | 'vnc';
@@ -39,6 +39,7 @@
 		initialProtocol?: ProtocolMode;
 		compact?: boolean;
 		showSysAudio?: boolean;
+		autoRecord?: boolean;
 		onSave?: (msg: string) => void;
 	}
 
@@ -49,6 +50,7 @@
 		initialProtocol = 'native',
 		compact = false,
 		showSysAudio = true,
+		autoRecord = false,
 		onSave
 	}: Props = $props();
 
@@ -102,6 +104,26 @@
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
 	let vncHostEl = $state<HTMLDivElement | null>(null);
 	let containerEl = $state<HTMLDivElement | null>(null);
+	let isFullscreen = $state(false);
+	let fsHudVisible = $state(false);
+
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		const onFsChange = () => {
+			isFullscreen = document.fullscreenElement === containerEl;
+			if (!isFullscreen) fsHudVisible = false;
+		};
+		document.addEventListener('fullscreenchange', onFsChange);
+		return () => document.removeEventListener('fullscreenchange', onFsChange);
+	});
+
+	$effect(() => {
+		if (autoRecord && connected && hasFrame && !recording) {
+			untrack(() => setRecording(true));
+		} else if ((!autoRecord || !connected) && recording) {
+			untrack(() => setRecording(false));
+		}
+	});
 
 	$effect(() => {
 		if (vncClient) {
@@ -647,7 +669,40 @@
 	});
 </script>
 
-<div bind:this={containerEl} class={`rounded-md border border-border bg-surface flex flex-col overflow-hidden ${compact ? 'h-[52dvh]' : 'h-[78dvh]'}`}>
+<div bind:this={containerEl} class={`relative flex flex-col overflow-hidden ${isFullscreen ? 'bg-black h-screen w-screen rounded-none border-0' : `rounded-md border border-border bg-surface ${compact ? 'h-[52dvh]' : 'h-[78dvh]'}`}`}>
+	{#if isFullscreen}
+		<!-- Top-edge hover trigger for exclusive fullscreen floating HUD -->
+		<div
+			class="fixed top-0 left-0 right-0 h-3 z-40"
+			role="presentation"
+			onmouseenter={() => (fsHudVisible = true)}
+		></div>
+		{#if fsHudVisible}
+			<div
+				class="fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/95 backdrop-blur px-3 py-1 shadow-lg text-xs"
+				role="toolbar"
+				tabindex="-1"
+				onmouseleave={() => (fsHudVisible = false)}
+			>
+				<span class="font-medium text-foreground mr-1">{deviceHost || `#${deviceId}`}</span>
+				{#if hasFrame && canvasEl}
+					<span class="text-[11px] text-muted-foreground tabular-nums mr-1">{liveFps} FPS</span>
+				{/if}
+				<Button size="sm" variant="ghost" onclick={() => handleShortcut({ key: 'Delete', modifiers: ['ctrl', 'alt'] })} title="Send Ctrl+Alt+Del">
+					<Keyboard class="h-3.5 w-3.5" /> Ctrl+Alt+Del
+				</Button>
+				<Button size="sm" variant="ghost" onclick={snapshot} disabled={!hasFrame} title="Screenshot">
+					<Camera class="h-3.5 w-3.5" />
+				</Button>
+				<Button size="sm" variant={recording ? 'destructive' : 'ghost'} onclick={() => setRecording(!recording)} disabled={!hasFrame && !recording} title={recording ? 'Stop recording' : 'Record'}>
+					<Video class="h-3.5 w-3.5" />
+				</Button>
+				<Button size="sm" variant="secondary" onclick={() => void document.exitFullscreen?.()} title="Exit Fullscreen">
+					<Minimize2 class="h-3.5 w-3.5" /> Exit
+				</Button>
+			</div>
+		{/if}
+	{:else}
 	<div class="md:hidden shrink-0 border-b border-border bg-surface px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto">
 		{#if !compact}
 			<Select
@@ -732,6 +787,7 @@
 			}}
 		/>
 	</div>
+	{/if}
 
 	{#if protocol === 'vnc'}
 		<div class="relative flex-1 min-h-0 bg-black overflow-hidden">
@@ -814,17 +870,19 @@
 		</Touchpad>
 	{/if}
 
-	{#if protocol !== 'vnc'}
-		<PreviewControls bind:zoom {savedNotice} />
+	{#if !isFullscreen}
+		{#if protocol !== 'vnc'}
+			<PreviewControls bind:zoom {savedNotice} />
+		{/if}
+		<div class="shrink-0 h-8 border-t border-border px-3 text-xs text-muted-foreground flex items-center justify-between gap-2 tabular-nums">
+			<span class="truncate">{status}</span>
+			<span class="shrink-0">
+				{#if protocol === 'vnc'}
+					VNC
+				{:else if hasFrame && canvasEl}
+					{canvasEl.width}x{canvasEl.height}, {liveFps} FPS, {protocol === 'rdp' ? 'RDP' : compression.toUpperCase()}
+				{/if}
+			</span>
+		</div>
 	{/if}
-	<div class="shrink-0 h-8 border-t border-border px-3 text-xs text-muted-foreground flex items-center justify-between gap-2 tabular-nums">
-		<span class="truncate">{status}</span>
-		<span class="shrink-0">
-			{#if protocol === 'vnc'}
-				VNC
-			{:else if hasFrame && canvasEl}
-				{canvasEl.width}x{canvasEl.height}, {liveFps} FPS, {protocol === 'rdp' ? 'RDP' : compression.toUpperCase()}
-			{/if}
-		</span>
-	</div>
 </div>
