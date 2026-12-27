@@ -4,21 +4,27 @@ Thank you for contributing to Noduno.
 
 ## Local Setup
 
-See [docs/development.md](docs/development.md) for full prerequisites and platform build dependencies.
+Prerequisites:
+
+- Go 1.26 or newer
+- PostgreSQL 14 or newer
+- Bun (for the SvelteKit admin console in `admin/`)
+- Rust + platform Tauri prerequisites (only needed for building the native desktop app)
 
 ```sh
 git clone https://github.com/haverfalat/noduno.git
 cd noduno
 
-# Start PostgreSQL and the API server
-sh scripts/dev.sh
+# Run the API server
+export DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/noduno?sslmode=disable"
+export NODUNO_WEB_DIR="$PWD/admin/build"
+go run ./cmd/api
 
-# Build the desktop console and agent
-make admin
-make agent
-
-# Build the browser WebAssembly console
-make web
+# Run or build the admin console
+cd admin
+bun install
+bun run dev     # local dev server
+bun run build   # static build for /web/
 ```
 
 ## Making Changes
@@ -27,31 +33,36 @@ make web
    ```sh
    git checkout -b fix/short-description
    ```
-2. Keep changes focused and follow existing package boundaries:
-   - Shared packages under `pkg/core/*`, `pkg/protocol`, `pkg/transport`, and `pkg/buildinfo` must not import `internal/*`, `pkg/client`, `pkg/deployment`, Fiber, GORM, or Fyne (enforced by `tests/architecture_test.go`).
+2. Follow the repository structure and conventions in [AGENTS.md](AGENTS.md):
+   - Shared packages under `pkg/core/*`, `pkg/protocol`, `pkg/transport`, and `pkg/buildinfo` must not import `internal/*`, `pkg/client`, `pkg/deployment`, `gorm`, or `fiber` (enforced by `tests/architecture_test.go`).
+   - `internal/agent` must not import `internal/api` or `gorm`.
    - Isolate OS-specific code using `*_darwin.go`, `*_linux.go`, `*_windows.go`, and `*_other.go` build tags.
    - Keep wire protocol changes backward-compatible (`omitempty`, capability negotiation).
-   - Record meaningful backend/agent operations through the centralized audit system (`s.RecordEvent(...)` under `internal/api/audit/`).
+   - Record meaningful backend and agent operations via `s.RecordEvent(...)`.
 3. Verify before opening a pull request:
    ```sh
-   make vet
-   make test
+   go test -count=1 ./tests/...
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/api ./cmd/agent
+   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/api ./cmd/agent
    ```
-   If you modify `cmd/agent`, also verify cross-compilation:
+   If you modify `admin/`:
    ```sh
-   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/agent
-   CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/agent
+   cd admin && bun run check && bun run build
    ```
-   If you modify `cmd/admin` or `scripts/web/`, rebuild with `make web` and verify in a browser.
-   If you modify `android-agent/`, verify the APK builds with `make android`.
+   If you modify `admin/src-tauri/`:
+   ```sh
+   cd admin/src-tauri && cargo check
+   ```
 
 ## Pull Requests
 
 - Target the `main` branch.
 - Describe what changed, why, and how you tested it.
 - Do not commit binaries, `.local/`, `.env*`, or credentials.
-- CI (`.github/workflows/ci.yml`) runs `go vet ./...` and `go test -count=1 ./internal/... ./cmd/admin/... ./cmd/agent/...` on every pull request.
+- Format Go code with `gofmt -s`.
 
 ## Releases
 
-Do not bump `VERSION` or push tags in regular pull requests. Maintainers publish releases by updating `VERSION` and pushing a `vX.Y.Z` tag. See [docs/releasing.md](docs/releasing.md).
+Do not bump `VERSION` or push tags in regular pull requests. Maintainers publish releases by updating `VERSION` (along with `admin/package.json`, `admin/src-tauri/tauri.conf.json`, and `admin/src-tauri/Cargo.toml`) and pushing a `vX.Y.Z` tag. GitHub Actions (`.github/workflows/release.yml`) builds and publishes the release artifacts automatically.
+
+For production server setup and updates, see [DEPLOYMENT.md](DEPLOYMENT.md).
