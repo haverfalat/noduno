@@ -10,7 +10,7 @@ import (
 
 const (
 	maxSpoolEvents  = 5000
-	flushBatchLimit = 80
+	flushBatchLimit = 40
 )
 
 var agentEventSpool = spool.New[protocol.AgentEvent](spool.DefaultAgentEventPath(), maxSpoolEvents)
@@ -28,7 +28,14 @@ func PublishOrSpoolEvents(c client.Client, newEvents []protocol.AgentEvent) {
 		}
 		_ = agentEventSpool.Enqueue(newEvents)
 	}
-	_ = agentEventSpool.Flush(flushBatchLimit, func(batch []protocol.AgentEvent) error {
-		return c.Do("POST", "/agent/events", batch, nil)
-	})
+	for i := 0; i < 5; i++ {
+		sent := 0
+		err := agentEventSpool.Flush(flushBatchLimit, func(batch []protocol.AgentEvent) error {
+			sent = len(batch)
+			return c.Do("POST", "/agent/events", batch, nil)
+		})
+		if err != nil || sent < flushBatchLimit {
+			break
+		}
+	}
 }

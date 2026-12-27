@@ -52,27 +52,7 @@
 		status = '';
 		try {
 			const payload = toAgentConfigPayload(form);
-			cfg = await devicesApi.updateConfig(deviceId, {
-				heartbeat_sec: payload.heartbeat_sec,
-				monitor_sec: payload.monitor_sec,
-				allow_screen: payload.allow_screen,
-				allow_camera: payload.allow_camera,
-				allow_audio: payload.allow_audio,
-				allow_audio_listen: payload.allow_audio_listen,
-				allow_audio_talk: payload.allow_audio_talk,
-				allow_terminal: payload.allow_terminal,
-				allow_files: payload.allow_files,
-				allow_clipboard: payload.allow_clipboard,
-				allow_remote_override: payload.allow_remote_override,
-				apps_log_enabled: payload.apps_log_enabled,
-				apps_min_usage_sec: payload.apps_min_usage_sec,
-				disk_log_enabled: payload.disk_log_enabled,
-				disk_watch_other_drives: payload.disk_watch_other_drives,
-				disk_watch_all_files: payload.disk_watch_all_files,
-				screenshots_enabled: payload.screenshots_enabled,
-				screenshot_interval_sec: payload.screenshot_interval_sec,
-				screenshot_skip_idle: payload.screenshot_skip_idle
-			});
+			cfg = await devicesApi.updateConfig(deviceId, payload);
 			status = 'Settings saved.';
 		} catch (err) {
 			status = err instanceof Error ? err.message : String(err);

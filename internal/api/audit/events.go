@@ -53,7 +53,7 @@ func (s *Handler) agentEvents(c fiber.Ctx) error {
 		return err
 	}
 	var batch []protocol.AgentEvent
-	if !core.ReadJSON(c, &batch) || len(batch) == 0 || len(batch) > 50 {
+	if !core.ReadJSON(c, &batch) || len(batch) == 0 || len(batch) > 200 {
 		return fiber.ErrBadRequest
 	}
 	for _, ev := range batch {
