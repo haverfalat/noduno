@@ -21,6 +21,10 @@ Planned features and improvements to bring Noduno even closer to (and past) alte
 
 - [x] **Port Forward & CIDR VPN tunnel runner (Tauri desktop):** Port the local TCP listener and CIDR tunnel runner into `admin/src-tauri/` and add Start/Stop controls in `NetworkRulesView.svelte` (backend/agent support already exists).
 
+## Fixes & Polish
+
+- [ ] **Foreground popups:** Ensure agent popups reliably open in the foreground on target desktops instead of appearing behind other windows.
+
 ## Mobile
 
 - [ ] **Full desktop-to-mobile feature parity:** Make all mobile screens match desktop functionality (screen/monitor picker, display controls, RDP, VNC, and every device tool fully usable on touch devices).
