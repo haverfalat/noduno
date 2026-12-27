@@ -11,6 +11,9 @@
 
 	async function load() {
 		releases = (await opsApi.releases()) ?? [];
+		if (typeof window !== 'undefined') {
+			window.dispatchEvent(new CustomEvent('noduno:check-update'));
+		}
 	}
 
 	async function syncGitHub() {

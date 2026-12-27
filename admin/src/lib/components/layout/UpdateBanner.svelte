@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Download } from 'lucide-svelte';
 	import { auth } from '$stores/auth.svelte';
+	import { inventory } from '$stores/inventory.svelte';
 	import { apiUrl } from '$api/client';
 	import { isTauriDesktop } from '$utils/windows';
 	import Button from '$components/ui/Button.svelte';
@@ -12,8 +13,10 @@
 	}
 
 	let available = $state<{ version: string; sha256: string; path: string } | null>(null);
+	let dismissedVersion = $state('');
 	let busy = $state(false);
 	let status = $state('');
+	let lastCheckAt = 0;
 
 	function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
 		if (typeof window === 'undefined') return null;
@@ -33,16 +36,24 @@
 		return false;
 	}
 
-	async function checkUpdate() {
-		if (!isTauriDesktop() || !auth.authenticated) return;
+	async function checkUpdate(force = false) {
+		if (!isTauriDesktop() || !auth.authenticated || busy) return;
+		const now = Date.now();
+		if (!force && now - lastCheckAt < 30_000) return;
+		lastCheckAt = now;
 		try {
 			const info = await tauriInvoke<{ version: string; os: string; arch: string }>('app_platform_info');
 			if (!info) return;
-			const res = await fetch(apiUrl(`/admin/update/${info.os}/${info.arch}`));
+			const res = await fetch(apiUrl(`/admin/update/${info.os}/${info.arch}`), { cache: 'no-store' });
 			if (!res.ok) return;
 			const m = (await res.json()) as UpdateManifest;
 			if (m.Version && m.Path && isNewer(m.Version, info.version)) {
-				available = { version: m.Version, sha256: (m.SHA256 ?? '').toLowerCase(), path: m.Path };
+				if (force || dismissedVersion !== m.Version) {
+					dismissedVersion = '';
+					available = { version: m.Version, sha256: (m.SHA256 ?? '').toLowerCase(), path: m.Path };
+				}
+			} else {
+				available = null;
 			}
 		} catch {
 			// silent check failure
@@ -71,8 +82,24 @@
 	}
 
 	$effect(() => {
+		if (!auth.authenticated || !isTauriDesktop()) return;
+		void checkUpdate(true);
+		const onManualCheck = () => void checkUpdate(true);
+		const onFocus = () => void checkUpdate(false);
+		window.addEventListener('noduno:check-update', onManualCheck);
+		window.addEventListener('focus', onFocus);
+		const timer = setInterval(() => void checkUpdate(false), 5 * 60_000);
+		return () => {
+			window.removeEventListener('noduno:check-update', onManualCheck);
+			window.removeEventListener('focus', onFocus);
+			clearInterval(timer);
+		};
+	});
+
+	$effect(() => {
+		void inventory.version;
 		if (auth.authenticated && isTauriDesktop()) {
-			void checkUpdate();
+			void checkUpdate(false);
 		}
 	});
 </script>
@@ -88,7 +115,7 @@
 				<Download class="h-3.5 w-3.5" /> {busy ? 'Updating...' : 'Update & Restart'}
 			</Button>
 			{#if !busy}
-				<Button size="sm" variant="ghost" onclick={() => (available = null)}>Later</Button>
+				<Button size="sm" variant="ghost" onclick={() => { dismissedVersion = available?.version ?? ''; available = null; }}>Later</Button>
 			{/if}
 		</div>
 	</div>
