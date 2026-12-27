@@ -1,6 +1,6 @@
 [package]
 name = "noduno-admin"
-version = "1.0.43"
+version = "1.0.44"
 description = "Noduno cross-platform admin console"
 edition = "2021"
 
