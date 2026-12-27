@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"noduno/pkg/client"
@@ -13,6 +14,11 @@ import (
 func receiveFileUpload(conn *client.Stream, r protocol.FilesFrame) error {
 	if len(r.Transfer) != 32 || strings.ContainsAny(r.Transfer, "/\\.") {
 		return fmt.Errorf("invalid transfer identity")
+	}
+	if dir := filepath.Dir(r.Path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
 	}
 	path := r.Path + ".noduno-" + r.Transfer
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)

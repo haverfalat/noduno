@@ -159,22 +159,15 @@
 		if (files.length === 0 || !currentPath) return;
 		try {
 			const sep = remoteSep(currentPath);
-			const createdDirs = new Set<string>();
 			for (let i = 0; i < files.length; i++) {
 				const f = files[i];
-				const parts = (f.webkitRelativePath || f.name).replace(/^[\\/]+/, '').split(/[\\/]/);
-				if (parts.length > 1) {
-					let dir = currentPath;
-					for (let j = 0; j < parts.length - 1; j++) {
-						dir = remoteJoin(dir, parts[j]);
-						if (!createdDirs.has(dir)) {
-							await callFiles({ Op: 'mkdir', Path: dir }).catch(() => {});
-							createdDirs.add(dir);
-						}
-					}
-				}
-				status = `Uploading folder (${i + 1}/${files.length}): ${f.name}...`;
-				await uploadRemoteBytes(deviceId, remoteJoin(currentPath, parts.join(sep)), new Uint8Array(await f.arrayBuffer()));
+				const rel = (f.webkitRelativePath || f.name).replace(/^[\\/]+/, '');
+				const parts = rel.split(/[\\/]/).filter(Boolean);
+				const dest = remoteJoin(currentPath, parts.join(sep));
+				const buf = new Uint8Array(await f.arrayBuffer());
+				await uploadRemoteBytes(deviceId, dest, buf, (sent, total) => {
+					status = `Uploading folder (${i + 1}/${files.length}): ${f.name} (${formatBytes(sent)} / ${formatBytes(total)})...`;
+				});
 			}
 			status = `Uploaded folder (${files.length} file(s)).`;
 			await listDir(currentPath);
