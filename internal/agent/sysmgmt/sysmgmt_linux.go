@@ -74,34 +74,6 @@ func SetServiceStartup(name, startup string) error {
 	}
 }
 
-func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
-	out, err := exec.Command("sysctl", "-a").Output()
-	if err != nil {
-		return nil, err
-	}
-	prefix := strings.TrimPrefix(path, "sysctl/")
-	prefix = strings.TrimPrefix(prefix, "sysctl")
-	key := &protocol.RegistryKey{Path: "sysctl"}
-	for _, line := range strings.Split(string(out), "\n") {
-		parts := strings.SplitN(line, "=", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		k, v := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
-		if prefix != "" && !strings.HasPrefix(k, prefix) {
-			continue
-		}
-		key.Values = append(key.Values, protocol.RegistryValue{Name: k, Type: "SYSCTL", Data: v})
-		if len(key.Values) >= 150 {
-			break
-		}
-	}
-	return key, nil
-}
-
-func DeleteRegistryEntry(_, _ string) error { return fmt.Errorf("not supported on Linux") }
-func CreateRegistryKey(_ string) error      { return fmt.Errorf("not supported on Linux") }
-
 func DiscoverHardware() protocol.HardwareInventory {
 	var hw protocol.HardwareInventory
 	if out, err := exec.Command("lsusb").Output(); err == nil {

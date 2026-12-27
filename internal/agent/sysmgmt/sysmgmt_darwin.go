@@ -75,58 +75,6 @@ func SetServiceStartup(name, startup string) error {
 	}
 }
 
-func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
-	if path == "" || path == "sysctl" {
-		out, err := exec.Command("sysctl", "-a").Output()
-		if err != nil {
-			return nil, err
-		}
-		key := &protocol.RegistryKey{Path: "sysctl"}
-		seenPrefix := map[string]bool{}
-		for _, line := range strings.Split(string(out), "\n") {
-			parts := strings.SplitN(line, ":", 2)
-			if len(parts) != 2 {
-				continue
-			}
-			k := strings.TrimSpace(parts[0])
-			v := strings.TrimSpace(parts[1])
-			if dot := strings.IndexByte(k, '.'); dot > 0 {
-				sub := k[:dot]
-				if !seenPrefix[sub] {
-					seenPrefix[sub] = true
-					key.Subkeys = append(key.Subkeys, sub)
-				}
-			}
-			if len(key.Values) < 100 {
-				key.Values = append(key.Values, protocol.RegistryValue{Name: k, Type: "SYSCTL", Data: v})
-			}
-		}
-		return key, nil
-	}
-	prefix := strings.TrimPrefix(path, "sysctl\\")
-	prefix = strings.TrimPrefix(prefix, "sysctl/")
-	out, err := exec.Command("sysctl", prefix).Output()
-	if err != nil {
-		return nil, err
-	}
-	key := &protocol.RegistryKey{Path: "sysctl/" + prefix}
-	for _, line := range strings.Split(string(out), "\n") {
-		parts := strings.SplitN(line, ":", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		key.Values = append(key.Values, protocol.RegistryValue{
-			Name: strings.TrimSpace(parts[0]),
-			Type: "SYSCTL",
-			Data: strings.TrimSpace(parts[1]),
-		})
-	}
-	return key, nil
-}
-
-func DeleteRegistryEntry(_, _ string) error { return fmt.Errorf("not supported on macOS") }
-func CreateRegistryKey(_ string) error      { return fmt.Errorf("not supported on macOS") }
-
 func DiscoverHardware() protocol.HardwareInventory {
 	var hw protocol.HardwareInventory
 

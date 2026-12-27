@@ -106,7 +106,7 @@
 			{:else if activeTab === 'services'}
 				<ServicesView {deviceId} />
 			{:else if activeTab === 'registry'}
-				<RegistryView {deviceId} />
+				<RegistryView {deviceId} deviceOS={device.OS} />
 			{:else if activeTab === 'hardware'}
 				<HardwareView {deviceId} />
 			{:else if activeTab === 'network'}

@@ -5,6 +5,7 @@ package sysmgmt
 import (
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -21,7 +22,7 @@ func parseRegPath(full string) (registry.Key, string, error) {
 	parts := strings.SplitN(full, `\`, 2)
 	sub := ""
 	if len(parts) == 2 {
-		sub = parts[1]
+		sub = strings.Trim(parts[1], `\`)
 	}
 	switch strings.ToUpper(parts[0]) {
 	case "HKLM", "HKEY_LOCAL_MACHINE":
@@ -37,6 +38,22 @@ func parseRegPath(full string) (registry.Key, string, error) {
 	default:
 		return 0, "", fmt.Errorf("unknown registry hive: %s", parts[0])
 	}
+}
+
+func formatHexBytes(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	parts := make([]string, len(b))
+	for i, v := range b {
+		parts[i] = fmt.Sprintf("%02x", v)
+	}
+	return strings.Join(parts, " ")
+}
+
+func cleanHexInput(s string) string {
+	replacer := strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "", ",", "", ":", "", "-", "", "0x", "", "0X", "")
+	return replacer.Replace(strings.TrimSpace(s))
 }
 
 func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
@@ -59,6 +76,9 @@ func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
 		defer k.Close()
 	}
 	subkeys, _ := k.ReadSubKeyNames(-1)
+	sort.Slice(subkeys, func(i, j int) bool {
+		return strings.ToLower(subkeys[i]) < strings.ToLower(subkeys[j])
+	})
 	valNames, _ := k.ReadValueNames(-1)
 	vals := make([]protocol.RegistryValue, 0, len(valNames))
 	for _, vn := range valNames {
@@ -68,10 +88,13 @@ func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
 		}
 		rv := protocol.RegistryValue{Name: vn}
 		switch valType {
-		case registry.SZ, registry.EXPAND_SZ:
+		case registry.SZ:
 			rv.Type = "REG_SZ"
 			rv.Data, _, _ = k.GetStringValue(vn)
-		case registry.DWORD:
+		case registry.EXPAND_SZ:
+			rv.Type = "REG_EXPAND_SZ"
+			rv.Data, _, _ = k.GetStringValue(vn)
+		case registry.DWORD, registry.DWORD_BIG_ENDIAN:
 			rv.Type = "REG_DWORD"
 			v, _, _ := k.GetIntegerValue(vn)
 			rv.Data = strconv.FormatUint(v, 10)
@@ -82,16 +105,25 @@ func ListRegistryKey(path string) (*protocol.RegistryKey, error) {
 		case registry.BINARY:
 			rv.Type = "REG_BINARY"
 			b, _, _ := k.GetBinaryValue(vn)
-			rv.Data = hex.EncodeToString(b)
+			rv.Data = formatHexBytes(b)
 		case registry.MULTI_SZ:
 			rv.Type = "REG_MULTI_SZ"
 			sl, _, _ := k.GetStringsValue(vn)
 			rv.Data = strings.Join(sl, "\n")
+		case registry.NONE:
+			rv.Type = "REG_NONE"
+		case registry.LINK:
+			rv.Type = "REG_LINK"
+		case registry.RESOURCE_LIST:
+			rv.Type = "REG_RESOURCE_LIST"
 		default:
 			rv.Type = fmt.Sprintf("TYPE_%d", valType)
 		}
 		vals = append(vals, rv)
 	}
+	sort.Slice(vals, func(i, j int) bool {
+		return strings.ToLower(vals[i].Name) < strings.ToLower(vals[j].Name)
+	})
 	var modTime int64
 	if info, err := k.Stat(); err == nil {
 		modTime = info.ModTime().Unix()
@@ -104,32 +136,41 @@ func SetRegistryValue(path, name, valType, data string) error {
 	if err != nil {
 		return err
 	}
-	k, err := registry.OpenKey(hive, sub, registry.SET_VALUE)
-	if err != nil {
-		return err
+	if name == "(Default)" {
+		name = ""
 	}
-	defer k.Close()
-	switch strings.ToUpper(valType) {
-	case "REG_DWORD":
-		v, err := strconv.ParseUint(data, 0, 32)
+	k := hive
+	if sub != "" {
+		k, err = registry.OpenKey(hive, sub, registry.SET_VALUE)
 		if err != nil {
 			return err
+		}
+		defer k.Close()
+	}
+	switch strings.ToUpper(strings.TrimSpace(valType)) {
+	case "REG_EXPAND_SZ":
+		return k.SetExpandStringValue(name, data)
+	case "REG_DWORD":
+		v, err := strconv.ParseUint(strings.TrimSpace(data), 0, 32)
+		if err != nil {
+			return fmt.Errorf("invalid DWORD value %q: %w", data, err)
 		}
 		return k.SetDWordValue(name, uint32(v))
 	case "REG_QWORD":
-		v, err := strconv.ParseUint(data, 0, 64)
+		v, err := strconv.ParseUint(strings.TrimSpace(data), 0, 64)
 		if err != nil {
-			return err
+			return fmt.Errorf("invalid QWORD value %q: %w", data, err)
 		}
 		return k.SetQWordValue(name, v)
 	case "REG_BINARY":
-		b, err := hex.DecodeString(strings.ReplaceAll(data, " ", ""))
+		b, err := hex.DecodeString(cleanHexInput(data))
 		if err != nil {
-			return err
+			return fmt.Errorf("invalid hex for REG_BINARY: %w", err)
 		}
 		return k.SetBinaryValue(name, b)
 	case "REG_MULTI_SZ":
-		return k.SetStringsValue(name, strings.Split(data, "\n"))
+		normalized := strings.ReplaceAll(data, "\r\n", "\n")
+		return k.SetStringsValue(name, strings.Split(normalized, "\n"))
 	default:
 		return k.SetStringValue(name, data)
 	}
@@ -141,13 +182,22 @@ func DeleteRegistryEntry(path, name string) error {
 		return err
 	}
 	if name == "" {
+		if sub == "" {
+			return fmt.Errorf("cannot delete root hive")
+		}
 		return registry.DeleteKey(hive, sub)
 	}
-	k, err := registry.OpenKey(hive, sub, registry.SET_VALUE)
-	if err != nil {
-		return err
+	if name == "(Default)" {
+		name = ""
 	}
-	defer k.Close()
+	k := hive
+	if sub != "" {
+		k, err = registry.OpenKey(hive, sub, registry.SET_VALUE)
+		if err != nil {
+			return err
+		}
+		defer k.Close()
+	}
 	return k.DeleteValue(name)
 }
 
@@ -155,6 +205,9 @@ func CreateRegistryKey(path string) error {
 	hive, sub, err := parseRegPath(path)
 	if err != nil {
 		return err
+	}
+	if sub == "" {
+		return fmt.Errorf("subkey path required")
 	}
 	k, _, err := registry.CreateKey(hive, sub, registry.ALL_ACCESS)
 	if err != nil {
