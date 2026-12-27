@@ -4,8 +4,26 @@ export function isH264WebCodecsSupported(): boolean {
 	return typeof window !== 'undefined' && typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
 }
 
+// Parse SPS NAL unit in an Annex-B buffer to build the exact avc1.PPCCLL codec string.
+function codecFromAnnexB(data: Uint8Array): string {
+	const hex = (b: number) => b.toString(16).padStart(2, '0');
+	for (let i = 0; i + 7 < data.length; i++) {
+		let nalStart = -1;
+		if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) {
+			nalStart = i + 3;
+		} else if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0 && data[i + 3] === 1) {
+			nalStart = i + 4;
+		}
+		if (nalStart >= 0 && nalStart + 3 < data.length && (data[nalStart] & 0x1f) === 7) {
+			return `avc1.${hex(data[nalStart + 1])}${hex(data[nalStart + 2])}${hex(data[nalStart + 3])}`;
+		}
+	}
+	return 'avc1.42e033';
+}
+
 export class H264CanvasDecoder {
 	private decoder: VideoDecoder | null = null;
+	private codec = '';
 	private width = 0;
 	private height = 0;
 	private hasKey = false;
@@ -17,14 +35,21 @@ export class H264CanvasDecoder {
 		private onNeedKey: () => void
 	) {}
 
-	private ensureDecoder(w: number, h: number): boolean {
+	private ensureDecoder(w: number, h: number, codec: string): boolean {
 		if (!isH264WebCodecsSupported()) return false;
-		if (this.decoder && this.decoder.state === 'configured' && this.width === w && this.height === h) {
+		if (
+			this.decoder &&
+			this.decoder.state === 'configured' &&
+			this.width === w &&
+			this.height === h &&
+			this.codec === codec
+		) {
 			return true;
 		}
 		this.close();
 		this.width = w;
 		this.height = h;
+		this.codec = codec;
 		this.hasKey = false;
 		try {
 			this.decoder = new VideoDecoder({
@@ -44,16 +69,16 @@ export class H264CanvasDecoder {
 					vf.close();
 				},
 				error: () => {
-					this.hasKey = false;
+					this.close();
 					this.onNeedKey();
 				}
 			});
 			this.decoder.configure({
-				codec: 'avc1.42001f',
+				codec,
 				codedWidth: w,
 				codedHeight: h,
 				optimizeForLatency: true,
-				hardwareAcceleration: 'prefer-hardware'
+				hardwareAcceleration: 'no-preference'
 			});
 			return true;
 		} catch {
@@ -64,12 +89,13 @@ export class H264CanvasDecoder {
 
 	decode(frame: ParsedMediaFrame): boolean {
 		if (frame.format !== 'h264' || frame.data.byteLength === 0) return false;
-		if (!this.ensureDecoder(frame.width, frame.height) || !this.decoder) return false;
 		const isKey = !frame.patch;
 		if (!this.hasKey && !isKey) {
 			this.onNeedKey();
 			return false;
 		}
+		const targetCodec = isKey ? codecFromAnnexB(frame.data) : this.codec || 'avc1.42e033';
+		if (!this.ensureDecoder(frame.width, frame.height, targetCodec) || !this.decoder) return false;
 		if (isKey) this.hasKey = true;
 		try {
 			this.ts += 16666;
@@ -82,7 +108,7 @@ export class H264CanvasDecoder {
 			);
 			return true;
 		} catch {
-			this.hasKey = false;
+			this.close();
 			this.onNeedKey();
 			return false;
 		}
@@ -90,6 +116,7 @@ export class H264CanvasDecoder {
 
 	close() {
 		this.hasKey = false;
+		this.codec = '';
 		if (this.decoder) {
 			try {
 				this.decoder.close();

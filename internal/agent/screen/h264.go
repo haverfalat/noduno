@@ -114,6 +114,8 @@ func (e *h264StreamEncoder) startLocked(w, h, fps, quality int) error {
 
 	args := []string{
 		"-hide_banner", "-loglevel", "error",
+		"-fflags", "nobuffer",
+		"-flags", "low_delay",
 		"-f", "rawvideo",
 		"-pix_fmt", "rgba",
 		"-s", fmt.Sprintf("%dx%d", w, h),
@@ -124,15 +126,16 @@ func (e *h264StreamEncoder) startLocked(w, h, fps, quality int) error {
 		"-pix_fmt", "yuv420p",
 		"-g", strconv.Itoa(gop),
 		"-bf", "0",
+		"-flush_packets", "1",
 		"-b:v", fmt.Sprintf("%dk", kbps),
 		"-maxrate", fmt.Sprintf("%dk", kbps*3/2),
 		"-bufsize", fmt.Sprintf("%dk", kbps),
 	}
 	switch codec {
 	case "libx264":
-		args = append(args, "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline", "-x264-params", "repeat-headers=1")
+		args = append(args, "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline", "-x264-params", "repeat-headers=1:aud=1")
 	case "h264_nvenc":
-		args = append(args, "-preset", "p1", "-tune", "ull", "-profile:v", "baseline", "-zerolatency", "1")
+		args = append(args, "-preset", "p1", "-tune", "ull", "-profile:v", "baseline", "-zerolatency", "1", "-aud", "1")
 	case "h264_videotoolbox":
 		args = append(args, "-realtime", "1", "-profile:v", "baseline")
 	default:
@@ -211,6 +214,11 @@ func readAnnexBUnits(r io.Reader, out chan h264Unit) {
 				buf = buf[next:]
 				nalType := extractNALType(nal)
 				switch nalType {
+				case 9:
+					// Access Unit Delimiter marks the boundary between frames.
+					if len(pending) > 0 {
+						emit()
+					}
 				case 7, 8:
 					if len(pending) > 0 && !pendingKey {
 						emit()
@@ -295,7 +303,7 @@ func (e *h264StreamEncoder) Encode(rgba *image.RGBA, fps, quality int) ([]byte, 
 			return nil, 0, 0, false, errors.New("h264 encoder exited")
 		}
 		return bytes.Clone(u.data), w, h, u.keyframe, nil
-	case <-time.After(150 * time.Millisecond):
+	case <-time.After(350 * time.Millisecond):
 		return nil, w, h, false, nil
 	}
 }
