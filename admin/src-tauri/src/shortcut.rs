@@ -3,13 +3,8 @@ use std::path::Path;
 
 #[cfg(target_os = "windows")]
 pub fn install_shortcut() -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     let exe_str = exe.to_string_lossy();
-    // Skip temporary/target directories so dev runs do not hijack the shortcut.
     let lower = exe_str.to_lowercase();
     if lower.contains("\\temp\\") || lower.contains("\\target\\debug\\") {
         return Ok(());
@@ -21,34 +16,15 @@ pub fn install_shortcut() -> Result<(), String> {
         .join("Start Menu")
         .join("Programs")
         .join("Noduno Admin.lnk");
-    let work_dir = exe
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
 
-    let esc = |s: &str| s.replace('\'', "''");
-    let script = format!(
-        "$ws=New-Object -ComObject WScript.Shell; \
-         $p='{lnk}'; \
-         if (Test-Path $p) {{ $cur=$ws.CreateShortcut($p); if ($cur.TargetPath -ieq '{exe}') {{ exit 0 }} }}; \
-         $s=$ws.CreateShortcut($p); \
-         $s.TargetPath='{exe}'; \
-         $s.WorkingDirectory='{wd}'; \
-         $s.IconLocation='{exe},0'; \
-         $s.Description='Noduno Admin Console'; \
-         $s.Save()",
-        lnk = esc(&shortcut.to_string_lossy()),
-        exe = esc(&exe_str),
-        wd = esc(&work_dir),
-    );
-    let status = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(format!("shortcut command exited with {status}"));
+    let mut sl = mslnk::ShellLink::new(&exe).map_err(|e| format!("create shortcut: {e}"))?;
+    sl.set_name(Some("Noduno Admin Console".to_string()));
+    if let Some(dir) = exe.parent() {
+        sl.set_working_dir(Some(dir.to_string_lossy().to_string()));
     }
+    sl.set_icon_location(Some(exe_str.to_string()));
+    sl.create_lnk(&shortcut)
+        .map_err(|e| format!("write shortcut: {e}"))?;
     Ok(())
 }
 
